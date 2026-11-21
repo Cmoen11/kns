@@ -35,3 +35,10 @@ kns = graphical k9s. Desktop app for Windows + macOS.
 ## Safety
 - Confirm tiers on destructive actions, read-only mode, RBAC-aware disabling.
 - Never test destructive actions against real workloads; only in a throwaway namespace.
+
+## Additions (owner, later)
+- Mode: **follow the system** (prefers-color-scheme) by default, live-switching; manual override Lys/Mørk in settings. Theme stays Grønn by default.
+- In-app editor (VS Code-like, inside a pane): viewing and editing config/YAML opens in a real code editor with
+  syntax highlighting themed from the active Tet theme+mode (works in all 3 themes × 2 modes), line numbers, folding,
+  search (Ctrl/Cmd+F), multi-cursor, diff view before apply, server dry-run, inline API errors. CodeMirror 6.
+  Read-only "view" and "edit" are the same editor; `e` toggles to edit. Also used for describe/JSON and secrets.

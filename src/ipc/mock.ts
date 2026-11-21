@@ -1,0 +1,404 @@
+// In-memory Backend for `pnpm dev` in a plain browser and for tests.
+// Generates a plausible cluster with live churn so tables, logs and shells can be built without Tauri.
+import type {
+  ApiResource,
+  Backend,
+  Column,
+  EventRow,
+  ExecSession,
+  Forward,
+  Gvr,
+  Json,
+  ObjRef,
+  PodRef,
+  Row,
+  TableQuery,
+} from "./types";
+
+const CONTEXTS = [
+  { name: "default", cluster: "k3s-home", user: "admin", namespace: "default" },
+  { name: "staging", cluster: "k3s-staging", user: "dev" },
+];
+
+const NAMESPACES = ["default", "kube-system", "flux-system", "personlig", "toreinarbot", "games", "kafka", "redm-mcp"];
+
+function res(
+  group: string,
+  version: string,
+  resource: string,
+  kind: string,
+  namespaced: boolean,
+  shortNames: string[] = [],
+  subresources: string[] = ["status"],
+  categories: string[] = ["all"],
+): ApiResource {
+  return {
+    gvr: { group, version, resource },
+    kind,
+    singular: kind.toLowerCase(),
+    namespaced,
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"],
+    shortNames,
+    categories,
+    subresources,
+  };
+}
+
+const RESOURCES: ApiResource[] = [
+  res("", "v1", "pods", "Pod", true, ["po"], ["status", "log", "exec", "attach", "portforward", "eviction"]),
+  res("", "v1", "services", "Service", true, ["svc"]),
+  res("", "v1", "configmaps", "ConfigMap", true, ["cm"], []),
+  res("", "v1", "secrets", "Secret", true, [], []),
+  res("", "v1", "namespaces", "Namespace", false, ["ns"]),
+  res("", "v1", "nodes", "Node", false, ["no"]),
+  res("", "v1", "events", "Event", true, ["ev"], []),
+  res("", "v1", "persistentvolumeclaims", "PersistentVolumeClaim", true, ["pvc"]),
+  res("", "v1", "persistentvolumes", "PersistentVolume", false, ["pv"]),
+  res("", "v1", "serviceaccounts", "ServiceAccount", true, ["sa"], []),
+  res("apps", "v1", "deployments", "Deployment", true, ["deploy", "dp"], ["status", "scale"]),
+  res("apps", "v1", "statefulsets", "StatefulSet", true, ["sts"], ["status", "scale"]),
+  res("apps", "v1", "daemonsets", "DaemonSet", true, ["ds"]),
+  res("apps", "v1", "replicasets", "ReplicaSet", true, ["rs"], ["status", "scale"]),
+  res("batch", "v1", "jobs", "Job", true),
+  res("batch", "v1", "cronjobs", "CronJob", true, ["cj"]),
+  res("networking.k8s.io", "v1", "ingresses", "Ingress", true, ["ing"]),
+  res("networking.k8s.io", "v1", "networkpolicies", "NetworkPolicy", true, ["netpol"], []),
+  res("apiextensions.k8s.io", "v1", "customresourcedefinitions", "CustomResourceDefinition", false, ["crd", "crds"]),
+  res("rbac.authorization.k8s.io", "v1", "roles", "Role", true, [], []),
+  res("rbac.authorization.k8s.io", "v1", "clusterroles", "ClusterRole", false, [], []),
+  res("kustomize.toolkit.fluxcd.io", "v1", "kustomizations", "Kustomization", true, ["ks"]),
+  res("helm.toolkit.fluxcd.io", "v2", "helmreleases", "HelmRelease", true, ["hr"]),
+  res("source.toolkit.fluxcd.io", "v1", "gitrepositories", "GitRepository", true, ["gitrepo"]),
+];
+
+const col = (name: string, type = "string", priority = 0): Column => ({ name, type, format: "", description: "", priority });
+
+const COLUMNS: Record<string, Column[]> = {
+  pods: [col("Name"), col("Ready"), col("Status"), col("Restarts"), col("Age"), col("IP", "string", 1), col("Node", "string", 1)],
+  deployments: [col("Name"), col("Ready"), col("Up-to-date", "integer"), col("Available", "integer"), col("Age")],
+  statefulsets: [col("Name"), col("Ready"), col("Age")],
+  daemonsets: [col("Name"), col("Desired", "integer"), col("Current", "integer"), col("Ready", "integer"), col("Age")],
+  services: [col("Name"), col("Type"), col("Cluster-IP"), col("External-IP"), col("Port(s)"), col("Age")],
+  nodes: [col("Name"), col("Status"), col("Roles"), col("Age"), col("Version")],
+  namespaces: [col("Name"), col("Status"), col("Age")],
+  events: [col("Last Seen"), col("Type"), col("Reason"), col("Object"), col("Message")],
+  kustomizations: [col("Name"), col("Age"), col("Ready"), col("Status")],
+  helmreleases: [col("Name"), col("Age"), col("Ready"), col("Status")],
+  cronjobs: [col("Name"), col("Schedule"), col("Suspend", "boolean"), col("Active", "integer"), col("Last Schedule"), col("Age")],
+  jobs: [col("Name"), col("Status"), col("Completions"), col("Duration"), col("Age")],
+};
+const DEFAULT_COLUMNS = [col("Name"), col("Age")];
+
+const APPS = ["web", "api", "worker", "bot", "admin", "mcp", "collector", "postgres", "redis", "kafka", "proxy", "backup"];
+const POD_STATUS = ["Running", "Running", "Running", "Running", "Running", "Running", "Pending", "CrashLoopBackOff", "Completed", "ImagePullBackOff", "Terminating", "ContainerCreating"];
+
+let seed = 42;
+const rnd = () => {
+  seed = (seed * 1664525 + 1013904223) % 4294967296;
+  return seed / 4294967296;
+};
+const pick = <T>(a: T[]): T => a[Math.floor(rnd() * a.length)];
+const hex = (n: number) => Array.from({ length: n }, () => "0123456789abcdef"[Math.floor(rnd() * 16)]).join("");
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+function age(iso?: string): string {
+  if (!iso) return "";
+  const s = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 120) return `${s}s`;
+  if (s < 7200) return `${Math.floor(s / 60)}m`;
+  if (s < 172800) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+function makeRow(resource: string, ns: string | undefined, i: number): Row {
+  const app = APPS[i % APPS.length];
+  const created = ago(60_000 + rnd() * 30 * 86_400_000);
+  const base = { uid: `${resource}-${ns ?? "_"}-${i}-${hex(6)}`, namespace: ns, created, labels: { app } };
+  const a = age(created);
+  switch (resource) {
+    case "pods": {
+      const name = `${app}-${hex(9)}-${hex(5)}`;
+      const status = pick(POD_STATUS);
+      const ready = status === "Running" ? "1/1" : status === "Completed" ? "0/1" : "0/1";
+      const restarts = status === "CrashLoopBackOff" ? `${Math.floor(rnd() * 40) + 5} (2m ago)` : `${Math.floor(rnd() * 3)}`;
+      return {
+        ...base,
+        name,
+        deleting: status === "Terminating" ? ago(5000) : undefined,
+        owners: [{ kind: "ReplicaSet", name: `${app}-${hex(9)}`, uid: hex(8), apiVersion: "apps/v1" }],
+        cells: [name, ready, status, restarts, a, `10.42.0.${Math.floor(rnd() * 250)}`, "vps-20c3586e"],
+      };
+    }
+    case "deployments": {
+      const n = Math.floor(rnd() * 3) + 1;
+      const r = rnd() > 0.85 ? n - 1 : n;
+      return { ...base, name: app, cells: [app, `${r}/${n}`, n, r, a] };
+    }
+    case "statefulsets":
+      return { ...base, name: app, cells: [app, "1/1", a] };
+    case "daemonsets":
+      return { ...base, name: app, cells: [app, 1, 1, 1, a] };
+    case "services":
+      return { ...base, name: app, cells: [app, "ClusterIP", `10.43.${i}.${Math.floor(rnd() * 250)}`, "<none>", "80/TCP", a] };
+    case "nodes":
+      return { ...base, namespace: undefined, name: `vps-${hex(8)}`, cells: [`vps-${i}`, "Ready", "control-plane,master", a, "v1.35.10+k3s1"] };
+    case "namespaces": {
+      const name = NAMESPACES[i % NAMESPACES.length];
+      return { ...base, namespace: undefined, name, cells: [name, "Active", a] };
+    }
+    case "events": {
+      const warn = rnd() > 0.7;
+      const name = `${app}.${hex(12)}`;
+      return { ...base, name, cells: [age(ago(rnd() * 3_600_000)), warn ? "Warning" : "Normal", warn ? "BackOff" : "Pulled", `pod/${app}-${hex(5)}`, warn ? "Back-off restarting failed container" : "Successfully pulled image"] };
+    }
+    case "kustomizations":
+    case "helmreleases": {
+      const okay = rnd() > 0.2;
+      return { ...base, name: app, cells: [app, a, okay ? "True" : "False", okay ? "Applied revision: main@sha1:" + hex(8) : "kustomize build failed: ..."] };
+    }
+    case "cronjobs":
+      return { ...base, name: `${app}-nightly`, cells: [`${app}-nightly`, "0 3 * * *", false, 0, "8h", a] };
+    case "jobs":
+      return { ...base, name: `${app}-${hex(5)}`, cells: [`${app}-${hex(5)}`, "Complete", "1/1", "12s", a] };
+    default: {
+      const name = `${app}-${resource.slice(0, 4)}-${i}`;
+      return { ...base, name, cells: [name, a] };
+    }
+  }
+}
+
+const COUNT: Record<string, number> = { pods: 9, nodes: 1, namespaces: NAMESPACES.length, events: 12 };
+const tables = new Map<string, Row[]>();
+
+function rowsFor(q: TableQuery): Row[] {
+  const r = RESOURCES.find((x) => x.gvr.resource === q.gvr.resource && x.gvr.group === q.gvr.group);
+  const key = `${q.context}/${q.gvr.group}/${q.gvr.resource}`;
+  let all = tables.get(key);
+  if (!all) {
+    all = [];
+    const per = COUNT[q.gvr.resource] ?? 4;
+    if (r && !r.namespaced) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, undefined, i));
+    else for (const ns of NAMESPACES) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, ns, i));
+    tables.set(key, all);
+  }
+  return q.namespace ? all.filter((x) => !x.namespace || x.namespace === q.namespace) : all;
+}
+
+const sameGvr = (a: Gvr, b: Gvr) => a.group === b.group && a.resource === b.resource;
+const kindOf = (gvr: Gvr) => RESOURCES.find((r) => sameGvr(r.gvr, gvr))?.kind ?? "Unknown";
+
+function yamlFor(ref: ObjRef): string {
+  const apiVersion = ref.gvr.group ? `${ref.gvr.group}/${ref.gvr.version}` : ref.gvr.version;
+  return `apiVersion: ${apiVersion}
+kind: ${kindOf(ref.gvr)}
+metadata:
+  name: ${ref.name}${ref.namespace ? `\n  namespace: ${ref.namespace}` : ""}
+  labels:
+    app: ${ref.name.split("-")[0]}
+  annotations:
+    kns.dev/mock: "true"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ${ref.name.split("-")[0]}
+  template:
+    spec:
+      containers:
+        - name: main
+          image: ghcr.io/example/${ref.name.split("-")[0]}:1.4.2
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+status:
+  phase: Running
+`;
+}
+
+const LOG_LINES = [
+  "GET /healthz 200 1ms",
+  "\u001b[32mINFO\u001b[0m  request completed path=/api/items status=200 dur=12ms",
+  "\u001b[33mWARN\u001b[0m  slow query took 812ms table=charge_sessions",
+  "\u001b[31mERROR\u001b[0m failed to connect to kafka:9092: connection refused",
+  '{"level":"info","msg":"consumer lag","topic":"energy.spot-prices","lag":3}',
+  "DEBUG cache hit key=user:42",
+];
+
+const forwards = new Map<string, Forward>();
+const state = new Map<string, Json>();
+const delay = <T>(v: T, ms = 60) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+
+export const mockBackend: Backend = {
+  listContexts: () => delay({ contexts: CONTEXTS, current: "default", files: ["~/.kube/config"] }),
+  connect: (context) =>
+    delay({ context, cluster: CONTEXTS.find((c) => c.name === context)?.cluster ?? context, user: "admin", server: "https://127.0.0.1:6443", serverVersion: "v1.35.10+k3s1", hasMetrics: true }),
+  discover: () => delay(RESOURCES),
+
+  subscribeTable: (query, onEvent) => {
+    let alive = true;
+    onEvent({ type: "state", state: "syncing" });
+    const columns = COLUMNS[query.gvr.resource] ?? DEFAULT_COLUMNS;
+    const start = setTimeout(() => {
+      if (!alive) return;
+      onEvent({ type: "snapshot", columns, rows: rowsFor(query) });
+      onEvent({ type: "state", state: "live" });
+    }, 80);
+    // churn: mutate, add or delete a row now and then
+    const churn = setInterval(() => {
+      if (!alive) return;
+      const rows = rowsFor(query);
+      if (!rows.length) return;
+      const r = rnd();
+      const target = pick(rows);
+      if (query.gvr.resource === "pods" && r < 0.6) {
+        const cells = [...target.cells];
+        cells[2] = pick(POD_STATUS);
+        cells[1] = cells[2] === "Running" ? "1/1" : "0/1";
+        const next = { ...target, cells };
+        const all = tables.get(`${query.context}/${query.gvr.group}/${query.gvr.resource}`)!;
+        all[all.indexOf(target)] = next;
+        onEvent({ type: "delta", upserts: [next], deletes: [] });
+      } else if (query.gvr.resource === "pods" && r < 0.8) {
+        const fresh = makeRow("pods", target.namespace, Math.floor(rnd() * 100));
+        fresh.created = new Date().toISOString();
+        tables.get(`${query.context}/${query.gvr.group}/${query.gvr.resource}`)!.push(fresh);
+        onEvent({ type: "delta", upserts: [fresh], deletes: [] });
+      }
+    }, 1500);
+    return () => {
+      alive = false;
+      clearTimeout(start);
+      clearInterval(churn);
+    };
+  },
+
+  getYaml: (ref) => delay(yamlFor(ref)),
+  getJson: (ref) =>
+    delay({
+      apiVersion: ref.gvr.group ? `${ref.gvr.group}/${ref.gvr.version}` : ref.gvr.version,
+      kind: kindOf(ref.gvr),
+      metadata: { name: ref.name, namespace: ref.namespace ?? null, uid: hex(12), creationTimestamp: ago(86_400_000), labels: { app: ref.name.split("-")[0] } },
+      spec: { replicas: 2, containers: [{ name: "main", image: "ghcr.io/example/app:1.4.2" }] },
+      status: { phase: "Running", conditions: [{ type: "Ready", status: "True", lastTransitionTime: ago(3_600_000), reason: "Ready", message: "" }] },
+    }),
+  listEvents: (q) =>
+    delay(
+      Array.from({ length: 6 }, (_, i): EventRow => ({
+        type: i % 3 === 0 ? "Warning" : "Normal",
+        reason: i % 3 === 0 ? "BackOff" : "Pulled",
+        message: i % 3 === 0 ? "Back-off restarting failed container main" : "Container image already present on machine",
+        count: i + 1,
+        lastSeen: ago(i * 240_000),
+        source: "kubelet",
+        objectKind: q.ref ? kindOf(q.ref.gvr) : "Pod",
+        objectName: q.ref?.name ?? `web-${hex(5)}`,
+        namespace: q.ref?.namespace ?? q.namespace ?? "default",
+      })),
+    ),
+  podsFor: (ref) =>
+    delay(
+      (ref.gvr.resource === "pods" ? [ref.name] : [`${ref.name}-${hex(9)}-${hex(5)}`, `${ref.name}-${hex(9)}-${hex(5)}`]).map(
+        (name): PodRef => ({ namespace: ref.namespace ?? "default", name, containers: ["main", "sidecar"], initContainers: ["init"], ephemeralContainers: [], phase: "Running", node: "vps-20c3586e" }),
+      ),
+    ),
+
+  applyYaml: (_c, yaml, opts) => delay({ yaml, warnings: opts?.dryRun ? ["dry run: nothing was persisted"] : [] }, 200),
+  deleteObject: (ref) => {
+    for (const [key, rows] of tables) {
+      const i = rows.findIndex((r) => r.name === ref.name && r.namespace === ref.namespace && key.endsWith(`/${ref.gvr.resource}`));
+      if (i >= 0) rows.splice(i, 1);
+    }
+    return delay(undefined, 150);
+  },
+  patchObject: () => delay(undefined, 120),
+  scale: () => delay(undefined, 120),
+  restart: () => delay(undefined, 120),
+  triggerCronJob: (ref) => delay(`${ref.name}-manual-${hex(5)}`, 120),
+  decodeSecret: () => delay({ username: "admin", password: "s3cr3t-value", "tls.crt": null }),
+
+  podMetrics: (_c, namespace) =>
+    delay(
+      [...tables.entries()]
+        .filter(([k]) => k.endsWith("//pods"))
+        .flatMap(([, rows]) => rows)
+        .filter((r) => !namespace || r.namespace === namespace)
+        .map((r) => ({ namespace: r.namespace ?? "", name: r.name, cpuMilli: Math.floor(rnd() * 400), memBytes: Math.floor(rnd() * 512) * 1048576 })),
+    ),
+  nodeMetrics: () => delay([{ name: "vps-0", cpuMilli: 1840, memBytes: 9.2 * 2 ** 30, cpuAllocMilli: 8000, memAllocBytes: 16 * 2 ** 30 }]),
+
+  streamLogs: (query, onEvent) => {
+    const mk = (i: number) => {
+      const t = query.targets[i % query.targets.length];
+      return { ts: new Date().toISOString(), pod: t.pod, container: t.container, text: pick(LOG_LINES) };
+    };
+    const n = Math.min(query.tailLines ?? 200, 2000);
+    const first = setTimeout(() => onEvent({ type: "lines", lines: Array.from({ length: n }, (_, i) => mk(i)) }), 60);
+    let i = 0;
+    const timer = query.follow ? setInterval(() => onEvent({ type: "lines", lines: [mk(i++)] }), 400) : undefined;
+    return () => {
+      clearTimeout(first);
+      if (timer) clearInterval(timer);
+    };
+  },
+
+  exec: (query, onEvent): Promise<ExecSession> => {
+    const send = (s: string) => onEvent({ type: "data", b64: btoa(s) });
+    const prompt = `\r\n\u001b[32m${query.pod}\u001b[0m:/ # `;
+    let line = "";
+    setTimeout(() => send(`mock shell in ${query.namespace}/${query.pod}${prompt}`), 50);
+    return delay({
+      write: (data) => {
+        for (const ch of data) {
+          if (ch === "\r") {
+            if (line.trim() === "exit") return onEvent({ type: "exit", code: 0 });
+            send(`\r\n${line ? `sh: ${line.split(" ")[0]}: mock command` : ""}${prompt}`);
+            line = "";
+          } else if (ch === "\u007f") {
+            if (line) {
+              line = line.slice(0, -1);
+              send("\b \b");
+            }
+          } else {
+            line += ch;
+            send(ch);
+          }
+        }
+      },
+      resize: () => {},
+      close: () => {},
+    });
+  },
+
+  startForward: (q) => {
+    const f: Forward = { id: hex(8), context: q.context, namespace: q.namespace, pod: q.pod, remotePort: q.remotePort, localPort: q.localPort || 30000 + Math.floor(rnd() * 1000), address: q.address ?? "127.0.0.1", connections: 0, status: "active" };
+    forwards.set(f.id, f);
+    return delay(f);
+  },
+  listForwards: () => delay([...forwards.values()]),
+  stopForward: (id) => {
+    forwards.delete(id);
+    return delay(undefined);
+  },
+
+  canI: (q) => delay(q.context !== "staging" || ["get", "list", "watch"].includes(q.verb)),
+
+  loadState: (key) => {
+    try {
+      const raw = localStorage.getItem(`kns:${key}`);
+      return delay(raw ? (JSON.parse(raw) as Json) : (state.get(key) ?? null), 0);
+    } catch {
+      return delay(state.get(key) ?? null, 0);
+    }
+  },
+  saveState: (key, value) => {
+    state.set(key, value);
+    try {
+      localStorage.setItem(`kns:${key}`, JSON.stringify(value));
+    } catch {
+      /* private mode */
+    }
+    return delay(undefined, 0);
+  },
+};
