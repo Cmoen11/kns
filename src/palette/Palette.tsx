@@ -9,6 +9,7 @@ import { commandEnv, runCommand } from "./command/run";
 import { deleteFavourite, getFav, moveFavouriteSlot, noteRecent, renameFavourite, useFav } from "./favourites/store";
 import { currentSnapshot, dismiss, useOverlaySession, type ListController, type NewPane } from "./session";
 import { actionItems, buildRows, contextItems, favouriteItems, namespaceItems, paneItems, resourceItems, undoItems, type Built, type Item } from "./sources";
+import { OBJECT_QUERY_MIN, useObjectItems } from "./objects";
 import { first, step } from "./ui/ListBox";
 import { ListOverlay } from "./ui/ListOverlay";
 
@@ -43,6 +44,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
   const pane = snapshot.pane;
   const favourites = useFav((s) => s.favorites);
   const layouts = useFav((s) => s.layouts);
+  const objects = useObjectItems(pane);
 
   // read once per open: the cluster, the snapshot and the recents do not change under the palette
   const base = useMemo(
@@ -74,11 +76,14 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
     if (mode === ">") return buildRows([...base.actions, ...base.undo], query, base.recents);
     if (mode === "?") return buildRows(base.keys, query, null);
     return buildRows(
-      [...favouriteItems(favourites, layouts, pane, false), ...base.resources, ...base.actions, ...base.namespaces, ...base.contexts, ...base.panes],
+      [
+        ...favouriteItems(favourites, layouts, pane, false), ...base.resources, ...base.actions, ...base.namespaces, ...base.contexts, ...base.panes,
+        ...(query.trim().length >= OBJECT_QUERY_MIN ? objects : []),
+      ],
       query,
       base.recents,
     );
-  }, [mode, query, base, favourites, layouts, pane]);
+  }, [mode, query, base, favourites, layouts, pane, objects]);
 
   const { rows, items } = built;
   const selected = sel !== null && sel < rows.length && !rows[sel].group ? sel : first(rows);
