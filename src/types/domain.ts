@@ -196,6 +196,8 @@ export interface Settings {
   zoom: Zoom;
   rowHeight: 20 | 28;
   hints: boolean;
+  /** detail views opened from a list land in a pane beside it */
+  openBeside: boolean;
   singleKeys: boolean;
   k9sMode: boolean;
   mono: "geist" | "jetbrains";

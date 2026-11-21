@@ -10,6 +10,7 @@ import { computeGeometry, dividerFor, moveDivider, navigationRects, type Geometr
 import { liveSession, type LiveSession } from "./guards";
 import { findSplit, leafIds, type Edge, type IdGen } from "./layout-tree";
 import { setPaneStatus } from "./pane-status";
+import { settingsStore } from "./settings";
 import { PERSIST_KEYS, persistedStore, type PersistedSlice } from "./persist";
 import { getSelection, setSelection } from "./selection";
 import { flash } from "./status";
@@ -225,6 +226,26 @@ export function openView(view: ViewState, opts: OpenOptions = {}): PaneId | null
   if (!ws.panes[source]) return null;
   let dir = opts.newPane ?? null;
   if (!dir && liveSession(source, W.viewOf(ws, source))) dir = "right";
+  // "Open beside" setting: a detail view opened from a list lands in a pane next to it. The pane
+  // this list opened last for the same kind is reused (unless it holds a live session), so
+  // stepping through rows does not pile up panes. An explicit `+` always splits.
+  if (!dir && settingsStore.getState().openBeside) {
+    const from = W.viewOf(ws, source);
+    const list = from?.kind === "table" || from?.kind === "containers";
+    const detail = view.kind === "doc" || view.kind === "logs" || view.kind === "shell" || view.kind === "attach";
+    if (list && detail) {
+      for (const id of leafIds(ws.root)) {
+        const p = ws.panes[id];
+        const cur = W.currentView(p);
+        if (id !== source && p.link?.source === source && W.sameTarget(cur, view) && !liveSession(id, cur)) {
+          apply((w) => W.focusPane(W.pushView(stamp(w, source), id, view), id));
+          bump(id);
+          return id;
+        }
+      }
+      dir = "right";
+    }
+  }
   if (dir) return applyResult((w) => W.openBeside(stamp(w, source), source, view, dir, newId, { follow: opts.follow }));
   apply((w) => W.pushView(stamp(w, source), source, view));
   bump(source);

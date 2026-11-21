@@ -94,6 +94,7 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[]): Lis
     choice("rows", "Row height", "table rows", ROWS, s.rowHeight, (rowHeight) => setSettings({ rowHeight })),
     choice("mono", "Mono font", "logs, YAML, terminal", MONO, s.mono, (mono) => setSettings({ mono })),
     toggle("hints", "Key hints", "the hint row at the bottom", s.hints, (hints) => setSettings({ hints })),
+    toggle("openBeside", "Open beside", "logs, describe, YAML and shells open in a pane next to the table", s.openBeside, (openBeside) => setSettings({ openBeside })),
 
     { type: "group", key: "g:keys", label: "Keys" },
     toggle("singleKeys", "Single-character keys", "off: only chords and named keys act", s.singleKeys, (singleKeys) => setSettings({ singleKeys })),

@@ -172,7 +172,7 @@ export function splitPane(ws: Workspace, id: PaneId, edge: Edge, ids: IdGen, vie
 export const followsByDefault = (v: ViewState): boolean =>
   v.kind === "doc" && v.mode === "view" && (v.format === "describe" || v.format === "yaml");
 
-const sameTarget = (a: ViewState, b: ViewState): boolean =>
+export const sameTarget = (a: ViewState, b: ViewState): boolean =>
   a.kind === b.kind && (a.kind !== "doc" || (b.kind === "doc" && a.format === b.format));
 
 export interface OpenBesideResult extends OpResult {
