@@ -50,6 +50,13 @@ export function Titlebar() {
   return (
     <header className="titlebar" data-tauri-drag-region data-mac={platform === "mac" && isTauri ? "" : undefined} data-protected={flags?.protected ? "" : undefined}>
       <div className="titlebar-group" data-tauri-drag-region>
+        {items
+          .filter((i) => i.area === "titlebar-left")
+          .map((i) => (
+            <span key={i.id} className="titlebar-item" data-item={i.id}>
+              <i.component />
+            </span>
+          ))}
         <Trigger action="context.pick" className="titlebar-context t-crumb" title="Switch context">
           {context ?? "no context"}
         </Trigger>

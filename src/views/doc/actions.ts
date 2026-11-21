@@ -3,10 +3,10 @@
 // pane's controller (session.ts), which the lazy DocView registers.
 import type { ActionContext } from "../../actions";
 import {
-  currentContext, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions, replaceView,
+  currentContext, flash, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions, replaceView,
   selectionTargets,
 } from "../../foundation";
-import { contextFlags } from "../../store/settings";
+import { contextFlags, getSettings, setSettings } from "../../store/settings";
 import type { DocView, ObjectRef } from "../../types";
 import { controllers, freshEdits, getUi, type DocController, type DocUi } from "./session";
 
@@ -100,7 +100,8 @@ registerActions({
   // editor (EDIT)
   "editor.review": call((c) => c.review()),
   "editor.diffGutter": call((c) => c.toggleDiffGutter()),
-  "editor.find": call((c) => c.openSearch()),
+  // in a focused vim editor Ctrl+F is vim's page down (vim.keys) and search is `/`: no stale hint
+  "editor.find": { ...call((c) => c.openSearch()), when: () => !ctl()?.vimFocused() },
   "editor.findNext": call((c) => c.searchStep(1)),
   "editor.selectNextOccurrence": call((c) => c.selectNextOccurrence()),
   "editor.addCursorAbove": call((c) => c.addCursor(-1)),
@@ -109,9 +110,28 @@ registerActions({
   "editor.moveLineDown": call((c) => c.moveLine(1)),
   "editor.foldToggle": call((c) => c.foldToggle()),
   "editor.foldAll": call((c) => c.foldAll()),
-  "editor.leave": { run: () => ctl()?.leave(), when: () => !!ctl() },
+  // with vim keys Esc never leaves an edit (vim.escape has it): leaving is :q
+  "editor.leave": { run: () => ctl()?.leave(), when: () => !!ctl() && !ctl()?.vimOwnsEsc() },
   "editor.discardConfirm": () => ctl()?.discard(),
   "editor.stay": () => ctl()?.stay(),
+
+  // vim keys: the setting, and the two actions of the vim layer (vim-state.ts has the rule)
+  "app.vim": (ctx) => {
+    const arg = ctx.args[0];
+    if (arg !== undefined && arg !== "on" && arg !== "off") return flash("Usage: :vim on|off", "warn");
+    const vim = arg === undefined ? !getSettings().vim : arg === "on";
+    setSettings({ vim });
+    flash(vim ? "vim keys on in editors · :w review · :q leave · :e edit" : "vim keys off");
+  },
+  // Esc belongs to vim while it has something to leave, and always in EDIT; otherwise the pane gets it (back)
+  "vim.escape": { when: () => ctl()?.vimOwnsEsc() === true, run: (ctx) => ctl()?.vimEscape(ctx.event) },
+  // chords the key engine or the webview would keep from vim
+  "vim.keys": {
+    run: (ctx) => {
+      if (ctx.event) ctl()?.vimKey(ctx.event);
+      else flash("press the key in the editor");
+    },
+  },
 
   // review
   "review.apply": {
@@ -142,7 +162,7 @@ registerViewActions(["doc"], {
   "nav.pageUp": call((c) => c.page(-1)),
   "nav.pageDown": call((c) => c.page(1)),
   "view.refresh": { run: () => ctl()?.refresh(), when: () => doc()?.mode === "view", enabled: ready },
-  "filter.open": call((c) => c.openSearch()),
+  "filter.open": { ...call((c) => c.openSearch()), when: () => !ctl()?.vimFocused() },
   "filter.apply": () => ctl()?.applySearch(),
   "filter.cancel": () => ctl()?.cancelSearch(),
   "filter.cycleMode": () => ctl()?.cycleSearchMode(),

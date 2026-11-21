@@ -143,6 +143,8 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
   const diffGutter = useDocUi(pane, (s) => s.diffGutter);
   const discardAsk = useDocUi(pane, (s) => s.discardAsk);
   const review = useDocUi(pane, (s) => s.review);
+  const vim = useDocUi(pane, (s) => s.vim);
+  const vimKeys = useDocUi(pane, (s) => s.vimKeys);
   const inReview = view.mode === "review" && review !== null;
 
   return (
@@ -161,6 +163,7 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
         {view.wrap && <span>Wrap</span>}
         {view.mode === "view" && view.format === "yaml" && view.managedFields && <span>Managed</span>}
         {revealed > 0 && <span>Revealed {revealed}</span>}
+        {vim && !inReview && <span>{vimKeys ? `Vim ${vimKeys}` : "Vim"}</span>}
       </PaneSlot>
       <PaneSlot name="count">{query && !inReview ? `${matches === 0 ? 0 : current + 1}/${matches}` : null}</PaneSlot>
 

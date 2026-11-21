@@ -3,6 +3,7 @@
 // Called once from main.tsx, before the first render. Keep register() cheap: heavy code is lazy.
 import { register as ops } from "./actions/ops";
 import { register as palette } from "./palette";
+import { register as sidepanels } from "./sidepanels";
 import { register as table } from "./table";
 import { register as doc } from "./views/doc";
 import { register as logs } from "./views/logs";
@@ -17,4 +18,6 @@ export function registerFeatures(): void {
   tools();
   palette();
   ops();
+  // after shell(): its bottom-row "pf" indicator is replaced by the activity count
+  sidepanels();
 }

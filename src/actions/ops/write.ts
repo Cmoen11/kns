@@ -3,6 +3,7 @@
 // Undo closures are writes too and come back through the same gate.
 import type { ObjRef } from "../../ipc/types";
 import { backend, toast } from "../../foundation";
+import { beginOperation, describeOperation, endOperation, stepOperation } from "../../store/operations";
 import { contextFlags } from "../../store/settings";
 import { ask, type AskOptions, type AskResult } from "./ask";
 import { errorText, plural, runBulk, summarize, type ItemResult } from "./bulk";
@@ -86,8 +87,31 @@ export async function confirmWrite(t: Targets, spec: ConfirmSpec): Promise<AskRe
   return answer;
 }
 
-/** Runs `fn` on every target (6 at a time) and returns one result per item. */
-export const runOn = <R,>(t: Targets, fn: (ref: ObjRef) => Promise<R>): Promise<ItemResult<ObjRef, R>[]> => runBulk(t.items, fn);
+/** the operations-log entry of a result list, so report() can put the result line on it */
+const operationOf = new WeakMap<readonly ItemResult<ObjRef, unknown>[], number>();
+
+/**
+ * Runs `fn` on every target (6 at a time) and returns one result per item. The run shows in the
+ * operations log (activity panel) while it is in flight; `read` keeps a read-only pass out of it.
+ */
+export async function runOn<R>(t: Targets, fn: (ref: ObjRef) => Promise<R>, opts: { verb?: string; read?: boolean } = {}): Promise<ItemResult<ObjRef, R>[]> {
+  if (opts.read) return runBulk(t.items, fn);
+  const what = t.items.length === 1 ? `${t.noun} ${t.items[0].name}` : `${t.items.length} ${plural(t.noun)}`;
+  const op = beginOperation(opts.verb ? `${opts.verb} ${what}` : what, t.items.length, t.context);
+  const results = await runBulk(t.items, async (ref) => {
+    try {
+      const value = await fn(ref);
+      stepOperation(op, true);
+      return value;
+    } catch (e) {
+      stepOperation(op, false);
+      throw e;
+    }
+  });
+  endOperation(op);
+  operationOf.set(results, op);
+  return results;
+}
 
 /** The result toast: one line, failures listed per item; `undo` only when something succeeded. */
 export function report(
@@ -98,6 +122,8 @@ export function report(
 ): void {
   const s = summarize(done, t.noun, results, (r) => r.name, opts.detail);
   const undo = s.done > 0 ? opts.undo : undefined;
+  const op = operationOf.get(results);
+  if (op !== undefined) describeOperation(op, { state: s.kind, text: s.text });
   if (s.kind === "error") {
     toast({ kind: "error", text: s.text });
     // an error toast is sticky and has no action: the undo of the part that worked gets its own
@@ -120,7 +146,7 @@ export function undoWrite(
   return async () => {
     const back: Targets = { ...t, items: [...items], protected: contextFlags(t.context).protected };
     if (!(await confirmWrite(back, { verb: spec.verb, tier: 0 }))) return;
-    report(spec.done, back, await runOn(back, fn), { detail: spec.detail });
+    report(spec.done, back, await runOn(back, fn, { verb: spec.verb }), { detail: spec.detail });
   };
 }
 
@@ -128,7 +154,7 @@ export function undoWrite(
 export async function setSuspended(ref: ObjRef, suspend: boolean): Promise<void> {
   const t = targetsFor(ref);
   if (!(await confirmWrite(t, { verb: suspend ? "suspend" : "resume", tier: 0 }))) return;
-  report(suspend ? "Suspended" : "Resumed", t, await runOn(t, (r) => backend.patchObject(r, suspendPatch(suspend), "merge")));
+  report(suspend ? "Suspended" : "Resumed", t, await runOn(t, (r) => backend.patchObject(r, suspendPatch(suspend), "merge"), { verb: suspend ? "suspend" : "resume" }));
 }
 
 /** A failed read before a write (getJson): never silent, 403 named as such. */

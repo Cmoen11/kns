@@ -48,6 +48,7 @@ async function deleteTargets(kill: boolean): Promise<void> {
   const force = kill || answer.force === true;
   const results = await runOn(t, (ref) =>
     backend.deleteObject(ref, { propagation: answer.propagation, gracePeriodSeconds: force ? 0 : undefined }),
+    { verb: kill ? "kill" : "delete" },
   );
   const reapply = yaml;
   report(kill ? "Killed" : "Deleted", t, results, {
@@ -55,7 +56,7 @@ async function deleteTargets(kill: boolean): Promise<void> {
     undo: reapply
       ? async () => {
           if (!(await confirmWrite(t, { verb: "re-apply", tier: 0 }))) return;
-          report("Re-applied", t, await runOn(t, () => backend.applyYaml(t.context, reapply)));
+          report("Re-applied", t, await runOn(t, () => backend.applyYaml(t.context, reapply), { verb: "re-apply" }));
         }
       : undefined,
   });
@@ -80,7 +81,7 @@ async function scaleTargets(): Promise<void> {
     const before = single ? replicasOf(obj) : replicasOf(await read(ref));
     await backend.scale(ref, to);
     return before;
-  });
+  }, { verb: "scale" });
   const changed = results.filter((r) => r.ok && typeof r.value === "number" && r.value !== to);
   const before = new Map(changed.map((r) => [r.item, r.value as number]));
   report("Scaled", t, results, {
@@ -98,14 +99,14 @@ async function simpleWrite(spec: { verb: string; done: string; detail?: string }
   const t = currentTargets();
   if (!t) return;
   if (!(await confirmWrite(t, { verb: spec.verb, tier: 0 }))) return;
-  report(spec.done, t, await runOn(t, (ref) => fn(ref, t)), { detail: spec.detail });
+  report(spec.done, t, await runOn(t, (ref) => fn(ref, t), { verb: spec.verb }), { detail: spec.detail });
 }
 
 async function triggerCronJobs(): Promise<void> {
   const t = currentTargets();
   if (!t) return;
   if (!(await confirmWrite(t, { verb: "trigger", tier: 0 }))) return;
-  const results = await runOn(t, (ref) => backend.triggerCronJob(ref));
+  const results = await runOn(t, (ref) => backend.triggerCronJob(ref), { verb: "trigger" });
   const job = results.length === 1 && results[0].ok ? results[0].value : undefined;
   report("Triggered", t, results, { detail: job ? `as job ${job}` : undefined });
 }
@@ -117,7 +118,7 @@ async function triggerCronJobs(): Promise<void> {
 async function toggleSuspend(warnFlux: boolean): Promise<void> {
   const t = currentTargets();
   if (!t) return;
-  const states = await runOn(t, (ref) => backend.getJson(ref));
+  const states = await runOn(t, (ref) => backend.getJson(ref), { read: true });
   const firstState = states[0];
   if (!firstState.ok) return reportReadError(`Cannot read ${t.noun} ${t.items[0].name}`, firstState.error);
   const suspend = !isSuspended(firstState.value);
@@ -129,7 +130,7 @@ async function toggleSuspend(warnFlux: boolean): Promise<void> {
   });
   if (!answer) return;
   const was = new Map(states.map((s) => [s.item, s.ok ? isSuspended(s.value) : undefined]));
-  const results = await runOn(t, (ref) => backend.patchObject(ref, suspendPatch(suspend), "merge"));
+  const results = await runOn(t, (ref) => backend.patchObject(ref, suspendPatch(suspend), "merge"), { verb: suspend ? "suspend" : "resume" });
   const changed = results.filter((r) => r.ok && was.get(r.item) === !suspend).map((r) => r.item);
   report(suspend ? "Suspended" : "Resumed", t, results, {
     undo: changed.length > 0
@@ -156,7 +157,7 @@ async function reconcile(withSource: boolean): Promise<void> {
       }
     }
     await backend.patchObject(ref, reconcilePatch(new Date()), "merge");
-  });
+  }, { verb: "reconcile" });
   const detail = withSource ? (sources > 0 ? "with source" : "(no source to reconcile)") : undefined;
   report("Reconcile requested for", t, results, { detail });
 }
@@ -169,7 +170,7 @@ async function cordon(on: boolean): Promise<void> {
     const was = isCordoned(await read(ref));
     await backend.patchObject(ref, cordonPatch(on), "merge");
     return was;
-  });
+  }, { verb: on ? "cordon" : "uncordon" });
   const changed = results.filter((r) => r.ok && r.value === !on).map((r) => r.item);
   report(on ? "Cordoned" : "Uncordoned", t, results, {
     undo: changed.length > 0

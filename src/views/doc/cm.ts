@@ -204,6 +204,8 @@ const errorGutter = gutter({
 /** Toggles that change without rebuilding the state. */
 export const wrapConf = new Compartment();
 export const diffConf = new Compartment();
+/** Vim keys (vim.ts, loaded only while the setting is on); [] = off. */
+export const vimConf = new Compartment();
 
 export const wrapExt = (on: boolean): Extension => (on ? EditorView.lineWrapping : []);
 
@@ -229,6 +231,8 @@ export interface EditorConfig {
   format: DocFormat;
   editable: boolean;
   wrap: boolean;
+  /** vimExtension() of vim.ts, or [] */
+  vim: Extension;
   onUpdate(u: ViewUpdate): void;
 }
 
@@ -237,6 +241,8 @@ export const lookAndFeel: Extension = [theme, syntaxHighlighting(highlight), Edi
 
 export function editorExtensions(cfg: EditorConfig): Extension {
   return [
+    // first: vim's key handler must run before every other keymap
+    vimConf.of(cfg.vim),
     errorGutter,
     lineNumbers(),
     foldGutter({ openText: "⌄", closedText: "›" }),

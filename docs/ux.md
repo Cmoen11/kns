@@ -520,7 +520,7 @@ A **live session** is a running shell or attach, or an EDIT buffer with unsaved 
 | `Ctrl+.` (leader) and the key after it | Bare `Ctrl`+letter, `Ctrl+Space`, `Ctrl+[ ] \ ^ _ @` |
 | `Ctrl+Shift`+letter chords, `Ctrl+Shift+Enter`, `Ctrl+Shift+Space` | `Ctrl+Backspace`, `Ctrl+Enter`, `Ctrl+Tab` |
 | `Ctrl+1..9` (opens beside, §4.6), `Ctrl+,` | `Ctrl++`, `Ctrl+-`, `Ctrl+0` (zoom is `:ui` or leader-free elsewhere) |
-| `Alt+arrows`, `Alt+Shift+arrows`, `Alt+0..9`, `Alt+Enter` | Every other `Alt`+key, every AltGr key |
+| `Alt+arrows`, `Alt+h/j/k/l` (pane focus), `Alt+Shift+arrows`, `Alt+0..9`, `Alt+Enter` | Every other `Alt`+key, every AltGr key |
 | `F1`, `F5`, `F6`, `Shift+PgUp/PgDn`, `Shift+F10` | `Tab`, `Esc`, arrows, plain keys |
 
 Consequences: close is leader `x`, palette is `Ctrl+Shift+P` or leader `p`, namespace picker is leader `n`.

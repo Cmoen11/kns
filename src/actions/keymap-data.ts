@@ -296,6 +296,12 @@ function rows() {
     a("editor.discardConfirm", "dialog.discard", "Enter", "discard"),
     a("editor.stay", "dialog.discard", "Esc", "keep editing"),
 
+    // Vim keys in the doc editors (src/views/doc). The `vim` scope is a layer that is live while a
+    // vim editor has DOM focus: plain keys go to vim, these two hand over keys the app would keep.
+    (g("Vim"), a("app.vim", "global", "", "vim keys on|off", { command: "vim" })),
+    a("vim.escape", "vim", "Esc", "vim: leave mode", { when: "editing, or vim is in insert or visual mode or has pending keys" }),
+    a("vim.keys", "vim", "Ctrl+R | Ctrl+D | Ctrl+U | Ctrl+O | Ctrl+B | Ctrl+F | Ctrl+W", "vim: redo, scroll, jump back, delete word", { repeat: true }),
+
     (g("Review"), a("review.apply", "review", "Enter", "apply", { write: true, hint: 1 })),
     a("review.back", "review", "Esc", "back to edit", { hint: 2 }),
     a("review.toggleSplit", "review", "Tab", "split/unified", { hint: 3 }),
@@ -349,6 +355,31 @@ function rows() {
     a("keymap.clear", "settings.keymap", "Backspace", "unbind", { hint: 2 }),
     a("keymap.reset", "settings.keymap", "r", "reset", { hint: 3 }),
     a("keymap.resetAll", "global", "", "reset all keys", { command: "keys reset", opens: "dialog" }),
+
+    // Side panels (src/sidepanels). Each global action has a Ctrl+Shift+letter chord or a leader
+    // sequence, so it also works from a live terminal; Mod+B / Mod+J are the familiar extras.
+    (g("Side panels"), a("sidebar.toggle", "global", "Mod+B | Mod+Shift+B", "toggle context sidebar", { command: "sidebar" })),
+    a("sidebar.focus", "global", "Mod+Shift+E | leader b", "focus context sidebar"),
+    a("activity.toggle", "global", "Mod+J | Mod+Shift+J", "toggle activity panel", { command: "activity" }),
+    a("activity.focus", "global", "Mod+Shift+Y | leader v", "focus activity panel"),
+    a("side.down", "side", "j | Down", "down", { repeat: true }),
+    a("side.up", "side", "k | Up", "up", { repeat: true }),
+    a("side.top", "side", "g | Home", "top"),
+    a("side.bottom", "side", "G | End", "bottom"),
+    a("side.activate", "side", "Enter", "open", { hint: 1 }),
+    a("side.nextSection", "side", "Tab", "next section", { hint: 20 }),
+    a("side.previousSection", "side", "Shift+Tab", "previous section"),
+    a("side.collapse", "side", "h | Left", "collapse section"),
+    a("side.expand", "side", "l | Right", "expand section"),
+    a("side.narrower", "side", "<", "narrower", { repeat: true }),
+    a("side.wider", "side", ">", "wider", { repeat: true }),
+    a("side.leave", "side", "Esc", "back to pane", { hint: 30 }),
+    a("sidebar.filter", "side.ctx", "/", "filter", { hint: 10 }),
+    a("activity.stop", "side.activity", "x | Delete", "stop", { hint: 2 }),
+    a("activity.copyAddress", "side.activity", "c", "copy address", { hint: 3 }),
+    a("activity.openBrowser", "side.activity", "o", "open in browser", { hint: 4 }),
+    a("activity.stopAll", "side.activity", "X", "stop all in group", { hint: 5, opens: "dialog" }),
+    a("activity.clearFinished", "side.activity", "C", "clear finished", { hint: 6 }),
   ];
 }
 
@@ -376,6 +407,8 @@ export const K9S_PRESET: Partial<Record<ActionId, { win?: string; mac?: string }
   "filter.open": { win: "/" },
   "mark.range": { win: "Shift+Space | Shift+Down | Shift+Up | Ctrl+Space", mac: "Shift+Space | Shift+Down | Shift+Up | Ctrl+Space" },
   "filter.clear": { win: "Esc | Ctrl+U | Ctrl+Q", mac: "Esc | Ctrl+U | Ctrl+Q" },
+  // Ctrl+B is page up in k9s
+  "sidebar.toggle": { win: "Ctrl+Shift+B" },
 };
 
 /**

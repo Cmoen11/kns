@@ -136,6 +136,39 @@ describe("scope resolution", () => {
     t.engine.handle(k("F6"), { editable: true });
     expect(t.ids()).toEqual(["filter.apply", "palette.open", "pane.next"]);
   });
+
+  it("a layer with below:'chords+esc' also lets Esc through, unless a stricter layer is above", () => {
+    const t = setup();
+    t.build(["palette.open", "res.describe", "nav.open", "nav.back", "vim.escape"], {
+      "vim.escape": { when: () => false, run: () => undefined },
+    });
+    t.engine.setBaseScopes(pods);
+    t.engine.pushScope(LAYERS.vim);
+    expect(t.engine.handle(k("d"))).toBe("pass");
+    expect(t.engine.handle(k("Enter"))).toBe("pass");
+    expect(t.engine.handle(k("Esc"))).toBe("consumed");
+    expect(t.engine.handle(k("Ctrl+K"))).toBe("consumed");
+    const pop = t.engine.pushScope(LAYERS.palette);
+    expect(t.engine.handle(k("Esc"))).toBe("pass");
+    pop();
+    expect(t.ids()).toEqual(["nav.back", "palette.open"]);
+  });
+
+  it("a layer with below:'global-chords' lets only global command chords through (side panels)", () => {
+    const t = setup();
+    t.build(["palette.open", "res.delete", "pod.kill", "mark.all", "copy.cell", "pane.focusLeft", "pane.next", "pane.splitRight", "side.down", "activity.stop"]);
+    t.engine.setBaseScopes(pods);
+    t.engine.pushScope(LAYERS.activity);
+    expect(t.engine.snapshot().mode).toBe("SIDE");
+    // the table under the panel: not its single keys, and not its chords either (delete, kill)
+    for (const chord of ["d", "Ctrl+Backspace", "Ctrl+Shift+Backspace", "Ctrl+A", "Ctrl+C"]) expect(t.engine.handle(k(chord)), chord).toBe("pass");
+    for (const chord of ["j", "x", "Delete", "Ctrl+K", "Alt+H", "F6"]) expect(t.engine.handle(k(chord)), chord).toBe("consumed");
+    t.engine.handle(k("Ctrl+."));
+    t.engine.handle(k("r"));
+    expect(t.ids()).toEqual(["side.down", "activity.stop", "activity.stop", "palette.open", "pane.focusLeft", "pane.next", "pane.splitRight"]);
+    // k9s mode binds delete to Ctrl+D: still not through a panel
+    expect(t.engine.available().some((a) => a.action.id === "res.delete")).toBe(false);
+  });
 });
 
 describe("text inputs (§5.2)", () => {
@@ -205,10 +238,13 @@ describe("terminal scope (§5.3)", () => {
     for (const chord of ["Ctrl+Shift+P", "Ctrl+2", "Ctrl+Shift+C", "Ctrl+Insert", "Alt+Left", "F1"]) {
       expect(t.engine.handle(k(chord)), chord).toBe("consumed");
     }
+    // pane focus with Alt+h/j/k/l leaves a shell pane too; other Alt+letters are the shell's
+    expect(t.engine.handle(k("Alt+H"))).toBe("consumed");
+    expect(t.engine.handle(k("Alt+B"))).toBe("pass");
     // close is leader x
     t.engine.handle(k("Ctrl+."));
     t.engine.handle(k("x"));
-    expect(t.ids()).toEqual(["palette.open", "fav.viewN", "terminal.copy", "terminal.copy", "pane.focusLeft", "help.overlay", "pane.close"]);
+    expect(t.ids()).toEqual(["palette.open", "fav.viewN", "terminal.copy", "terminal.copy", "pane.focusLeft", "help.overlay", "pane.focusLeft", "pane.close"]);
   });
 
   it("macOS: every Cmd chord is the app's, Ctrl goes to the shell", () => {

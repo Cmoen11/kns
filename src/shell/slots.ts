@@ -7,13 +7,15 @@ import { createStore } from "zustand/vanilla";
 export type ShellArea =
   /** titlebar, right group (layout name ...) */
   | "titlebar"
+  /** titlebar, before the context name (the sidebar toggle) */
+  | "titlebar-left"
   /** bottom row, right group before the connection segment (pf, flux, cpu/mem) */
   | "status";
 
 export interface ShellItem {
   /**
    * Unique id. The ids `metrics`, `flux` and `pf` drop in that order when the window is narrower
-   * than 900px (§15); anything else stays.
+   * than 900px (§15); anything else stays (`live`, the activity count that replaces `pf`).
    */
   id: string;
   area: ShellArea;
@@ -52,6 +54,11 @@ export function registerShellItem(item: ShellItem): () => void {
     items: [...s.items.filter((i) => i.id !== item.id), item].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
   }));
   return () => shellStore.setState((s) => ({ items: s.items.filter((i) => i !== item) }));
+}
+
+/** Removes an indicator by id (a feature that replaces another feature's indicator). */
+export function unregisterShellItem(id: string): void {
+  shellStore.setState((s) => ({ items: s.items.filter((i) => i.id !== id) }));
 }
 
 /**

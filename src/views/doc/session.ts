@@ -3,6 +3,7 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { engine } from "../../keys";
+import type { KeyEventLike } from "../../keys/chord";
 import type { PaneId } from "../../types";
 import type { SearchMode } from "./search-match";
 import type { FluxOwner } from "./yaml-helpers";
@@ -49,12 +50,16 @@ export interface DocUi {
   review: ReviewState | null;
   /** RBAC answer for patch on this object; null = not known yet */
   canEdit: boolean | null;
+  /** vim keys are attached to this pane's editor */
+  vim: boolean;
+  /** vim's half-typed command ("2d"), shown in the pane header */
+  vimKeys: string;
 }
 
 export const EMPTY_UI: DocUi = Object.freeze({
   loading: false, loadError: null, dirty: false, secret: false, searchInput: false, query: "", searchMode: "text" as SearchMode,
   searchError: null, matches: 0, current: -1, selection: false, cursors: 1, apiError: null, diffGutter: false, revealed: 0,
-  discardAsk: false, review: null, canEdit: null,
+  discardAsk: false, review: null, canEdit: null, vim: false, vimKeys: "",
 });
 
 const store = createStore<Record<PaneId, DocUi>>(() => ({}));
@@ -130,6 +135,16 @@ export interface DocController {
   rebase(): void;
   revealReview(): void;
   suspendFlux(): void;
+  /** vim wants Esc: insert or visual mode, a half-typed command, or a search highlight */
+  vimBusy(): boolean;
+  /** a vim editor holds the DOM focus: the chords of `vim.keys` (Ctrl+F ...) are vim's, not the pane's */
+  vimFocused(): boolean;
+  /** Esc is vim's right now: a vim editor has focus and is busy, or it is an EDIT buffer (leave is :q) */
+  vimOwnsEsc(): boolean;
+  /** Esc for vim: to vim while it is busy; in an idle EDIT buffer it closes the search or the extra cursors */
+  vimEscape(e: KeyEventLike | undefined): void;
+  /** hands vim a key the key engine took (the keydown itself, or `fallback` like "<Esc>") */
+  vimKey(e: KeyEventLike | undefined, fallback?: string): void;
 }
 
 export const controllers = new Map<PaneId, DocController>();

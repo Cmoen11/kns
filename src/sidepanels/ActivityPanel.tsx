@@ -1,0 +1,402 @@
+// The activity panel (right): everything live in one list, grouped with counts. Port-forwards,
+// shell / attach sessions, log streams, cluster writes, connection and watch health, and the
+// history of what ended. It reads the features' own stores; nothing here talks to the backend
+// except the stop-all of forwards. Lazy chunk: mounted only while the panel is open. Idle cost is
+// nil: the ages tick in their own leaf (Frame.tsx), and the row list is rebuilt only when something
+// it shows changes; a 1s clock runs only while a log stream is sampled or a reconnect counts down.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { backend } from "../ipc";
+import type { Forward } from "../ipc/types";
+import { engine } from "../keys";
+import { currentContext, useCluster } from "../store/cluster";
+import { closePane, focusPane, getWorkspace, openView, paneOrder, paneView, useWorkspace } from "../store/layout";
+import { leafIds } from "../store/layout-tree";
+import { useOperations, type Operation } from "../store/operations";
+import { usePaneStatuses, type PaneWatch } from "../store/pane-status";
+import { flash } from "../store/status";
+import { tables } from "../store/tables";
+import { currentView } from "../store/workspace";
+import type { PaneId } from "../types";
+import { confirm, toast, toasts, type GlyphState } from "../ui";
+import { titleOf } from "../views/registry";
+import { logsOf } from "../views/logs/sessions";
+import { forwardMeta, getForwards, openExternal, refreshForwards, setCursor as setForwardCursor, stopForward, useForwards, watchForwards } from "../views/shell/forwards";
+import { forwardHost, forwardUrl } from "../views/shell/ports";
+import { sessionRefs } from "../views/shell/session-refs";
+import { getRuntime, getSession, isLiveStatus, patchSession, useSessions, type SessionInfo } from "../views/shell/state";
+import { sessionStartedAt, useActivity, type Finished, type LogStream } from "./activity";
+import { PanelHeader, Rows } from "./Frame";
+import { headerKey, type PanelRow } from "./model";
+import { usePrefs } from "./store";
+
+/** how long a finished operation stays in the Operations group before it moves to Finished */
+const RECENT_MS = 60_000;
+const TICK_MS = 1000;
+
+const errorText = (e: unknown): string => (typeof e === "object" && e !== null && "message" in e ? String((e as { message: unknown }).message) : String(e));
+
+/** A 1s clock that only runs while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const t = setInterval(() => {
+      if (document.visibilityState !== "hidden") setNow(Date.now());
+    }, TICK_MS);
+    return () => clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+/** Bumps when a finished operation turns RECENT_MS old (it moves from Operations to Finished). */
+function useRecentEpoch(operations: readonly Operation[]): number {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    let next = Infinity;
+    for (const o of operations) {
+      if (o.state === "running" || o.endedAt === undefined) continue;
+      const at = o.endedAt + RECENT_MS;
+      if (at > t0 && at < next) next = at;
+    }
+    if (next === Infinity) return;
+    const t = setTimeout(() => setEpoch((n) => n + 1), next - t0 + 20);
+    return () => clearTimeout(t);
+  }, [operations, epoch]);
+  return epoch;
+}
+
+/** Lines per second of each log pane, sampled on the panel's tick from the buffer's sequence counter. */
+function useLogRates(streams: readonly LogStream[], now: number): ReadonlyMap<PaneId, number> {
+  const last = useRef(new Map<PaneId, { seq: number; at: number }>());
+  const [rates, setRates] = useState<ReadonlyMap<PaneId, number>>(() => new Map());
+  useEffect(() => {
+    const out = new Map<PaneId, number>();
+    const seen = new Set<PaneId>();
+    for (const s of streams) {
+      seen.add(s.pane);
+      const session = logsOf(s.pane)?.session;
+      if (!session) continue;
+      const seq = session.ring.nextSeq;
+      const prev = last.current.get(s.pane);
+      if (prev && now <= prev.at) {
+        // the same tick again (StrictMode): keep the sample
+        const kept = rates.get(s.pane);
+        if (kept !== undefined) out.set(s.pane, kept);
+        continue;
+      }
+      // a cleared or restarted buffer starts counting again
+      if (prev && seq >= prev.seq) out.set(s.pane, Math.round(((seq - prev.seq) * 1000) / (now - prev.at)));
+      last.current.set(s.pane, { seq, at: now });
+    }
+    for (const pane of [...last.current.keys()]) if (!seen.has(pane)) last.current.delete(pane);
+    setRates((cur) => (cur.size === out.size && [...out].every(([k, v]) => cur.get(k) === v) ? cur : out));
+    // sampled once per tick; `rates` is only read for the StrictMode repeat
+  }, [streams, now]);
+  return rates;
+}
+
+function useWatchHealth(): { subscriptions: number; reconnecting: number; failed: number } {
+  const last = useRef<{ subscriptions: number; reconnecting: number; failed: number } | null>(null);
+  const subscribe = useCallback((fn: () => void) => tables().subscribeHealth(fn), []);
+  return useSyncExternalStore(subscribe, () => {
+    const next = tables().health();
+    const prev = last.current;
+    if (prev && prev.subscriptions === next.subscriptions && prev.reconnecting === next.reconnecting && prev.failed === next.failed) return prev;
+    return (last.current = next);
+  });
+}
+
+// ── what the keys do ───────────────────────────────────────────────────────
+
+function copyAddress(f: Forward): void {
+  const text = forwardHost(f);
+  navigator.clipboard.writeText(text).then(
+    () => flash(`copied ${text}`),
+    () => toasts.error("Copy failed: the clipboard is not available"),
+  );
+}
+
+/** Enter on a forward: its row in the port-forward manager (an open manager pane is reused). */
+function openForwardRow(f: Forward): void {
+  const existing = paneOrder().find((p) => paneView(p)?.kind === "portforwards");
+  const pane = existing ?? openView({ kind: "portforwards" });
+  if (!pane) return;
+  if (existing) focusPane(existing);
+  const index = getForwards().findIndex((x) => x.id === f.id);
+  if (index >= 0) setForwardCursor(pane, index);
+}
+
+function endSession(id: string): void {
+  const message = "ended from the activity panel";
+  const rt = getRuntime();
+  if (rt) rt.end(id, message);
+  else patchSession(id, { status: "ended", message });
+}
+
+async function stopSession(s: SessionInfo): Promise<void> {
+  const ok = await confirm({ tier: 1, title: `End ${s.kind}`, body: `Ends the ${s.kind} in ${s.pod}. Its scrollback stays in the pane.`, confirmLabel: "End", cancelLabel: "Keep" });
+  if (ok && isLiveStatus(getSession(s.id)?.status ?? "ended")) endSession(s.id);
+}
+
+async function stopAllForwards(): Promise<void> {
+  const list = getForwards();
+  if (list.length === 0) return;
+  const ok = await confirm({
+    tier: 1,
+    title: `Stop ${list.length} port-forward${list.length === 1 ? "" : "s"}`,
+    items: list.map((f) => `${forwardHost(f)} -> ${f.pod}:${f.remotePort}`),
+    confirmLabel: "Stop all",
+    cancelLabel: "Keep",
+  });
+  if (!ok) return;
+  const results = await Promise.allSettled(list.map((f) => backend.stopForward(f.id)));
+  void refreshForwards();
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed.length > 0) toasts.error(`Could not stop ${failed.length} of ${list.length} port-forwards: ${errorText(failed[0].reason)}`);
+  else toast({ kind: "ok", text: `Stopped ${list.length} port-forward${list.length === 1 ? "" : "s"}` });
+}
+
+async function stopAllSessions(live: readonly SessionInfo[]): Promise<void> {
+  if (live.length === 0) return;
+  const ok = await confirm({
+    tier: 1,
+    title: `End ${live.length} session${live.length === 1 ? "" : "s"}`,
+    body: "The scrollback stays in each pane.",
+    items: live.map((s) => `${s.kind} in ${s.pod}`),
+    confirmLabel: "End all",
+    cancelLabel: "Keep",
+  });
+  if (!ok) return;
+  for (const s of live) if (isLiveStatus(getSession(s.id)?.status ?? "ended")) endSession(s.id);
+}
+
+async function stopAllLogs(streams: readonly LogStream[]): Promise<void> {
+  if (streams.length === 0) return;
+  const ok = await confirm({
+    tier: 1,
+    title: `Close ${streams.length} log pane${streams.length === 1 ? "" : "s"}`,
+    body: "A closed pane can be reopened.",
+    items: streams.map((l) => l.title),
+    confirmLabel: "Close all",
+    cancelLabel: "Keep",
+  });
+  if (!ok) return;
+  for (const l of streams) await closePane(l.pane);
+}
+
+const WATCH_WORD: Record<PaneWatch, string> = {
+  live: "live", syncing: "syncing", reconnecting: "reconnecting", stale: "paused", forbidden: "forbidden", error: "error",
+};
+const WATCH_GLYPH: Record<PaneWatch, GlyphState> = {
+  live: "ok", syncing: "progress", reconnecting: "progress", stale: "suspended", forbidden: "warn", error: "error",
+};
+const OP_GLYPH: Record<Operation["state"], GlyphState> = { running: "progress", ok: "done", error: "error" };
+
+// ── the panel ──────────────────────────────────────────────────────────────
+
+export default function ActivityPanel() {
+  const collapsed = usePrefs((s) => s.right.collapsed);
+  const forwards = useForwards((s) => s.list);
+  const sessions = useSessions((s) => s);
+  const streams = useActivity((s) => s.logs);
+  const finished = useActivity((s) => s.finished);
+  const operations = useOperations((s) => s.list);
+  const statuses = usePaneStatuses();
+  const context = useCluster((s) => s.context);
+  const status = useCluster((s) => s.status);
+  const serverVersion = useCluster((s) => s.info?.serverVersion);
+  const clusterError = useCluster((s) => s.error?.message);
+  const retryAt = useCluster((s) => s.retryAt);
+  const watches = useWatchHealth();
+  // pane order and titles for the session, log and health rows
+  const root = useWorkspace((ws) => ws?.root);
+  const panes = useWorkspace((ws) => ws?.panes);
+  // the clock: only for the lines/s sample and the reconnect countdown
+  const now = useNow(streams.length > 0 || retryAt != null);
+  const rates = useLogRates(streams, now);
+  const wait = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
+  const epoch = useRecentEpoch(operations);
+
+  // connection counts while the panel shows forwards (2s, the manager's own rate); nothing is
+  // polled with no forward (starting one refreshes the list by itself)
+  const pollForwards = !(collapsed.forwards ?? false) && forwards.length > 0;
+  useEffect(() => (pollForwards ? watchForwards() : undefined), [pollForwards]);
+
+  const rows = useMemo(() => {
+    const out: PanelRow[] = [];
+    const section = (id: string, label: string, items: PanelRow[], extra?: Partial<PanelRow>) => {
+      const folded = collapsed[id] ?? false;
+      out.push({ key: headerKey(id), section: id, header: true, collapsed: folded, label, count: items.length, ...extra });
+      if (!folded) out.push(...items);
+    };
+    const order = root ? leafIds(root) : [];
+    const paneNo = (pane: PaneId): number => order.indexOf(pane) + 1;
+    const here = currentContext();
+    // read once per rebuild: only the Operations / Finished split depends on it (see useRecentEpoch)
+    const t = Date.now();
+
+    // ── port-forwards ──
+    section(
+      "forwards",
+      "Port-forwards",
+      forwards.map((f): PanelRow => {
+        const broken = f.status === "error";
+        const started = forwardMeta(f.id)?.at;
+        const facts = [`${forwardHost(f)} -> ${f.remotePort}`, `${f.connections} conn`, f.namespace];
+        if (f.context !== here) facts.push(f.context);
+        return {
+          key: `pf:${f.id}`,
+          section: "forwards",
+          label: `${f.pod}:${f.remotePort}`,
+          detail: broken ? `error${f.message ? `: ${f.message}` : ""}` : facts.join(" · "),
+          since: started,
+          glyph: broken ? "warn" : "ok",
+          activate: () => openForwardRow(f),
+          stop: () => stopForward(f),
+          copy: () => copyAddress(f),
+          open: () => openExternal(forwardUrl(f)),
+        };
+      }),
+      { stopAll: forwards.length > 0 ? stopAllForwards : undefined },
+    );
+
+    // ── shell / attach ──
+    const live = Object.values(sessions).filter((s) => isLiveStatus(s.status));
+    const refs = sessionRefs(getWorkspace());
+    section(
+      "sessions",
+      "Shells",
+      live.map((s): PanelRow => {
+        const pane = refs.current.get(s.id);
+        const started = sessionStartedAt(s.id);
+        const facts = [s.kind, s.container ?? "default container", s.namespace];
+        if (pane) facts.push(`pane ${paneNo(pane)}`);
+        return {
+          key: `sh:${s.id}`,
+          section: "sessions",
+          label: s.pod,
+          detail: (s.status === "connecting" ? ["connecting", ...facts] : facts).join(" · "),
+          since: started,
+          glyph: s.status === "connecting" ? "progress" : "ok",
+          activate: pane ? () => focusPane(pane) : undefined,
+          stop: () => stopSession(s),
+        };
+      }),
+      { stopAll: live.length > 0 ? () => stopAllSessions(live) : undefined },
+    );
+
+    // ── log streams ──
+    section(
+      "logs",
+      "Log streams",
+      streams.map((l): PanelRow => {
+        const watch = statuses[l.pane]?.watch ?? null;
+        const rate = rates.get(l.pane);
+        const facts = [rate === undefined ? "" : `${rate} lines/s`, l.container, watch && watch !== "live" ? WATCH_WORD[watch] : "", `pane ${paneNo(l.pane)}`].filter(Boolean);
+        return {
+          key: `log:${l.pane}`,
+          section: "logs",
+          label: l.title,
+          detail: facts.join(" · "),
+          since: l.since,
+          glyph: watch ? WATCH_GLYPH[watch] : "suspended",
+          activate: () => focusPane(l.pane),
+          // a stream lives exactly as long as its pane shows it: stopping closes the pane
+          stop: () => closePane(l.pane),
+        };
+      }),
+      { stopAll: streams.length > 0 ? () => stopAllLogs(streams) : undefined },
+    );
+
+    // ── operations: in flight, and finished within the last minute ──
+    const recent = operations.filter((o) => o.state === "running" || t - (o.endedAt ?? t) < RECENT_MS);
+    const opRow = (o: Operation, sectionId: string): PanelRow => {
+      const running = o.state === "running";
+      const facts = running
+        ? [`${o.done}/${o.total}`, o.failed > 0 ? `${o.failed} failed` : "", o.context].filter(Boolean)
+        : [o.state === "error" ? "failed" : "done", o.total > 1 ? `${o.done - o.failed}/${o.total}` : "", o.context].filter(Boolean);
+      return {
+        key: `op:${o.id}`,
+        section: sectionId,
+        label: o.text,
+        detail: facts.join(" · "),
+        since: running ? o.startedAt : (o.endedAt ?? o.startedAt),
+        glyph: OP_GLYPH[o.state],
+        stay: true,
+        // a failure's full text is in the message log; anything else is read out in the bottom row
+        activate: () => (o.state === "error" ? void engine.run("messages.open", { source: "api" }) : flash(o.text)),
+      };
+    };
+    section("operations", "Operations", [...recent].reverse().map((o) => opRow(o, "operations")), {
+      count: operations.filter((o) => o.state === "running").length,
+    });
+
+    // ── connection and watches ──
+    const health: PanelRow[] = [];
+    health.push({
+      key: "health:connection",
+      section: "health",
+      label: context ?? "no context",
+      detail: status === "connected" ? `connected${serverVersion ? ` · ${serverVersion}` : ""}` : status === "offline" ? `offline${retryAt ? ` · retry in ${wait}s` : ""}${clusterError ? ` · ${clusterError}` : ""}` : status,
+      glyph: status === "connected" ? "ok" : status === "offline" ? "error" : "progress",
+      stay: true,
+      activate: () => void engine.run("conn.reconnect", { source: "api" }),
+    });
+    health.push({
+      key: "health:watches",
+      section: "health",
+      label: `${watches.subscriptions} watch${watches.subscriptions === 1 ? "" : "es"}`,
+      detail: watches.reconnecting + watches.failed === 0 ? "all live" : [watches.reconnecting > 0 ? `${watches.reconnecting} reconnecting` : "", watches.failed > 0 ? `${watches.failed} failed` : ""].filter(Boolean).join(" · "),
+      glyph: watches.failed > 0 ? "warn" : watches.reconnecting > 0 ? "progress" : "ok",
+      stay: true,
+      activate: () => void engine.run("conn.reconnect", { source: "api" }),
+    });
+    let problems = (status === "connected" ? 0 : 1) + (watches.reconnecting + watches.failed > 0 ? 1 : 0);
+    for (const pane of order) {
+      const st = statuses[pane];
+      const p = panes?.[pane];
+      // log panes have their own group
+      if (!st?.watch || st.watch === "live" || !p || currentView(p).kind === "logs") continue;
+      problems++;
+      health.push({
+        key: `health:pane:${pane}`,
+        section: "health",
+        label: `pane ${paneNo(pane)}: ${titleOf(currentView(p))}`,
+        detail: `${WATCH_WORD[st.watch]}${st.message ? ` · ${st.message}` : ""}`,
+        glyph: WATCH_GLYPH[st.watch],
+        activate: () => focusPane(pane),
+      });
+    }
+    section("health", "Connection", health, { count: problems });
+
+    // ── finished: history, newest first ──
+    const old = operations.filter((o) => o.state !== "running" && t - (o.endedAt ?? t) >= RECENT_MS);
+    const history: { at: number; row: PanelRow }[] = [
+      ...old.map((o) => ({ at: o.endedAt ?? o.startedAt, row: opRow(o, "finished") })),
+      ...finished.map((f: Finished) => ({
+        at: f.at,
+        row: {
+          key: `fin:${f.id}`,
+          section: "finished",
+          label: f.text,
+          since: f.at,
+          glyph: f.state === "error" ? ("error" as const) : ("done" as const),
+          stay: true,
+          activate: () => flash(f.text),
+        },
+      })),
+    ].sort((a, b) => b.at - a.at);
+    section("finished", "Finished", history.map((h) => h.row));
+    return out;
+    // epoch: a finished operation crossed RECENT_MS
+  }, [collapsed, forwards, sessions, streams, finished, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, epoch]);
+
+  return (
+    <>
+      <PanelHeader side="right" title="Activity" toggle="activity.toggle" />
+      <Rows side="right" rows={rows} label="Activity" />
+    </>
+  );
+}

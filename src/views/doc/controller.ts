@@ -3,22 +3,25 @@
 import { addCursorAbove, addCursorBelow, moveLineDown, moveLineUp, selectCharLeft, selectCharRight, selectLineDown, selectLineUp } from "@codemirror/commands";
 import { foldAll, foldCode, foldedRanges, unfoldAll, unfoldCode } from "@codemirror/language";
 import { selectNextOccurrence } from "@codemirror/search";
-import { EditorSelection, EditorState, Text } from "@codemirror/state";
+import { EditorSelection, EditorState, Text, type Extension } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import {
-  backend, canGoBack, confirm, currentContext, flash, goBack, kindName, objectFacts, replaceView, resolveResource,
+  backend, canGoBack, confirm, currentContext, engine, flash, goBack, kindName, objectFacts, replaceView, resolveResource,
   setPaneScope, toObjRef, toast,
 } from "../../foundation";
 import type { Json } from "../../ipc/types";
-import { contextFlags } from "../../store/settings";
+import type { KeyEventLike } from "../../keys/chord";
+import { contextFlags, getSettings, settingsStore } from "../../store/settings";
 import { gvrKey } from "../../store/aliases";
 import type { DocView, PaneId, ViewState } from "../../types";
-import { diffConf, diffExt, editorExtensions, setErrorLines, setSearch, wrapConf, wrapExt, type DocFormat } from "./cm";
+import { diffConf, diffExt, editorExtensions, setErrorLines, setSearch, vimConf, wrapConf, wrapExt, type DocFormat } from "./cm";
 import { describe } from "./describe";
 import { deleteDraft, draftKey, loadDraft, saveDraft } from "./drafts";
 import { conflictMarkerLines, merge3 } from "./merge3";
 import { SEARCH_MODES, findMatches, matchAtOrAfter, stepMatch, type Match } from "./search-match";
 import { clearUi, controllers, freshEdits, getUi, patchReview, patchUi, type DocController } from "./session";
+import type { VimHost } from "./vim";
+import { PROMPT_LAYER, vimLayer } from "./vim-state";
 import {
   classifyConflict, errorLines, errorText, fluxOwner, maskSecretPair, parseSecretEdit, secretDoc, secretManifest, toJsonText,
   yamlSyntaxError, type Decoded,
@@ -30,6 +33,21 @@ const DRAFT_MS = 500;
 export const SPLIT_MIN = 720;
 /** how long an "opened in edit by an action" mark stays valid (covers StrictMode's double mount) */
 const FRESH_MS = 3000;
+
+// Vim keys: the library is its own chunk, fetched the first time a doc pane exists while the
+// setting is on. Until it has arrived the editors behave as without vim.
+type VimModule = typeof import("./vim");
+let vimMod: VimModule | null = null;
+let vimLoading: Promise<VimModule> | null = null;
+const loadVim = (): Promise<VimModule> =>
+  (vimLoading ??= import("./vim").then(
+    (m) => (vimMod = m),
+    (e: unknown) => {
+      // a failed fetch is not kept: the next editor (or toggle) tries again
+      vimLoading = null;
+      throw e;
+    },
+  ));
 
 const contentKey = (v: DocView): string =>
   `${gvrKey(v.ref.gvr)}|${v.ref.namespace ?? ""}|${v.ref.name}|${v.format}|${v.managedFields ? 1 : 0}`;
@@ -65,13 +83,27 @@ export class Controller implements DocController {
   private poll: ReturnType<typeof setTimeout> | null = null;
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
   private searchFrame = 0;
+  /** vim is attached to the current editor state */
+  private vimOn = false;
+  private popLayer: (() => void) | null = null;
+  private layerKey = "";
+  private readonly paneEl: HTMLElement | null;
+  private readonly unsubSettings: () => void;
 
   constructor(private readonly pane: PaneId, private readonly host: HTMLElement, view: DocView, focused: boolean, visible: boolean) {
     this.view = view;
     this.focused = focused;
     this.visible = visible;
     this.cm = new EditorView({ parent: host, state: this.state("", false) });
+    this.paneEl = host.closest<HTMLElement>(".pane");
+    host.addEventListener("focusin", this.onFocusIn);
+    host.addEventListener("focusout", this.onFocusOut);
+    this.paneEl?.addEventListener("focus", this.onPaneFocus);
+    this.unsubSettings = settingsStore.subscribe((s, prev) => {
+      if (s.vim !== prev.vim) this.applyVim();
+    });
     controllers.set(pane, this);
+    this.applyVim();
     patchUi(pane, { secret: view.format === "secret" });
     if (view.mode === "view") void this.load(false);
     else if (Date.now() - (freshEdits.get(pane) ?? 0) < FRESH_MS) void this.beginEdit();
@@ -84,6 +116,12 @@ export class Controller implements DocController {
     if (this.poll) clearTimeout(this.poll);
     if (this.draftTimer) clearTimeout(this.draftTimer);
     cancelAnimationFrame(this.searchFrame);
+    this.unsubSettings();
+    this.host.removeEventListener("focusin", this.onFocusIn);
+    this.host.removeEventListener("focusout", this.onFocusOut);
+    this.paneEl?.removeEventListener("focus", this.onPaneFocus);
+    this.syncLayer(null);
+    vimMod?.setVimHost(this.cm, null);
     // a closed pane keeps its draft (§4.6); secrets have no draft key
     if (this.editing && this.draft && getUi(this.pane).dirty) saveDraft(this.draft, this.cm.state.doc.toString());
     if (controllers.get(this.pane) === this) {
@@ -114,16 +152,140 @@ export class Controller implements DocController {
       this.renderSecret();
     }
     if (focused && view.mode === "edit" && (!wasFocused || prev.mode === "review") && this.editing) this.cm.focus();
+    // with vim the read-only views keep DOM focus in the editor too
+    else if (this.vimOn && focused && !wasFocused && view.mode === "view") this.focusHome(true);
+    this.syncLayer();
     this.schedulePoll();
   }
 
   // ── state and loading ────────────────────────────────────────────────────
 
   private state(text: string, editable: boolean): EditorState {
+    this.vimOn = getSettings().vim && vimMod !== null;
     return EditorState.create({
       doc: text,
-      extensions: editorExtensions({ format: this.view.format, editable, wrap: this.view.wrap, onUpdate: this.onUpdate }),
+      extensions: editorExtensions({ format: this.view.format, editable, wrap: this.view.wrap, vim: this.vimExt(), onUpdate: this.onUpdate }),
     });
+  }
+
+  // ── vim keys (optional; vim.ts) ──────────────────────────────────────────
+
+  private vimExt(): Extension {
+    return this.vimOn && vimMod ? vimMod.vimExtension() : [];
+  }
+
+  /** Follows the `vim` setting, live: loads the chunk, reconfigures the open editor, moves focus. */
+  private applyVim(): void {
+    if (this.disposed) return;
+    const want = getSettings().vim;
+    if (want && !vimMod) {
+      loadVim().then(
+        () => this.applyVim(),
+        (e) => flash(`vim keys did not load: ${errorText(e)}`, "warn"),
+      );
+      return;
+    }
+    if (want) vimMod!.setVimHost(this.cm, this.vimHost);
+    patchUi(this.pane, { vim: want, vimKeys: "" });
+    if (want === this.vimOn) return;
+    this.vimOn = want;
+    this.cm.dispatch({ effects: vimConf.reconfigure(this.vimExt()) });
+    // the editor takes DOM focus with vim, the pane frame takes a read-only view back without it
+    this.focusHome(true);
+    this.syncLayer();
+  }
+
+  private readonly vimHost: VimHost = {
+    changed: () => {
+      if (this.disposed) return;
+      const st = this.vimOn && vimMod ? vimMod.vimState(this.cm) : null;
+      patchUi(this.pane, { vim: this.vimOn, vimKeys: st && !st.insertMode ? (st.status ?? "").slice(0, 12) : "" });
+      this.syncLayer();
+    },
+    write: () => {
+      if (this.view.mode !== "edit" || !this.editing) return flash("not editing: :e starts an edit");
+      engine.run("editor.review", { source: "command" });
+    },
+    quit: (force) => {
+      if (this.view.mode === "edit" && this.editing) {
+        if (force) this.discard();
+        else if (getUi(this.pane).dirty) patchUi(this.pane, { discardAsk: true });
+        else this.exitEdit();
+      } else if (canGoBack(this.pane)) goBack(this.pane);
+      else engine.run("pane.close", { source: "command" });
+    },
+    edit: () => {
+      engine.run("res.edit", { source: "command" });
+    },
+    setting: (arg) => {
+      engine.run("app.vim", { source: "command", args: arg ? [arg] : [] });
+    },
+  };
+
+  vimBusy(): boolean {
+    return this.vimOn && !!vimMod && vimMod.isBusy(this.cm);
+  }
+  /**
+   * Esc belongs to vim: while it has something to leave, and in EDIT always. An Esc from an idle
+   * normal mode must never open the discard dialog (Esc Esc :w Enter would discard); leaving is :q.
+   */
+  vimOwnsEsc(): boolean {
+    if (!vimMod || !this.vimFocused()) return false;
+    return (this.view.mode === "edit" && this.editing) || vimMod.isBusy(this.cm);
+  }
+  /** A vim editor holds the DOM focus (its layer is pushed): vim.keys and vim.escape are live. */
+  vimFocused(): boolean {
+    return this.vimOn && this.layerKey.startsWith("vim|");
+  }
+  vimEscape(e: KeyEventLike | undefined): void {
+    if (!this.vimOn || !vimMod) return;
+    if (vimMod.isBusy(this.cm)) return vimMod.sendKey(this.cm, e, "<Esc>");
+    if (this.view.mode !== "edit") return;
+    // idle normal mode in EDIT: the pane's Esc ladder without its last step
+    const ui = getUi(this.pane);
+    if (ui.searchInput || ui.query) return this.closeSearch();
+    const sel = this.cm.state.selection;
+    if (sel.ranges.length > 1) {
+      this.cm.dispatch({ selection: EditorSelection.single(sel.main.anchor, sel.main.head) });
+      return;
+    }
+    flash(":w review · :q leave the edit · :q! discard");
+  }
+  vimKey(e: KeyEventLike | undefined, fallback?: string): void {
+    if (this.vimOn && vimMod) vimMod.sendKey(this.cm, e, fallback);
+  }
+
+  /** DOM focus belongs in the editor: EDIT always, the read-only views only with vim. */
+  private editorFocus(): boolean {
+    const ui = getUi(this.pane);
+    // the discard dialog is modal: a click on its scrim must not hand focus (and keys) to the buffer
+    if (ui.review !== null || ui.discardAsk) return false;
+    if (this.view.mode === "edit") return this.editing;
+    return this.vimOn && this.view.mode === "view" && ui.loadError === null;
+  }
+
+  private readonly onFocusIn = (e: FocusEvent): void => this.syncLayer(e.target as Element | null);
+  private readonly onFocusOut = (e: FocusEvent): void => this.syncLayer(e.relatedTarget as Element | null);
+  /** With vim the pane frame hands its focus on (a click on the header, an overlay that closed). */
+  private readonly onPaneFocus = (e: FocusEvent): void => {
+    if (e.target === this.paneEl && this.vimOn && this.editorFocus()) this.cm.focus();
+  };
+
+  /**
+   * The key-routing rule (vim-state.ts): while a vim editor holds DOM focus its layer is on the
+   * scope stack, so plain keys reach vim; vim's command line has a stricter layer of its own.
+   */
+  private syncLayer(active: Element | null = document.activeElement): void {
+    let layer = null;
+    if (!this.disposed && this.vimOn && active && this.cm.dom.contains(active) && !getUi(this.pane).discardAsk) {
+      if (active.closest(".cm-vim-panel")) layer = PROMPT_LAYER;
+      else if (this.cm.contentDOM.contains(active)) layer = vimLayer(vimMod?.vimState(this.cm)?.mode, this.view.mode === "edit" ? "EDIT" : "NORMAL");
+    }
+    const key = layer ? `${layer === PROMPT_LAYER ? "prompt" : "vim"}|${layer.mode}` : "";
+    if (key === this.layerKey) return;
+    this.popLayer?.();
+    this.popLayer = layer ? engine.pushScope(layer) : null;
+    this.layerKey = key;
   }
 
   private reset(text: string, editable: boolean): void {
@@ -266,7 +428,7 @@ export class Controller implements DocController {
     // never steal focus from an input or dialog that holds it
     const mine = fromPane ? this.host.closest(".pane") : this.host;
     if (a && a !== document.body && !mine?.contains(a)) return;
-    if (this.view.mode === "edit" && this.editing) this.cm.focus();
+    if (this.editorFocus()) this.cm.focus();
     else this.host.closest<HTMLElement>(".pane")?.focus({ preventScroll: true });
   }
 

@@ -80,15 +80,28 @@ const pop = engine.pushScope(LAYERS.resize); /* ... */ pop();     // imperative
 | `dialog`, `dialogDiscard`, `menu` | `none` | Nothing below is reachable |
 | `move`, `resize`, `copy` | `none` + `capture` | Sticky modes: take every key even while focus is in a terminal or editor; unbound keys are swallowed |
 | `keymapEditor` | `all` | Adds keys on top |
+| `vim` | `chords+esc` | Vim keys in a doc editor: as `chords`, and `Esc` also reaches the pane when `vim.escape` declines it |
+| `sidebar`, `activity`, vim's command line | `global-chords` | As `chords`, but only bindings of the `global` scope: no chord of the pane underneath (`Ctrl+Backspace` delete, `Ctrl+S` review) acts on something the user is not looking at |
 
 Input rules the engine applies by itself (§5.2, §5.3):
 
 - Focus in an `<input>`, `<textarea>` or contenteditable: typed characters and text-editing chords (`Ctrl/⌘+A/C/X/V/Z`, word-delete, word-move) always go to the element. Arrows/Home/End/Backspace/Delete can only be claimed by the **top pushed layer** (e.g. `list.down` in the palette, `filter.chipRemove` when its `when` holds). So every text input needs its own layer.
 - A view that uses single keys must not keep focus inside a contenteditable, or its keys are typed instead of run. The read-only doc view and REVIEW need CodeMirror `EditorView.editable.of(false)` (not only `readOnly`); only EDIT is editable.
-- TERM (`mode: "TERM"`): everything goes to xterm except the §5.3 list (leader, `Ctrl+Shift+letter`, `Ctrl+1..9`, `Alt+arrows`, ... on Windows; every `⌘` chord on macOS) and the `term` scope's own chords.
+- TERM (`mode: "TERM"`): everything goes to xterm except the §5.3 list (leader, `Ctrl+Shift+letter`, `Ctrl+1..9`, `Alt+arrows`, `Alt+h/j/k/l`, ... on Windows; every `⌘` chord on macOS) and the `term` scope's own chords.
 - Leader (`pane.leader`, `Ctrl+.` / `⌘.`): sequences `leader x`. No timeout, Ctrl/⌘ ignored on the next key, the next key is always consumed, `Esc` cancels. Other sequences time out after 1s.
 - `+` prefix: `registerActions(newPanePrefixHandlers())` once split works. The next action must have `opens: 'view'` and gets `ctx.newPane`; anything else cancels with a message.
 - Setting "single keys off" disables character keys everywhere.
+
+**Vim keys** (setting `vim`, default off; `:vim on|off`, action `app.vim`; `src/views/doc/vim.ts`, `vim-state.ts`). `@replit/codemirror-vim` is its own lazy chunk, fetched only while the setting is on, and attached through the `vimConf` compartment, so the toggle applies to open editors at once. It covers describe, YAML, JSON, secrets and EDIT; not the REVIEW diff. The routing rule:
+
+- While a vim editor holds DOM focus (with vim the read-only views focus the editor too) the controller keeps `LAYERS.vim` pushed. Plain and named keys (`e`, `/`, `:`, Enter, Tab, arrows, Backspace) are vim's; Ctrl/Alt/⌘ chords, F-keys and the leader stay with the app (`Alt+h/j/k/l`, `Ctrl+S`, `Ctrl+K`), except the chords of `vim.keys`. Hints, help and menus show only what is live; the single-key actions stay runnable from the palette.
+- `Esc` is `vim.escape` while vim is in insert/replace/visual mode, has a half-typed command or shows a search highlight (`vimBusy`), and **always in EDIT** (`vimOwnsEsc`): there an idle Esc only closes the app search or extra cursors and never opens the discard dialog (`Esc Esc :w Enter` must not discard). An edit is left with `:q` (asks when dirty) or `:q!`; `editor.leave` is not live while a vim editor has focus. From an idle normal mode in a read-only view Esc walks the pane's ladder (back).
+- `vim.keys` (`Ctrl+R`, `Ctrl+D`, `Ctrl+U`, `Ctrl+O`, `Ctrl+B`, `Ctrl+F`, `Ctrl+W`, rebindable) hands vim chords the webview or an app binding would keep. So in a focused vim editor `Ctrl+B` is page up (the sidebar is `Ctrl+Shift+B`), `Ctrl+W` deletes a word (close pane is leader `x` or `:q`) and `Ctrl+F` is page down (search is `/`; `editor.find` / the doc's `filter.open` are not live there). Other vim Ctrl chords that the app binds or blocks (`Ctrl+E`, `Ctrl+V` ...) stay with the app.
+- Ex commands: `:w` / `:wq` / `:x` review, `:q` / `:q!` leave, `:e` edit, `:vim on|off` (the setting, so vim can be turned off from inside a vim editor).
+- vim's `:` and `/` command line is a text input with a strict `global-chords` layer of its own (badge COMMAND): the pane's chords do not act on the buffer behind it. Global chords still do (`Ctrl+W` closes the pane, `Ctrl+B` toggles the sidebar).
+- The discard dialog is modal for vim too: while it is open the editor takes no focus (a click on its scrim lands on the pane) and no vim layer is pushed.
+- Ex commands: `:w` = `editor.review` (then Enter applies), `:wq` / `:x` the same, `:q` = leave the edit (asks when dirty) or back / close pane in a read-only view, `:q!` = discard, `:e` = `res.edit`. `y` also writes the system clipboard.
+- The bottom-row badge shows INSERT / REPLACE / VISUAL / V-LINE / V-BLOCK, else the pane's own NORMAL / EDIT; the pane header shows `Vim` and the half-typed command.
 
 ## 3. Reading bindings and state
 
@@ -208,11 +221,12 @@ Import everything from **`src/foundation.ts`**. It re-exports the APIs below plu
 |---|---|---|
 | `src/table` | `table`, `containers` | `nav.down/up/top/bottom/pageUp/pageDown/scrollLeft/scrollRight`, `nav.open`, `filter.*`, `view.refresh/wide/columns`, `columns.*`, `column.*`, `sort.*`, `mark.*`, `copy.name/namespace/cell`, `namespace.all/use`, and `res.logs`/`res.logsPrevious` (they only open the logs view) |
 | `src/palette` | none (overlays) | `palette.open`, `command.open`, `palette.complete`, `list.*`, `context.pick`, `context.protect`, `namespace.pick`, `namespace.pickAllPanes`, `namespace.favN` (the slots live in its store), `fav.*`, `picker.*`, `menu.open`; also the which-key panel and the `:` command bar |
-| `src/views/doc` | `doc` | `res.describe`, `res.yaml`, `res.edit`, `secret.decode` (they read the selection store, or `view.pod` in a containers view), `doc.*`, `secret.reveal*`, `search.*`, `select.*`, `editor.*`, `review.*` |
+| `src/views/doc` | `doc` | `res.describe`, `res.yaml`, `res.edit`, `secret.decode` (they read the selection store, or `view.pod` in a containers view), `doc.*`, `secret.reveal*`, `search.*`, `select.*`, `editor.*`, `review.*`, `app.vim`, `vim.*` |
 | `src/views/logs` | `logs` | `logs.*` (and `nav.*`, `filter.open/apply/cancel/cycleMode`, `search.*`, `select.*`, `view.refresh` in the logs view) |
 | `src/views/shell` | `shell`, `attach`, `portforwards` | `pod.shell`, `pod.attach`, `terminal.*`, `copy.down/up/top/bottom/search/select/yank/leave`, `pf.*` |
 | `src/actions/ops` | none | `res.delete`, `pod.kill`, `workload.*`, `rs.rollback`, `cronjob.*`, `node.*`, `pod.transfer`, `pod.sanitize`, `flux.*`, `res.usedBy`, `res.owner`, `pod.node`, `deploy.replicaSets`, `res.warp` |
 | `src/views/tools` | `home`, `settings`, `aliases`, `messages` (+ the help overlay) | `home.open`, `settings.open`, `aliases.show`, `messages.open`, `help.overlay`, `settings.*`, `keymap.*` |
+| `src/sidepanels` | none (two side panels, §14.1) | `sidebar.toggle/focus/filter`, `activity.toggle/focus/stop/copyAddress/openBrowser/stopAll/clearFinished`, `side.*` |
 
 **Shared ids.** The registry holds one handler per action id, and `registerActions` replaces. Ids that several features implement in their own views (`nav.down/up/top/bottom/pageUp/pageDown`, `nav.open`, `filter.open/apply/cancel/cycleMode/clear`, `search.*`, `select.*`, `view.refresh`, `view.saveToFile`) must be registered per view kind:
 
@@ -355,11 +369,33 @@ useBuilt("palette.open");                                   // hide a control un
 ```
 
 - Status ids `metrics`, `flux` and `pf` drop in that order under 900px (§15); the titlebar id `layout` hides under 1100px.
+- Area `titlebar-left` renders before the context name (the sidebar toggle). `registerShellItem` replaces an item with the same id; `unregisterShellItem(id)` removes another feature's item. `src/sidepanels` (registered after the shell feature) removes `pf` and registers the live count (`pf 2  sh 1  log 1  op 1`) as `live`, so there is one count, and no width rule hides it: under 760px, where the panel is an overlay, it is the only sign of what is live.
 - An overlay pushes its own scope layer (`useScopeLayer(LAYERS.palette)`), traps focus if it needs to and calls `close()`.
 - Which-key (§5.5): `const { pending, open, items } = useLeaderPanel()`; `open` turns true 250ms after the leader, `items` are `{ chord, keys, action }` for built actions only.
 - Titlebar controls (context, namespace, palette trigger) call `context.pick`, `namespace.pick` and `palette.open`. They are plain text or absent until those actions are registered.
 - Blocked keys and `+`-prefix messages show in the bottom row; action errors are toasts.
 - Pane guards: `registerPaneGuard((pane, view) => LiveSession | null)` with `onClose: "ends"` (shell: close, close-others, context switch and quit ask first) or `"kept"` (dirty edit: closes, toast `Draft kept`).
+
+### 14.1 Side panels (`src/sidepanels`)
+
+`App.tsx` mounts `<SidePanel side="left" />` (context sidebar) and `<SidePanel side="right" />` (activity panel) beside `<PaneTree />`. They are flex siblings, so they push the pane area and the pane tree re-measures by itself. A closed panel renders nothing; the bodies are lazy chunks.
+
+| Action | Keys (Windows; `Ctrl` is `⌘` on macOS) | |
+|---|---|---|
+| `sidebar.toggle` / `activity.toggle` | `Ctrl+B` or `Ctrl+Shift+B` / `Ctrl+J` or `Ctrl+Shift+J`, `:sidebar`, `:activity` | show / hide (k9s-mode on Windows: only `Ctrl+Shift+B`) |
+| `sidebar.focus` / `activity.focus` | `Ctrl+Shift+E` or `leader b` / `Ctrl+Shift+Y` or `leader v` | open if needed and move focus in; the same key again goes back |
+| `side.*` | `j`/`k`/arrows, `g`/`G`, `Enter`, `Tab`/`Shift+Tab` (section), `h`/`l` (fold), `<`/`>` (width), `Esc` | inside a panel |
+| `sidebar.filter` | `/` | type-to-filter contexts, namespaces and favourites |
+| `activity.*` | `x`/`Delete` stop, `c` copy address, `o` open in browser, `X` stop all in the group (confirm), `C` clear finished | on the cursor row |
+
+- **Scope.** Layers `LAYERS.sidebar` / `LAYERS.activity` (scopes `side.ctx` / `side.activity` + `side`, `below: "global-chords"`, badge `SIDE`) are pushed on focusin and popped on focusout of the panel element, so the scope is live exactly while DOM focus is inside; a document `focusin` listener is the safety net for focus that left without a focusout. Under a panel only global chords are live, never the focused pane's (`Ctrl+Backspace`). Rows are not focusable (the cursor is state) and the row's stop button never takes focus. In the filter input Left/Right/Home/End move the caret (`side.collapse/expand/top/bottom` decline), and nothing folds while a filter is set. A chord that moves pane focus (`Alt+hjkl`, `F6`) takes the focus out of the panel; a stop that closes the focused pane does not (`runStop`).
+- **Rows.** A body builds one flat `PanelRow[]` (`model.ts`: header rows plus items with `activate`, `stop`, `copy`, `open`, `stopAll`) and renders `<Rows side rows />`, which publishes the list to the store; the actions read the cursor row from there. `Enter` and a click run `activate` and hand focus back to the panes unless the row says `stay` or `activate` resolves `false` (a declined confirm, a blocked namespace). A row's age is `since` (a timestamp), rendered by a leaf that ticks by itself.
+- **Context sidebar** calls what the pickers call: `switchContext` (with its live-session confirm), `setNamespace` + `noteNamespaceUsed`, `recallFavourite`, `recallLayout`.
+- **Activity panel** reads `useForwards`, `useSessions` (`views/shell/state`), the workspace's logs panes, `usePaneStatuses`, `tables().health()` and the operations log. `src/sidepanels/activity.ts` runs from startup (event-driven, no timers) and keeps start times, the log-stream list and the Finished history (in memory, 100 entries). An idle open panel does no periodic work: ages tick in their own leaf (one shared 1s timer, only changed text re-renders), the row list is rebuilt only when its inputs change, a 1s clock runs only while a log stream is sampled or a reconnect counts down, and forwards are polled (2s) only while there are forwards and their section is unfolded.
+- **Operations log** (`src/store/operations.ts`): `runOn` in `src/actions/ops/write.ts` opens an entry and counts items, `report` puts the toast's result line on it. Pass `{ read: true }` to `runOn` for a read-only pass. Editor applies (`views/doc`) are not in the log.
+- **Persistence.** Own store, backend key `sidepanels`: `{ left, right: { open, width, collapsed } }`; widths are clamped to 180–480, and at render the panes always keep 320px (one docked panel may take the rest, two share it). Cursor, filter and history are not persisted.
+- **Narrow windows.** Under 900px (CSS px of `.app`) a panel overlays the panes and shows only while it is `active` (it has focus, or a confirm dialog it opened has); the toggle then focuses it. Nothing done there writes `open`: a glance on a small window does not dock the panel for later. `useShown(side)` / `isShown(side)` in `store.ts` are the one rule for "is it on screen".
+- Not built: no virtualization of the row lists, stopping a log stream closes its pane (there is no stream control without the view), an in-flight operation cannot be cancelled, the open state is read after first paint (a panel that was open appears one frame late).
 
 ## 15. Layout rules features rely on
 
@@ -396,4 +432,4 @@ Verified with `pnpm typecheck`, `pnpm test`, `pnpm build`, and by walking ux.md 
 - Describe refreshes on a 5s poll while visible.
 - Delete has no dry run and no uid precondition (`DeleteOptions` in the IPC contract lacks both).
 
-**Bundle** (`pnpm build`, minified / gzip): entry `index.js` 293 kB / 94 kB (React, zustand, the key engine, stores, all eager action files); `ui` 62 / 21; `foundation` 44 / 16; `TableView` 52 / 18; `LogsView` 30 / 11; lazy `DocView` (CodeMirror) 410 / 135; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30. The entry contains no CodeMirror, xterm or yaml code. `index.css` is 655 kB because `src/styles/tet-fonter.css` inlines 13 fonts as base64; moving them to files is open.
+**Bundle** (`pnpm build`, minified / gzip): entry `index.js` 293 kB / 94 kB (React, zustand, the key engine, stores, all eager action files); `ui` 62 / 21; `foundation` 44 / 16; `TableView` 52 / 18; `LogsView` 30 / 11; lazy `DocView` (CodeMirror) 410 / 135; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30; lazy `vim` 123 / 40 (fetched only while the vim setting is on). The entry contains no CodeMirror, xterm or yaml code. `index.css` is 655 kB because `src/styles/tet-fonter.css` inlines 13 fonts as base64; moving them to files is open.

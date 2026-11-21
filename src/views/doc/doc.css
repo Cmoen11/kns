@@ -61,3 +61,23 @@
 .doc .cm-collapsedLines::before, .doc .cm-collapsedLines::after { content: none !important; }
 .doc .cm-mergeSpacer { background: var(--k-bg-header) !important; background-image: none !important; }
 .doc .cm-chunkButtons { display: none; }
+
+/* Vim keys (vim.ts): the library ships its own colours; these put its block cursor, search
+   highlight and command line on tokens. !important beats its Prec.highest theme. */
+.doc .cm-editor .cm-fat-cursor { background: var(--k-text-2) !important; color: var(--k-bg-pane) !important; }
+.doc .cm-editor:not(.cm-focused) .cm-fat-cursor {
+  background: none !important; outline: var(--k-hair) solid var(--k-text-3) !important; color: transparent !important;
+}
+.doc .cm-editor .cm-searchMatch { background: var(--k-match) !important; }
+.doc .cm-editor .cm-panels {
+  background: var(--k-bg-header); color: var(--k-text); border-top: var(--k-hair) solid var(--k-line) !important;
+}
+.doc .cm-editor .cm-vim-panel {
+  align-items: center; min-height: var(--k-h-pane-header); padding: 0 var(--k-luft-15);
+  font: 400 var(--k-type-mono) / var(--k-h-line) var(--k-font-mono);
+}
+.doc .cm-editor .cm-vim-panel input { flex: 1; min-width: 0; padding: 0; font: inherit; color: inherit; background: transparent; }
+/* the library sets these inline: monospace on the prompt, grey on its hint, red on its messages */
+.doc .cm-editor .cm-vim-panel span { font-family: inherit !important; }
+.doc .cm-editor .cm-vim-panel span[style*="color"] { color: var(--k-text-3) !important; }
+.doc .cm-editor .cm-vim-panel div[style*="color"] { color: var(--k-st-error) !important; }

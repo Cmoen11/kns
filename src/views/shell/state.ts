@@ -40,6 +40,10 @@ const store = createStore<{ sessions: Record<string, SessionInfo> }>(() => ({ se
 
 export const getSession = (id: string | undefined): SessionInfo | undefined => (id ? store.getState().sessions[id] : undefined);
 export const useSession = (id: string | undefined): SessionInfo | undefined => useStore(store, (s) => (id ? s.sessions[id] : undefined));
+/** Every session, for the activity panel (src/sidepanels). */
+export const useSessions = <T,>(select: (sessions: Readonly<Record<string, SessionInfo>>) => T): T => useStore(store, (s) => select(s.sessions));
+export const getSessions = (): Readonly<Record<string, SessionInfo>> => store.getState().sessions;
+export const subscribeSessions = (fn: () => void): (() => void) => store.subscribe(fn);
 export const isLive = (id: string | undefined): boolean => {
   const s = getSession(id);
   return !!s && isLiveStatus(s.status);

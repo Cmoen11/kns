@@ -67,6 +67,10 @@ export interface EngineOptions {
 interface Segment {
   scopes: readonly ScopeId[];
   chordsOnly: boolean;
+  /** chordsOnly, but Esc is let through as well (below: "chords+esc") */
+  esc: boolean;
+  /** under a "global-chords" layer: only the `global` scope of this segment is live */
+  globalOnly: boolean;
 }
 
 const PREFIX_RIGHT: ActionId = "pane.newPrefixRight";
@@ -92,8 +96,9 @@ const INPUT_SOFT: ReadonlySet<Chord> = new Set([
   "Shift+Left", "Shift+Right", "Shift+Up", "Shift+Down", "Shift+Home", "Shift+End",
 ]);
 
-// §5.3 TERM on Windows: "the app owns exactly this list".
-const TERM_KEEPS_WIN = /^(?:Ctrl\+Shift\+(?:[A-Z]|Enter|Space)|Ctrl\+[1-9]|Ctrl\+,|Alt\+(?:Shift\+)?(?:Left|Right|Up|Down)|Alt\+[0-9]|Alt\+Enter|F1|F5|F6|Shift\+F6|Shift\+PgUp|Shift\+PgDn|Shift\+F10|Ctrl\+Insert|Shift\+Insert)$/;
+// §5.3 TERM on Windows: "the app owns exactly this list". Alt+H/J/K/L is pane focus (the chord
+// of Alt+h): without it a shell pane could not be left the vim way. Unbinding it gives it back to the shell.
+const TERM_KEEPS_WIN = /^(?:Ctrl\+Shift\+(?:[A-Z]|Enter|Space)|Ctrl\+[1-9]|Ctrl\+,|Alt\+(?:Shift\+)?(?:Left|Right|Up|Down)|Alt\+[HJKL]|Alt\+[0-9]|Alt\+Enter|F1|F5|F6|Shift\+F6|Shift\+PgUp|Shift\+PgDn|Shift\+F10|Ctrl\+Insert|Shift\+Insert)$/;
 const TERM_KEEPS_MAC = /^(?:F1|F5|F6|Shift\+F6|Shift\+F10)$/;
 
 export interface Engine {
@@ -149,7 +154,7 @@ export function createEngine(opts: EngineOptions): Engine {
   const subs = new Set<() => void>();
   const listeners = new Set<(e: EngineEvent) => void>();
   let snap: EngineSnapshot | null = null;
-  let chainCache: { segments: Segment[]; rank: Map<ScopeId, number>; chordsOnly: Set<ScopeId> } | null = null;
+  let chainCache: { segments: Segment[]; rank: Map<ScopeId, number>; chordsOnly: Set<ScopeId>; esc: Set<ScopeId> } | null = null;
 
   const notify = () => {
     snap = null;
@@ -169,26 +174,40 @@ export function createEngine(opts: EngineOptions): Engine {
     if (chainCache) return chainCache;
     const segments: Segment[] = [];
     let chordsOnly = false;
+    let esc = false;
+    let globalOnly = false;
     let open = true;
     const all = prefix ? [...layers, PREFIX_LAYER] : layers;
     for (let i = all.length - 1; i >= 0 && open; i--) {
-      segments.push({ scopes: all[i].scopes, chordsOnly });
-      if (all[i].below === "none") open = false;
-      else if (all[i].below === "chords") chordsOnly = true;
+      segments.push({ scopes: all[i].scopes, chordsOnly, esc, globalOnly });
+      const below = all[i].below;
+      if (below === "none") open = false;
+      else if (below === "chords" || below === "global-chords") {
+        chordsOnly = true;
+        esc = false;
+        if (below === "global-chords") globalOnly = true;
+      } else if (below === "chords+esc") {
+        // a stricter layer above keeps its rule
+        esc = chordsOnly ? esc : true;
+        chordsOnly = true;
+      }
     }
-    if (open) segments.push({ scopes: [...baseScopes, "global"], chordsOnly });
+    if (open) segments.push({ scopes: [...baseScopes, "global"], chordsOnly, esc, globalOnly });
     const rank = new Map<ScopeId, number>();
     const co = new Set<ScopeId>();
+    const eo = new Set<ScopeId>();
     let r = 0;
     for (const seg of segments) {
       for (const s of seg.scopes) {
+        if (seg.globalOnly && s !== "global") continue;
         if (!rank.has(s)) {
           rank.set(s, r++);
           if (seg.chordsOnly) co.add(s);
+          if (seg.esc) eo.add(s);
         }
       }
     }
-    return (chainCache = { segments, rank, chordsOnly: co });
+    return (chainCache = { segments, rank, chordsOnly: co, esc: eo });
   }
 
   /** Rank of an entry in the active chain, or -1 when it is not live. */
@@ -198,7 +217,7 @@ export function createEngine(opts: EngineOptions): Engine {
     for (const s of e.row.scopes) {
       const r = c.rank.get(s);
       if (r === undefined) continue;
-      if (c.chordsOnly.has(s) && e.seq && !isCommandChord(e.seq[0])) continue;
+      if (c.chordsOnly.has(s) && e.seq && !isCommandChord(e.seq[0]) && !(e.seq[0] === "Esc" && c.esc.has(s))) continue;
       if (best < 0 || r < best) best = r;
     }
     return best;

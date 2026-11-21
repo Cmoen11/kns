@@ -199,6 +199,8 @@ export interface Settings {
   /** detail views opened from a list land in a pane beside it */
   openBeside: boolean;
   singleKeys: boolean;
+  /** vim keys in the doc editors (CodeMirror); default false */
+  vim: boolean;
   k9sMode: boolean;
   mono: "geist" | "jetbrains";
   /** default false */

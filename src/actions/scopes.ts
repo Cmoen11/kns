@@ -24,6 +24,10 @@ export const SCOPES = [
   "filter.input", "search.input", "command",
   "palette", "picker", "picker.fav", "picker.ns", "picker.ctx", "help", "menu", "columns", "olist",
   "dialog", "dialog.discard", "settings.keymap",
+  // side panels (src/sidepanels): live while DOM focus is inside the panel
+  "side", "side.ctx", "side.activity",
+  // vim keys (src/views/doc): live while DOM focus is inside a doc editor with vim on
+  "vim",
 ] as const;
 
 export type ScopeId = (typeof SCOPES)[number];
@@ -37,13 +41,19 @@ export type Below =
   | "all"
   /** only bindings that start with a Ctrl/Alt/Cmd chord or an F-key (text inputs) */
   | "chords"
+  /** like "chords", and Esc also reaches the layers below (a modal editor: vim gets Esc first) */
+  | "chords+esc"
+  /** like "chords", but only bindings of the `global` scope: no chord of the pane under it (side panels) */
+  | "global-chords"
   /** nothing (dialogs, sticky modes) */
   | "none";
 
 /** Bottom-row mode badge (§2.5). */
 export type ModeBadge =
   | "NORMAL" | "FILTER" | "COMMAND" | "NEW →" | "NEW ↓" | "PANE" | "RESIZE" | "MOVE"
-  | "TERM" | "COPY" | "EDIT" | "REVIEW";
+  | "TERM" | "COPY" | "EDIT" | "REVIEW" | "SIDE"
+  // vim modes of the focused doc editor (src/views/doc)
+  | "INSERT" | "REPLACE" | "VISUAL" | "V-LINE" | "V-BLOCK";
 
 export interface ScopeLayer {
   /** most specific first */
@@ -79,6 +89,13 @@ export const LAYERS = {
   resize: { scopes: ["resize"], below: "none", mode: "RESIZE", capture: true },
   copy: { scopes: ["copy"], below: "none", mode: "COPY", capture: true },
   keymapEditor: { scopes: ["settings.keymap"], below: "all" },
+  // side panels: single keys belong to the panel; of the rest only global Ctrl/Alt/Cmd chords are
+  // live, never a chord of the pane the user is not looking at (Ctrl+Backspace = delete)
+  sidebar: { scopes: ["side.ctx", "side"], below: "global-chords", mode: "SIDE" },
+  activity: { scopes: ["side.activity", "side"], below: "global-chords", mode: "SIDE" },
+  // vim keys in a doc editor: plain and named keys belong to vim; Ctrl/Alt/Cmd chords, F-keys and
+  // (when vim does not claim it) Esc still reach the pane. Pushed with the badge of the moment.
+  vim: { scopes: ["vim"], below: "chords+esc" },
 } as const satisfies Record<string, ScopeLayer>;
 
 /** What the table view knows about the kind it shows. */

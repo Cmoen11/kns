@@ -99,6 +99,7 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[]): Lis
     { type: "group", key: "g:keys", label: "Keys" },
     toggle("singleKeys", "Single-character keys", "off: only chords and named keys act", s.singleKeys, (singleKeys) => setSettings({ singleKeys })),
     toggle("k9s", "k9s keys", "restores the k9s bindings that kns replaced", s.k9sMode, (k9sMode) => setSettings({ k9sMode })),
+    toggle("vim", "Vim keys in editors", "describe, YAML and edit use vim keys; :w reviews, :q leaves", s.vim, (vim) => setSettings({ vim })),
   ];
 
   if (contexts.length > 0) rows.push({ type: "group", key: "g:contexts", label: "Contexts" });

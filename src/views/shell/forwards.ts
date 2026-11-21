@@ -22,6 +22,7 @@ const store = createStore<ForwardsState>(() => ({ list: [], loaded: false, error
 
 export const useForwards = <T,>(select: (s: ForwardsState) => T): T => useStore(store, select);
 export const getForwards = (): readonly Forward[] => store.getState().list;
+export const subscribeForwards = (fn: () => void): (() => void) => store.subscribe(fn);
 
 /** What only this window knows about a forward: when it first saw it and what it was started from. */
 export interface ForwardMeta {

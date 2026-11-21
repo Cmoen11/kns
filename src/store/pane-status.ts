@@ -30,3 +30,5 @@ export function setPaneStatus(pane: PaneId, status: PaneStatus): void {
 
 export const getPaneStatus = (pane: PaneId): PaneStatus => store.getState()[pane] ?? NONE;
 export const usePaneStatus = (pane: PaneId): PaneStatus => useStore(store, (s) => s[pane] ?? NONE);
+/** Every pane that reports a watch (the activity panel's health group). */
+export const usePaneStatuses = (): Readonly<Record<PaneId, PaneStatus>> => useStore(store);
