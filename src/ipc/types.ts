@@ -1,0 +1,330 @@
+// IPC CONTRACT between the React frontend and the Rust backend.
+// This file is the single source of truth. Rust mirrors it in src-tauri/src/ipc.rs
+// (serde, rename_all = "camelCase"; enums tagged with "type").
+// Change it only together with ipc.rs, tauri.ts and mock.ts.
+
+export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+
+/** Group/version/resource. Core group is "". `resource` is the plural, e.g. "pods". */
+export interface Gvr {
+  group: string;
+  version: string;
+  resource: string;
+}
+
+export interface ObjRef {
+  context: string;
+  gvr: Gvr;
+  /** undefined for cluster-scoped objects */
+  namespace?: string;
+  name: string;
+}
+
+// ───────────────────────── contexts ─────────────────────────
+
+export interface ContextInfo {
+  name: string;
+  cluster: string;
+  user: string;
+  namespace?: string;
+}
+
+export interface ContextList {
+  contexts: ContextInfo[];
+  current?: string;
+  /** kubeconfig files that were read */
+  files: string[];
+}
+
+export interface ClusterInfo {
+  context: string;
+  cluster: string;
+  user: string;
+  server: string;
+  serverVersion: string;
+  /** true when metrics.k8s.io is served */
+  hasMetrics: boolean;
+}
+
+// ───────────────────────── discovery ─────────────────────────
+
+export interface ApiResource {
+  gvr: Gvr;
+  kind: string;
+  singular: string;
+  namespaced: boolean;
+  verbs: string[];
+  shortNames: string[];
+  categories: string[];
+  /** e.g. ["scale","status","log","exec"] */
+  subresources: string[];
+}
+
+// ───────────────────────── table subscriptions ─────────────────────────
+
+export interface TableQuery {
+  context: string;
+  gvr: Gvr;
+  /** undefined or "" = all namespaces (ignored for cluster-scoped) */
+  namespace?: string;
+  labelSelector?: string;
+  fieldSelector?: string;
+}
+
+export interface Column {
+  name: string;
+  /** "string" | "integer" | "number" | "boolean" | "date" */
+  type: string;
+  format: string;
+  description: string;
+  /** 0 = always shown, >0 = wide view */
+  priority: number;
+}
+
+export interface OwnerRef {
+  kind: string;
+  name: string;
+  uid: string;
+  apiVersion: string;
+}
+
+/** One table row. `cells[i]` belongs to `columns[i]` of the last snapshot. */
+export interface Row {
+  uid: string;
+  name: string;
+  namespace?: string;
+  /** RFC3339 */
+  created?: string;
+  /** RFC3339, set while terminating */
+  deleting?: string;
+  labels?: Record<string, string>;
+  owners?: OwnerRef[];
+  cells: Json[];
+}
+
+export type WatchState = "syncing" | "live" | "reconnecting" | "forbidden" | "error";
+
+export type TableEvent =
+  | { type: "snapshot"; columns: Column[]; rows: Row[] }
+  | { type: "delta"; upserts: Row[]; deletes: string[] }
+  | { type: "state"; state: WatchState; message?: string };
+
+// ───────────────────────── objects & mutations ─────────────────────────
+
+export type Propagation = "Background" | "Foreground" | "Orphan";
+
+export interface DeleteOptions {
+  propagation?: Propagation;
+  /** 0 = force */
+  gracePeriodSeconds?: number;
+}
+
+export interface ApplyOptions {
+  dryRun?: boolean;
+  /** force conflicts (server-side apply) */
+  force?: boolean;
+}
+
+export interface ApplyResult {
+  /** resulting object as YAML (managedFields stripped) */
+  yaml: string;
+  warnings: string[];
+}
+
+export type PatchType = "merge" | "json";
+
+export interface EventRow {
+  type: string; // Normal | Warning
+  reason: string;
+  message: string;
+  count: number;
+  /** RFC3339 */
+  lastSeen?: string;
+  source: string;
+  objectKind: string;
+  objectName: string;
+  namespace?: string;
+}
+
+export interface PodRef {
+  namespace: string;
+  name: string;
+  containers: string[];
+  initContainers: string[];
+  ephemeralContainers: string[];
+  phase: string;
+  node?: string;
+}
+
+// ───────────────────────── metrics ─────────────────────────
+
+export interface PodMetric {
+  namespace: string;
+  name: string;
+  cpuMilli: number;
+  memBytes: number;
+}
+
+export interface NodeMetric {
+  name: string;
+  cpuMilli: number;
+  memBytes: number;
+  cpuAllocMilli: number;
+  memAllocBytes: number;
+}
+
+// ───────────────────────── logs ─────────────────────────
+
+export interface LogQuery {
+  context: string;
+  /** one stream is opened per (pod, container) */
+  targets: { namespace: string; pod: string; container: string }[];
+  follow: boolean;
+  tailLines?: number;
+  sinceSeconds?: number;
+  previous?: boolean;
+}
+
+export interface LogLine {
+  /** RFC3339Nano timestamp from the kubelet */
+  ts: string;
+  pod: string;
+  container: string;
+  text: string;
+}
+
+export type LogEvent =
+  | { type: "lines"; lines: LogLine[] }
+  | { type: "end"; pod: string; container: string }
+  | { type: "error"; pod: string; container: string; message: string };
+
+// ───────────────────────── exec ─────────────────────────
+
+export interface ExecQuery {
+  context: string;
+  namespace: string;
+  pod: string;
+  container?: string;
+  /** empty = auto-detect bash/sh */
+  command: string[];
+  tty: boolean;
+  /** attach to the running process instead of exec */
+  attach?: boolean;
+  cols: number;
+  rows: number;
+}
+
+export type ExecEvent =
+  /** base64 encoded bytes */
+  | { type: "data"; b64: string }
+  | { type: "exit"; code?: number; message?: string }
+  | { type: "error"; message: string };
+
+// ───────────────────────── port-forward ─────────────────────────
+
+export interface ForwardQuery {
+  context: string;
+  namespace: string;
+  pod: string;
+  remotePort: number;
+  /** 0 or undefined = pick a free port */
+  localPort?: number;
+  /** bind address, default 127.0.0.1 */
+  address?: string;
+}
+
+export interface Forward {
+  id: string;
+  context: string;
+  namespace: string;
+  pod: string;
+  remotePort: number;
+  localPort: number;
+  address: string;
+  connections: number;
+  status: "active" | "error";
+  message?: string;
+}
+
+// ───────────────────────── rbac ─────────────────────────
+
+export interface AccessQuery {
+  context: string;
+  verb: string;
+  gvr: Gvr;
+  subresource?: string;
+  namespace?: string;
+  name?: string;
+}
+
+/** Error shape thrown by every Backend method. */
+export interface BackendError {
+  /** HTTP status when the API server answered, else 0 */
+  code: number;
+  /** e.g. "Forbidden", "NotFound", "Conflict", "Network", "Config" */
+  reason: string;
+  message: string;
+}
+
+/** A running stream; call to stop it. */
+export type Unsubscribe = () => void;
+
+export interface ExecSession {
+  write(data: string): void;
+  resize(cols: number, rows: number): void;
+  close(): void;
+}
+
+/**
+ * Everything the UI can ask of the cluster layer.
+ * Implementations: tauri.ts (real), mock.ts (browser dev / tests).
+ * All methods reject with BackendError.
+ */
+export interface Backend {
+  // contexts
+  listContexts(): Promise<ContextList>;
+  /** Builds (or reuses) the session for a context and checks connectivity. */
+  connect(context: string): Promise<ClusterInfo>;
+  discover(context: string): Promise<ApiResource[]>;
+
+  // tables
+  subscribeTable(query: TableQuery, onEvent: (e: TableEvent) => void): Unsubscribe;
+
+  // objects
+  getYaml(ref: ObjRef, opts?: { managedFields?: boolean }): Promise<string>;
+  getJson(ref: ObjRef): Promise<Json>;
+  /** Events for one object (by involvedObject) or, with only context/namespace, all events. */
+  listEvents(q: { context: string; namespace?: string; ref?: ObjRef }): Promise<EventRow[]>;
+  /** Pods behind a workload/service/job/node (or the pod itself). */
+  podsFor(ref: ObjRef): Promise<PodRef[]>;
+
+  // mutations
+  applyYaml(context: string, yaml: string, opts?: ApplyOptions): Promise<ApplyResult>;
+  deleteObject(ref: ObjRef, opts?: DeleteOptions): Promise<void>;
+  patchObject(ref: ObjRef, patch: Json, patchType?: PatchType, subresource?: string): Promise<void>;
+  scale(ref: ObjRef, replicas: number): Promise<void>;
+  restart(ref: ObjRef): Promise<void>;
+  triggerCronJob(ref: ObjRef): Promise<string>;
+  /** Decoded secret data: key -> utf8 string, or null when binary. */
+  decodeSecret(ref: ObjRef): Promise<Record<string, string | null>>;
+
+  // metrics
+  podMetrics(context: string, namespace?: string): Promise<PodMetric[]>;
+  nodeMetrics(context: string): Promise<NodeMetric[]>;
+
+  // streams
+  streamLogs(query: LogQuery, onEvent: (e: LogEvent) => void): Unsubscribe;
+  exec(query: ExecQuery, onEvent: (e: ExecEvent) => void): Promise<ExecSession>;
+
+  // port-forward
+  startForward(query: ForwardQuery): Promise<Forward>;
+  listForwards(): Promise<Forward[]>;
+  stopForward(id: string): Promise<void>;
+
+  // rbac
+  canI(query: AccessQuery): Promise<boolean>;
+
+  // persisted UI state (JSON files in the app config dir)
+  loadState(key: string): Promise<Json>;
+  saveState(key: string, value: Json): Promise<void>;
+}
