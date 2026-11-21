@@ -53,3 +53,13 @@ instant overview of everything live/running, grouped with counts, each item with
 - Watches/connection health (context, reconnecting/stale subscriptions)
 - "Finished" section, collapsed, with history (like the screenshot), clear-all.
 Fully keyboard navigable (j/k, Enter = jump, x = stop), stop-all per group, badge count in the titlebar/bottom row when hidden.
+
+## Side panels and editor additions (owner, round 2) — BUILD NOW
+- **Activity panel**: build the section above now (right side).
+- **Context sidebar** (left, like the Claude Desktop sidebar): a toggleable side panel that makes switching context
+  very easy: all kube contexts (current one marked, cluster/user, protected/read-only flags), one click or
+  j/k + Enter to switch. Below: namespaces of the current context (click/Enter = switch the focused table pane) and
+  saved favourites/layouts. One shortcut to toggle, one to focus; width resizable; open/closed + width persisted.
+- **Vim mode in the editors** (CodeMirror), a setting that can be turned on/off (default off).
+- **Alt+h/j/k/l** focus pane left/down/up/right (done, in keymap-data.ts).
+- "Open beside" (done): detail views from a list open in a pane next to it; setting, default on.
