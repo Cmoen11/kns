@@ -1,0 +1,274 @@
+//! `stream_logs`: one reader task per (pod, container), merged into batched `lines` events.
+use std::{pin::pin, sync::Arc, time::Duration};
+
+use futures::{AsyncBufRead, AsyncBufReadExt};
+use jiff::Timestamp;
+use k8s_openapi::api::core::v1::Pod;
+use kube::{
+    Client,
+    api::{Api, LogParams},
+};
+use tokio::{
+    sync::mpsc,
+    task::JoinSet,
+    time::{Instant, sleep_until, timeout},
+};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    ipc::{LogEvent, LogLine, LogQuery, LogTarget, Result, Sink},
+    session::timed,
+    state::AppState,
+};
+
+const FLUSH_EVERY: Duration = Duration::from_millis(100);
+const FLUSH_LINES: usize = 500;
+/// A batch also goes out at this many bytes of text: 500 lines of 16 KiB would be an 8 MB message.
+const FLUSH_BYTES: usize = 256 * 1024;
+/// Longest line text passed on; the rest of a longer line is dropped.
+const MAX_LINE: usize = 16 * 1024;
+/// Room for the kubelet timestamp in front of the text.
+const MAX_RAW: usize = MAX_LINE + 64;
+/// A follow that is silent this long is opened again from the last line: without TCP keepalive
+/// (kube-rs sets none) a connection that died during sleep or behind a NAT looks just like a quiet log.
+pub const FOLLOW_IDLE: Duration = Duration::from_secs(300);
+
+enum Msg {
+    Line(LogLine),
+    End(LogTarget),
+    Error(LogTarget, String),
+}
+
+/// Starts the streams and returns the stream id at once. A target that cannot be opened reports
+/// an `error` event; the stream unregisters itself when every target has ended.
+pub async fn stream_logs(state: &AppState, query: LogQuery, sink: impl Sink<LogEvent>) -> Result<String> {
+    stream_logs_with(state, query, sink, FOLLOW_IDLE).await
+}
+
+/// `stream_logs` with its own idle time before a silent follow is reopened.
+pub async fn stream_logs_with(
+    state: &AppState,
+    query: LogQuery,
+    sink: impl Sink<LogEvent>,
+    follow_idle: Duration,
+) -> Result<String> {
+    let session = state.session(&query.context).await?;
+    let handle = state.register_stream();
+    let id = handle.id.clone();
+    tokio::spawn(async move {
+        run(session.client.clone(), query, sink, handle.cancel.clone(), follow_idle).await;
+        drop(handle);
+    });
+    Ok(id)
+}
+
+async fn run(client: Client, query: LogQuery, sink: impl Sink<LogEvent>, cancel: CancellationToken, follow_idle: Duration) {
+    let (tx, mut rx) = mpsc::channel(1024);
+    let mut readers = JoinSet::new();
+    for target in &query.targets {
+        let params = LogParams {
+            container: Some(target.container.clone()).filter(|c| !c.is_empty()),
+            follow: query.follow,
+            previous: query.previous.unwrap_or(false),
+            since_seconds: query.since_seconds.filter(|s| *s > 0),
+            tail_lines: query.tail_lines.filter(|n| *n >= 0),
+            timestamps: true,
+            ..Default::default()
+        };
+        readers.spawn(read_target(client.clone(), params, target.clone(), tx.clone(), cancel.clone(), follow_idle));
+    }
+    drop(tx);
+
+    let mut batch: Vec<LogLine> = Vec::new();
+    let mut batch_bytes = 0;
+    let mut flush_at: Option<Instant> = None;
+    let flush = |batch: &mut Vec<LogLine>, batch_bytes: &mut usize, flush_at: &mut Option<Instant>| {
+        *flush_at = None;
+        *batch_bytes = 0;
+        batch.is_empty() || sink.send(LogEvent::Lines { lines: std::mem::take(batch) })
+    };
+    loop {
+        let msg = tokio::select! {
+            _ = cancel.cancelled() => break,
+            _ = async { sleep_until(flush_at.unwrap_or_else(Instant::now)).await }, if flush_at.is_some() => {
+                if !flush(&mut batch, &mut batch_bytes, &mut flush_at) {
+                    break;
+                }
+                continue;
+            }
+            m = rx.recv() => m,
+        };
+        let delivered = match msg {
+            Some(Msg::Line(line)) => {
+                batch_bytes += line.text.len();
+                batch.push(line);
+                if batch.len() >= FLUSH_LINES || batch_bytes >= FLUSH_BYTES {
+                    flush(&mut batch, &mut batch_bytes, &mut flush_at)
+                } else {
+                    flush_at.get_or_insert_with(|| Instant::now() + FLUSH_EVERY);
+                    true
+                }
+            }
+            // A target's last lines go out before its end/error.
+            Some(Msg::End(t)) => {
+                flush(&mut batch, &mut batch_bytes, &mut flush_at)
+                    && sink.send(LogEvent::End { pod: t.pod, container: t.container })
+            }
+            Some(Msg::Error(t, message)) => {
+                flush(&mut batch, &mut batch_bytes, &mut flush_at)
+                    && sink.send(LogEvent::Error { pod: t.pod, container: t.container, message })
+            }
+            // Every reader is done.
+            None => break,
+        };
+        if !delivered {
+            break;
+        }
+    }
+    // Stopped, receiver gone or finished: either way no reader may outlive the stream.
+    cancel.cancel();
+    readers.shutdown().await;
+}
+
+async fn read_target(
+    client: Client,
+    params: LogParams,
+    target: LogTarget,
+    tx: mpsc::Sender<Msg>,
+    cancel: CancellationToken,
+    follow_idle: Duration,
+) {
+    let outcome = tokio::select! {
+        _ = cancel.cancelled() => return,
+        r = read_lines(client, params, &target, &tx, follow_idle) => r,
+    };
+    let msg = match outcome {
+        Ok(()) => Msg::End(target),
+        Err(e) => Msg::Error(target, e.message),
+    };
+    tokio::select! {
+        _ = cancel.cancelled() => {}
+        _ = tx.send(msg) => {}
+    }
+}
+
+async fn read_lines(
+    client: Client,
+    mut params: LogParams,
+    target: &LogTarget,
+    tx: &mpsc::Sender<Msg>,
+    follow_idle: Duration,
+) -> Result<()> {
+    let pods: Api<Pod> = Api::namespaced(client, &target.namespace);
+    let names: (Arc<str>, Arc<str>) = (target.pod.as_str().into(), target.container.as_str().into());
+    // Timestamp of the newest line passed on; after a reopen everything up to it is skipped.
+    let mut last: Option<Timestamp> = None;
+    loop {
+        let mut stream = pin!(timed(pods.log_stream(&target.pod, &params)).await?);
+        let resumed = params.since_time.is_some();
+        // Lines are split by hand: they may be huge or not UTF-8.
+        let mut raw: Vec<u8> = Vec::new();
+        loop {
+            let chunk = if params.follow {
+                match timeout(follow_idle, stream.fill_buf()).await {
+                    Ok(chunk) => chunk?,
+                    Err(_) => break,
+                }
+            } else {
+                stream.fill_buf().await?
+            };
+            if chunk.is_empty() {
+                if !raw.is_empty() {
+                    let _ = tx.send(Msg::Line(parse_line(&raw, &names))).await;
+                }
+                return Ok(());
+            }
+            let newline = chunk.iter().position(|b| *b == b'\n');
+            let part = &chunk[..newline.unwrap_or(chunk.len())];
+            let room = MAX_RAW.saturating_sub(raw.len());
+            raw.extend_from_slice(&part[..part.len().min(room)]);
+            let used = part.len() + usize::from(newline.is_some());
+            stream.as_mut().consume(used);
+            if newline.is_some() {
+                let line = parse_line(&raw, &names);
+                raw.clear();
+                if params.follow {
+                    let ts = line.ts.parse::<Timestamp>().ok();
+                    // `sinceTime` has whole seconds, so a reopened stream repeats part of its last second.
+                    if resumed && ts.is_some() && ts <= last {
+                        continue;
+                    }
+                    last = ts.or(last);
+                }
+                if tx.send(Msg::Line(line)).await.is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        // Silent for `follow_idle`: reopen. With no line seen yet the same request is simply repeated.
+        if let Some(ts) = last {
+            params.since_time = Some(ts);
+            params.since_seconds = None;
+            params.tail_lines = None;
+        }
+    }
+}
+
+/// Splits `<RFC3339 timestamp> <text>`; a line without a timestamp keeps an empty `ts`.
+fn parse_line(raw: &[u8], (pod, container): &(Arc<str>, Arc<str>)) -> LogLine {
+    let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+    let line = String::from_utf8_lossy(raw);
+    let (ts, text) = match line.split_once(' ') {
+        Some((ts, text)) if is_timestamp(ts) => (ts, text),
+        None if is_timestamp(&line) => (&*line, ""),
+        _ => ("", &*line),
+    };
+    let text = &text[..text.floor_char_boundary(MAX_LINE)];
+    LogLine { ts: ts.into(), pod: pod.clone(), container: container.clone(), text: text.into() }
+}
+
+fn is_timestamp(s: &str) -> bool {
+    let b = s.as_bytes();
+    (20..=40).contains(&b.len()) && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-' && b[10] == b'T'
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(raw: &[u8]) -> (String, String) {
+        let line = parse_line(raw, &("p".into(), "c".into()));
+        (line.ts, line.text)
+    }
+
+    #[test]
+    fn splits_timestamp() {
+        let ts = "2026-11-21T14:05:11.123456789Z";
+        assert_eq!(parse(format!("{ts} hello world\r").as_bytes()), (ts.into(), "hello world".into()));
+        assert_eq!(parse(ts.as_bytes()), (ts.into(), String::new()));
+        assert_eq!(parse(format!("{ts} ").as_bytes()), (ts.into(), String::new()));
+        assert_eq!(parse(b"no timestamp here"), (String::new(), "no timestamp here".into()));
+        assert_eq!(parse(b"\xff\xfe"), (String::new(), "\u{fffd}\u{fffd}".into()));
+    }
+
+    #[test]
+    fn caps_text_on_a_char_boundary() {
+        let raw = format!("2026-11-21T14:05:11Z {}", "é".repeat(MAX_LINE));
+        let (_, text) = parse(raw.as_bytes());
+        assert!(text.len() <= MAX_LINE && text.len() >= MAX_LINE - 1 && text.chars().all(|c| c == 'é'));
+    }
+}
+
+pub mod cmd {
+    use super::AppState;
+    use crate::ipc::{LogEvent, LogQuery, Result};
+
+    #[tauri::command]
+    pub async fn stream_logs(
+        state: tauri::State<'_, AppState>,
+        query: LogQuery,
+        channel: tauri::ipc::Channel<LogEvent>,
+    ) -> Result<String> {
+        super::stream_logs(&state, query, channel).await
+    }
+}
