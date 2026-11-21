@@ -27,10 +27,30 @@ pub fn run() {
     let result = tauri::Builder::default()
         .manage(state)
         // A reload (F5, HMR, navigation) orphans the old page's channels without failing their sends.
-        .on_page_load(move |_, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Started {
+        // The window starts hidden (tauri.conf.json) and is shown once the page has loaded, so the
+        // first thing on screen is the themed UI, not an empty white webview.
+        .on_page_load(move |webview, payload| match payload.event() {
+            tauri::webview::PageLoadEvent::Started => {
                 streams.stop_all_streams();
             }
+            tauri::webview::PageLoadEvent::Finished => {
+                let _ = webview.window().show();
+                let _ = webview.window().set_focus();
+            }
+        })
+        .setup(|app| {
+            // never stay invisible if the page fails to load
+            use tauri::Manager;
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if let Some(w) = handle.get_webview_window("main") {
+                    if !w.is_visible().unwrap_or(true) {
+                        let _ = w.show();
+                    }
+                }
+            });
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             session::cmd::list_contexts,
