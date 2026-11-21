@@ -42,3 +42,14 @@ kns = graphical k9s. Desktop app for Windows + macOS.
   syntax highlighting themed from the active Tet theme+mode (works in all 3 themes × 2 modes), line numbers, folding,
   search (Ctrl/Cmd+F), multi-cursor, diff view before apply, server dry-run, inline API errors. CodeMirror 6.
   Read-only "view" and "edit" are the same editor; `e` toggles to edit. Also used for describe/JSON and secrets.
+
+## Activity panel (owner, later) — SCHEDULED FOR THE NEXT ROUND; agents in the current workflow: do not build it
+Inspired by the "Background tasks" pane in Claude Desktop: a slim, toggleable side panel (one shortcut) giving an
+instant overview of everything live/running, grouped with counts, each item with status, age/duration and one-key actions:
+- Port-forwards (target, local→remote port, connections; open in browser, copy address, stop)
+- Shell/attach sessions (pod/container, duration; jump to pane, end)
+- Log streams (target, lines/s; jump to pane, stop)
+- Operations in flight and recently finished (bulk delete progress, rollout restart progress, scale, apply, Flux reconcile) with result and error
+- Watches/connection health (context, reconnecting/stale subscriptions)
+- "Finished" section, collapsed, with history (like the screenshot), clear-all.
+Fully keyboard navigable (j/k, Enter = jump, x = stop), stop-all per group, badge count in the titlebar/bottom row when hidden.
