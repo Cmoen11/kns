@@ -44,7 +44,10 @@ export function ListOverlay({ label, size, text, onText, ghost, rows, selected, 
     <div
       className="k-scrim pal-scrim"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) dismiss();
+        if (e.target !== e.currentTarget) return;
+        // focus goes back to the opener; the click itself must not move it to <body>
+        e.preventDefault();
+        dismiss();
       }}
     >
       <div className="pal k-overlay" data-size={size} role="dialog" aria-label={label}>

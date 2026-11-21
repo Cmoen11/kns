@@ -2,18 +2,20 @@
 // §11.3, §12). Rows are fixed height and absolutely positioned; the column header is sticky
 // inside the same scroller, so it follows horizontal scroll (wide mode) for free.
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { engine, PaneSlot, setSelection } from "../foundation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { engine, openMenu, PaneSlot, PaneToolbar, runAction, setSelection, zoomFactor } from "../foundation";
 import { useSettings } from "../store/settings";
-import { EmptyState, FilterChip, Keys } from "../ui";
+import { ActionHint, EmptyState, FilterChip, Toolbar } from "../ui";
 import { ColumnMenu } from "./ColumnMenu";
 import { FilterBar } from "./FilterBar";
 import { chipOf } from "./filter";
 import { Header } from "./Header";
 import { HEADER_H, type GridSource, type TableModel } from "./model";
+import { BULK_ACTIONS, CHECK_HIT, paneToolbar, rowMenu } from "./pointer";
 import { usePrefs } from "./prefs";
 import { attachModel, detachModel } from "./registry";
 import { TableRow } from "./Row";
+import { RowBar, type RowBarHandle } from "./RowBar";
 import "./table.css";
 
 const OVERSCAN = 10;
@@ -26,11 +28,6 @@ export interface GridProps {
   source: GridSource;
   focused: boolean;
   visible: boolean;
-}
-
-function rowIndexOf(target: EventTarget | null): number {
-  const el = target instanceof Element ? target.closest("[data-index]") : null;
-  return el ? Number(el.getAttribute("data-index")) : -1;
 }
 
 export function Grid({ model, source, focused, visible }: GridProps) {
@@ -133,21 +130,98 @@ export function Grid({ model, source, focused, visible }: GridProps) {
   const chips = source.filters.length + (source.faultsOnly ? 1 : 0);
   useEffect(() => engine.invalidate(), [hasRow, chips, model.filter.open]);
 
+  // ── pointer (docs/frontend.md §17): everything is delegated from the body by data-index; a row
+  // has no listeners. A click first makes the clicked row the cursor row (model.point publishes
+  // the selection at once), then the action runs through the engine for this pane.
+  const pane = source.pane;
+  const bar = useRef<RowBarHandle>(null);
+  const hovered = useRef<{ el: Element; index: string | null } | null>(null);
+  const rowAt = (e: ReactMouseEvent): { uid: string; el: Element } | null => {
+    const el = e.target instanceof Element ? e.target.closest("[data-index]") : null;
+    const uid = el ? model.uidAt(Number(el.getAttribute("data-index"))) : undefined;
+    return el && uid !== undefined ? { uid, el } : null;
+  };
+  /** the checkbox: the mark gutter and the padding before the name */
+  const onCheck = (e: ReactMouseEvent, el: Element): boolean =>
+    source.marks && el.classList.contains("tbl-row") && (e.clientX - el.getBoundingClientRect().left) / zoomFactor() < CHECK_HIT;
+  const nsOf = (e: ReactMouseEvent): string | null => (e.target instanceof Element ? (e.target.closest("[data-ns]")?.getAttribute("data-ns") ?? null) : null);
+
   const onClick = (e: ReactMouseEvent) => {
-    const i = rowIndexOf(e.target);
-    if (i < 0) return;
-    model.setCursorIndex(i);
-    if (e.ctrlKey || e.metaKey) void model.open("drill", e.shiftKey ? "down" : "right");
+    const hit = rowAt(e);
+    if (!hit) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (source.marks && e.shiftKey && !mod) {
+      // Shift+click: mark from the cursor row (the last row clicked or marked) to this row
+      if (model.pointRange(hit.uid)) runAction("mark.range", { pane });
+      return;
+    }
+    if (onCheck(e, hit.el)) {
+      runAction("mark.toggle", { pane, before: () => model.point(hit.uid) });
+      return;
+    }
+    if (!model.point(hit.uid)) return;
+    // the second click of a double-click is not another "open beside"
+    if (mod && e.detail <= 1) runAction("nav.open", { pane, newPane: e.shiftKey ? "down" : "right" });
+    // a plain click only selects, also on a namespace cell; Alt+click there scopes the pane to it
+    // (no history is pushed, so it must not happen by accident). The row menu has the same entry.
+    else if (!mod && e.altKey && e.detail <= 1) {
+      const ns = nsOf(e);
+      if (ns !== null) runAction("namespace.pick", { pane, args: [ns] });
+    }
   };
   const onDoubleClick = (e: ReactMouseEvent) => {
-    if (rowIndexOf(e.target) >= 0 && !(e.ctrlKey || e.metaKey)) void model.open("drill", null);
+    const hit = rowAt(e);
+    if (!hit || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || onCheck(e, hit.el)) return;
+    runAction("nav.open", { pane, before: () => model.point(hit.uid) });
   };
   const onAuxClick = (e: ReactMouseEvent) => {
-    const i = rowIndexOf(e.target);
-    if (e.button !== 1 || i < 0) return;
-    model.setCursorIndex(i);
-    void model.open("drill", "right");
+    const hit = rowAt(e);
+    if (e.button !== 1 || !hit) return;
+    runAction("nav.open", { pane, newPane: "right", before: () => model.point(hit.uid) });
   };
+  // Right-click acts on the clicked row. With marks: on a marked row the menu acts on the marks;
+  // on an unmarked row the marks are dropped first (as a file manager does), so an action never
+  // hits rows other than the one under the pointer, and the rows' enabled state is the clicked
+  // row's. Closing the menu without a pick puts the marks back.
+  const onContextMenu = (e: ReactMouseEvent) => {
+    const hit = rowAt(e);
+    if (!hit) return;
+    e.preventDefault();
+    const kept = model.markedRefs().length > 0 && !model.marks.has(hit.uid) ? new Set(model.marks) : null;
+    if (kept) model.clearMarks();
+    const restore = kept ? () => model.restoreMarks(kept) : undefined;
+    const ns = hit.el.querySelector("[data-ns]")?.getAttribute("data-ns") ?? null;
+    if (!model.point(hit.uid) || !openMenu({ at: { x: e.clientX, y: e.clientY }, items: rowMenu(ns), pane, onCancel: restore })) restore?.();
+  };
+  // the one row action bar follows the pointer; the hovered row keeps its hover look under the bar
+  const hover = (el: Element | null) => {
+    if ((hovered.current?.el ?? null) === el) return;
+    hovered.current?.el.removeAttribute("data-hover");
+    hovered.current = el ? { el, index: el.getAttribute("data-index") } : null;
+    el?.setAttribute("data-hover", "");
+  };
+  // rows are keyed by uid: when live data reorders, the node (and its hover look) moves away from
+  // the pointer. Drop it then, like the row bar does; the next mouse move sets it again.
+  useLayoutEffect(() => {
+    const h = hovered.current;
+    if (h && (!h.el.isConnected || h.el.getAttribute("data-index") !== h.index)) hover(null);
+  });
+  const onMouseOver = (e: ReactMouseEvent) => {
+    const hit = rowAt(e);
+    if (!hit) {
+      hover(null);
+      bar.current?.hide();
+    } else if (hit.el.classList.contains("tbl-row")) {
+      hover(hit.el);
+      bar.current?.show(Number(hit.el.getAttribute("data-index")), hit.uid);
+    }
+  };
+  const onMouseLeave = () => {
+    hover(null);
+    bar.current?.hide();
+  };
+
+  const toolbar = useMemo(() => paneToolbar(source.faultsOnly, source.wide), [source.faultsOnly, source.wide]);
 
   const compact = size.w < EMPTY_MIN_W || size.h < EMPTY_MIN_H;
   const filtered = chips > 0 || model.filter.open;
@@ -162,7 +236,7 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     } else if (source.state === "error") {
       empty = (
         <EmptyState compact={compact} title="Watch failed">
-          {source.message || "The watch could not start."} <Keys action="view.refresh" /> retries
+          {source.message || "The watch could not start."} <ActionHint action="view.refresh" label="retry" />
         </EmptyState>
       );
     } else if (!source.synced) {
@@ -171,7 +245,7 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     } else if (filtered) {
       empty = (
         <EmptyState compact={compact} title="No matches">
-          {d.total} {source.resource} hidden by the filter. <Keys action="filter.clear" /> removes the last chip
+          {d.total} {source.resource} hidden by the filter. <ActionHint action="filter.clear" label="remove the last chip" />
         </EmptyState>
       );
     } else {
@@ -179,7 +253,7 @@ export function Grid({ model, source, focused, visible }: GridProps) {
         <EmptyState compact={compact} title={`No ${source.resource}`}>
           {source.emptyHint === "namespace" ? (
             <>
-              Nothing in this namespace. <Keys action="namespace.all" /> shows all namespaces
+              Nothing in this namespace. <ActionHint action="namespace.all" label="show all namespaces" />
             </>
           ) : (
             "Nothing here yet."
@@ -197,7 +271,8 @@ export function Grid({ model, source, focused, visible }: GridProps) {
   const markedCount = marks.size > 0 ? model.markedRefs().length : 0;
 
   return (
-    <div className="tbl" data-focused={focused || undefined} data-rows={rowH}>
+    <div className="tbl" data-focused={focused || undefined} data-rows={rowH} data-marks={source.marks || undefined} data-marking={markedCount > 0 || undefined}>
+      <PaneToolbar items={toolbar} label="Table actions" />
       <PaneSlot name="chips">
         {model.filter.open ? (
           <FilterBar model={model} filters={source.filters} />
@@ -227,11 +302,32 @@ export function Grid({ model, source, focused, visible }: GridProps) {
           model.scrollTop = e.currentTarget.scrollTop;
         }}
       >
-        {fit.cols.length > 0 && <Header model={model} cols={fit.cols} sort={d.sort} selected={model.selectedCol} width={width} />}
+        {fit.cols.length > 0 && (
+          <Header
+            model={model}
+            cols={fit.cols}
+            sort={d.sort}
+            selected={model.selectedCol}
+            width={width}
+            kind={source.kind}
+            wide={source.wide}
+            marks={source.marks && order.length > 0}
+            marked={markedCount === 0 ? 0 : markedCount >= order.length ? 2 : 1}
+          />
+        )}
         {empty ? (
           <div className="tbl-empty">{empty}</div>
         ) : (
-          <div className="tbl-body" style={{ height: order.length * rowH, width }} onClick={onClick} onDoubleClick={onDoubleClick} onAuxClick={onAuxClick}>
+          <div
+            className="tbl-body"
+            style={{ height: order.length * rowH, width }}
+            onClick={onClick}
+            onDoubleClick={onDoubleClick}
+            onAuxClick={onAuxClick}
+            onContextMenu={onContextMenu}
+            onMouseOver={onMouseOver}
+            onMouseLeave={onMouseLeave}
+          >
             {items.map((it) => {
               const uid = order[it.index];
               const row = uid === undefined ? undefined : d.rows.get(uid);
@@ -255,9 +351,17 @@ export function Grid({ model, source, focused, visible }: GridProps) {
                 />
               );
             })}
+            {/* after the rows: it paints over them, and under the sticky header */}
+            <RowBar ref={bar} model={model} pane={pane} width={size.w} rowH={rowH} />
           </div>
         )}
       </div>
+      {markedCount > 0 && (
+        <div className="tbl-bulk" role="group" aria-label="Marked rows">
+          <span className="tbl-bulk-count t-ui num">{markedCount} marked</span>
+          <Toolbar items={BULK_ACTIONS} label="Actions on the marked rows" />
+        </div>
+      )}
       {model.columnsOpen && <ColumnMenu model={model} display={d} prefs={prefs} />}
     </div>
   );

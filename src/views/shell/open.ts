@@ -135,6 +135,45 @@ export async function reconnect(pane: PaneId | null = focusedPane()): Promise<vo
   addSession({ id, kind: view.kind, context: currentContext(), namespace: r.pod.namespace ?? "", pod: r.pod.name, container: r.container });
 }
 
+/**
+ * terminal.container: picks another container of the shell's pod and opens a new session there.
+ * A live shell keeps running and the new one opens beside it (openView never replaces a live
+ * session); an ended one is followed in the same pane and stays one step back with its scrollback.
+ */
+export async function switchContainer(pane: PaneId | null = focusedPane()): Promise<void> {
+  const view = pane ? paneView(pane) : undefined;
+  if (!pane || !isShellView(view) || view.target.by !== "object") return;
+  const ref = view.target.ref;
+  const context = currentContext();
+  let pods: PodRef[];
+  try {
+    pods = await backend.podsFor(toObjRef(ref, context));
+  } catch (e) {
+    toasts.error(`Could not list the containers: ${errorText(e)}`);
+    return;
+  }
+  const p = pods.find((x) => x.name === ref.name) ?? pods[0];
+  if (!p) {
+    flash(`no pod behind ${ref.name}`, "warn");
+    return;
+  }
+  const options = containerOptions(p);
+  if (options.length < 2) {
+    flash(`${p.name} has one container`);
+    return;
+  }
+  const current = view.container ?? getSession(view.session)?.container;
+  const container = await pickContainer(p.name, view.kind, options);
+  // cancelled, the same container while it is live, or the pane moved on while the picker was open
+  if (container === null || paneView(pane) !== view) return;
+  if (container === current && isLiveStatus(getSession(view.session)?.status ?? "ended")) return;
+  const id = newSessionId();
+  const pod: ObjectRef = { gvr: CORE_PODS, namespace: p.namespace, name: p.name };
+  const next: ShellView = { kind: view.kind, target: { by: "object", ref: pod }, container, session: id };
+  if (!openView(next, { pane })) return;
+  addSession({ id, kind: view.kind, context, namespace: p.namespace ?? "", pod: p.name, container });
+}
+
 // ── port-forward dialog ──
 
 export interface PfStartProps {

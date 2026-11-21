@@ -87,8 +87,10 @@ registerActions({
   "logs.timestamps": logs((f) => patch(f, { timestamps: !f.view.timestamps })),
   "logs.tail": setSince("tail"),
   "logs.head": setSince("head"),
+  // a digit key (2-6), or the preset by name from the toolbar's menu (`args[0]`: "5m")
   "logs.since": logs((f, ctx) => {
-    const since = ctx.digit === undefined ? undefined : SINCE_BY_DIGIT[ctx.digit];
+    const named = Object.values(SINCE_BY_DIGIT).find((v) => v === ctx.args[0]);
+    const since = named ?? (ctx.digit === undefined ? undefined : SINCE_BY_DIGIT[ctx.digit]);
     if (since) patch(f, { since });
   }),
   "logs.previous": logs(

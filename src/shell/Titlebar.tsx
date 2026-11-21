@@ -3,12 +3,12 @@
 import { useSyncExternalStore } from "react";
 import { registry, type ActionId } from "../actions";
 import { isTauri } from "../ipc";
-import { engine, platform } from "../keys";
+import { platform } from "../keys";
 import { useCluster } from "../store/cluster";
 import { useWorkspace } from "../store/layout";
 import { useSettings } from "../store/settings";
 import { viewOf } from "../store/workspace";
-import { Glyph, Keys } from "../ui";
+import { ActionButton, actionTitle, Glyph, Icon, keepFocus, Keys, menuAnchor, openMenu, runAction, useActionState, type MenuEntry } from "../ui";
 import { useShell } from "./slots";
 
 /** True once a feature registered a handler for the action (principle 12: no dead controls). */
@@ -16,10 +16,13 @@ export function useBuilt(id: ActionId): boolean {
   return useSyncExternalStore(registry.subscribe, () => registry.get(id)?.built ?? false);
 }
 
-/** A titlebar control that runs an action; plain text until that action is built. */
+/**
+ * A titlebar switcher (context, namespace): the current value with a caret; a click opens the
+ * picker of its action. Plain text until that action is built or while it does not apply.
+ */
 function Trigger({ action, className, children, title }: { action: ActionId; className: string; children: React.ReactNode; title: string }) {
-  const built = useBuilt(action);
-  if (!built) {
+  const state = useActionState(action);
+  if (!state.present) {
     return (
       <span className={className} data-tauri-drag-region>
         {children}
@@ -27,11 +30,36 @@ function Trigger({ action, className, children, title }: { action: ActionId; cla
     );
   }
   return (
-    <button type="button" className={className} tabIndex={-1} title={title} onClick={() => engine.run(action, { source: "pointer" })}>
-      {children}
+    <button
+      type="button"
+      className={`titlebar-switch ${className}`}
+      tabIndex={-1}
+      title={actionTitle(state, title)}
+      aria-disabled={!state.enabled || undefined}
+      onMouseDown={keepFocus}
+      onClick={() => runAction(action)}
+    >
+      <span className="titlebar-switch-text">{children}</span>
+      <Icon name="caret" />
     </button>
   );
 }
+
+/** The palette field: looks like a search box, a click opens the palette. */
+function PaletteField() {
+  const state = useActionState("palette.open");
+  if (!state.present) return null;
+  return (
+    <button type="button" className="titlebar-palette t-ui" tabIndex={-1} title={actionTitle(state, "Search or run")} onMouseDown={keepFocus} onClick={() => runAction("palette.open")}>
+      <Icon name="search" />
+      <span className="titlebar-palette-text">Search or run</span>
+      <Keys action="palette.open" />
+    </button>
+  );
+}
+
+/** The titlebar's "more" menu. */
+const WINDOW_MENU: readonly MenuEntry[] = ["fav.saveView", "fav.saveLayout", "fav.picker", "aliases.show", "messages.open", "pf.open"];
 
 export function Titlebar() {
   const context = useCluster((s) => s.context);
@@ -43,7 +71,6 @@ export function Titlebar() {
     return v?.kind === "table" ? v.namespace : null;
   });
   const items = useShell((s) => s.items);
-  const paletteBuilt = useBuilt("palette.open");
   const cluster = info?.cluster ?? meta?.cluster;
   const user = info?.user ?? meta?.user;
 
@@ -78,12 +105,7 @@ export function Titlebar() {
       </div>
 
       <div className="titlebar-centre" data-tauri-drag-region>
-        {paletteBuilt && (
-          <button type="button" className="titlebar-palette t-ui" tabIndex={-1} onClick={() => engine.run("palette.open", { source: "pointer" })}>
-            <Keys action="palette.open" />
-            <span className="titlebar-palette-text">Search or run</span>
-          </button>
-        )}
+        <PaletteField />
       </div>
 
       <div className="titlebar-group titlebar-right" data-tauri-drag-region>
@@ -98,6 +120,26 @@ export function Titlebar() {
             PROTECTED
           </span>
         )}
+        {/* window-level buttons: every one is an action, so the tooltip teaches its key */}
+        <span className="titlebar-buttons">
+          <ActionButton action="home.open" />
+          <ActionButton action="fav.picker" keep />
+          <ActionButton action="help.overlay" />
+          <ActionButton action="settings.open" />
+          {/* window actions without a button of their own, so none of them is keyboard-only */}
+          <button
+            type="button"
+            className="k-abtn"
+            tabIndex={-1}
+            title="More window actions"
+            aria-label="More window actions"
+            aria-haspopup="menu"
+            onMouseDown={keepFocus}
+            onClick={(e) => openMenu({ at: menuAnchor(e.currentTarget), items: WINDOW_MENU })}
+          >
+            <Icon name="more" />
+          </button>
+        </span>
         {items
           .filter((i) => i.area === "titlebar")
           .map((i) => (

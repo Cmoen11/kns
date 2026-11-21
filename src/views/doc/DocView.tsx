@@ -1,11 +1,11 @@
 // The doc view (docs/ux.md §13.1, §13.2): one CodeMirror editor for describe, YAML, JSON and
 // secrets in view, edit and review. This module is the lazy chunk; everything CodeMirror lives
 // behind it. React renders only the chrome around the editor; the document never enters React.
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { LAYERS } from "../../actions";
-import { PaneSlot, useScopeLayer, type ViewProps } from "../../foundation";
-import type { PaneId } from "../../types";
-import { BarInput, Button, EmptyState, FilterChip, Glyph, Keys } from "../../ui";
+import { PaneSlot, useScopeLayer, useWorkspace, type ViewProps } from "../../foundation";
+import type { DocView as DocViewState, PaneId } from "../../types";
+import { ActionButton, ActionHint, BarInput, Button, EmptyState, FilterChip, Glyph, Toolbar, runAction, type ToolbarItem } from "../../ui";
 import { Controller } from "./controller";
 import { Review } from "./Review";
 import { controllers, useDocUi } from "./session";
@@ -43,10 +43,10 @@ function DiscardDialog({ pane, secret }: { pane: PaneId; secret: boolean }) {
           {secret ? "The edited secret values are not saved anywhere." : "The edit and its draft are dropped."}
         </div>
         <div className="k-dialog-footer">
-          <Button variant="tertiary" action="editor.discardConfirm" onClick={() => controllers.get(pane)?.discard()}>
+          <Button variant="tertiary" action="editor.discardConfirm" onClick={() => runAction("editor.discardConfirm", { pane })}>
             Discard
           </Button>
-          <Button ref={stay} variant="primary" action="editor.stay" onClick={() => controllers.get(pane)?.stay()}>
+          <Button ref={stay} variant="primary" action="editor.stay" onClick={() => runAction("editor.stay", { pane })}>
             Keep editing
           </Button>
         </div>
@@ -72,7 +72,6 @@ function ReviewLines({ pane }: { pane: PaneId }) {
         <div className="doc-line">
           <Glyph state="ok" />
           <span>dry run ok</span>
-          <span className="doc-line-hint"><Keys action="review.apply" /> applies</span>
         </div>
       ) : (
         <div className="doc-line" data-state="error">
@@ -84,14 +83,14 @@ function ReviewLines({ pane }: { pane: PaneId }) {
         <div className="doc-line">
           <span className="t-label">Conflict</span>
           <span>the object changed on the server</span>
-          <span className="doc-line-hint"><Keys action="review.rebase" /> rebases</span>
+          <span className="doc-line-hint"><ActionHint action="review.rebase" label="rebase" /></span>
         </div>
       )}
       {conflict === "fieldManager" && (
         <div className="doc-line">
           <span className="t-label">Conflict</span>
           <span>another field manager owns these fields</span>
-          <span className="doc-line-hint"><Keys action="review.apply" /> forces after a confirm</span>
+          <span className="doc-line-hint"><ActionHint action="review.apply" label="force after a confirm" /></span>
         </div>
       )}
       {warnings?.map((w, i) => (
@@ -106,10 +105,95 @@ function ReviewLines({ pane }: { pane: PaneId }) {
           <span className="doc-line-text">
             Managed by Flux ({flux.resource === "kustomizations" ? "Kustomization" : "HelmRelease"} {flux.namespace}/{flux.name}): this change will be reverted
           </span>
-          <span className="doc-line-hint"><Keys action="review.suspendFlux" /> suspends it first</span>
+          <span className="doc-line-hint"><ActionHint action="review.suspendFlux" label="suspend it first" /></span>
         </div>
       )}
+      {/* the two ways out of REVIEW, always on screen (the header toolbar is revealed on hover) */}
+      <div className="doc-line doc-review-acts">
+        <ActionButton action="review.apply" className="doc-act" icon="check" label="Apply" showLabel showKeys keep />
+        <ActionButton action="review.back" className="doc-act" icon="back" label="Back to edit" showLabel showKeys keep />
+      </div>
     </div>
+  );
+}
+
+const FORMAT_SEGMENTS = [["describe", "Describe"], ["yaml", "YAML"], ["json", "JSON"]] as const;
+
+/**
+ * The pane-header toolbar (docs/frontend.md §17): every button is an action of the mode the pane
+ * is in, so a click does what the key (and vim's :w / :q / :e) does. Pressed states are the
+ * pane's own state.
+ */
+function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
+  const dirty = useDocUi(pane, (s) => s.dirty);
+  const hasQuery = useDocUi(pane, (s) => s.query !== "");
+  const folded = useDocUi(pane, (s) => s.folded);
+  const revealed = useDocUi(pane, (s) => s.revealed > 0);
+  const diffGutter = useDocUi(pane, (s) => s.diffGutter);
+  const reviewRevealed = useDocUi(pane, (s) => s.review?.revealed ?? false);
+  const discardAsk = useDocUi(pane, (s) => s.discardAsk);
+  // 0 = no source pane, 1 = linked, 2 = following
+  const link = useWorkspace((ws) => {
+    const l = ws?.panes[pane]?.link;
+    return ws && l && l.source !== null && ws.panes[l.source] ? (l.follow ? 2 : 1) : 0;
+  });
+  const { mode, format, wrap, managedFields } = view;
+
+  const items = useMemo<ToolbarItem[]>(() => {
+    if (discardAsk) return []; // the dialog is modal
+    if (mode === "review") {
+      return [
+        { action: "review.apply", icon: "check", label: "Apply", showLabel: true },
+        { action: "review.back", icon: "back", label: "Back to edit", showLabel: true },
+        "|",
+        "review.rebase",
+        "review.suspendFlux",
+        { action: "review.revealSecret", icon: "eye", active: reviewRevealed },
+        { action: "review.toggleSplit", icon: "columns" },
+        { action: "editor.wrap", icon: "wrap", active: wrap },
+      ];
+    }
+    if (mode === "edit") {
+      return [
+        { action: "editor.review", icon: "check", label: "Review", showLabel: true },
+        { action: "editor.leave", icon: "close", label: dirty ? "Discard" : "Leave edit", showLabel: true },
+        "|",
+        { action: "editor.find", icon: "search" },
+        ...(hasQuery ? [{ action: "editor.findNext", icon: "caret" } as const] : []),
+        "|",
+        { action: "editor.diffGutter", icon: "diff", active: diffGutter },
+        { action: "editor.copy", icon: "copy" },
+        { action: "editor.wrap", icon: "wrap", active: wrap },
+        { action: "editor.foldAll", icon: "fold", active: folded },
+      ];
+    }
+    return [
+      // a secret has one view (its segments would be three dead buttons): reveal leads instead
+      ...(format === "secret"
+        ? [{ action: "secret.revealToggle", active: revealed } as const]
+        : FORMAT_SEGMENTS.map(([f, label]) => ({ action: "doc.format", icon: null, label, args: [f], active: format === f }) as const)),
+      "|",
+      "res.edit",
+      "|",
+      { action: "filter.open", icon: "search", label: "search" },
+      // kept (disabled) while they do not apply, so the row never shifts under the pointer
+      { action: "search.previous", icon: "up", keep: true },
+      { action: "search.next", icon: "caret", keep: true },
+      "|",
+      "doc.copy",
+      { action: "doc.wrap", active: wrap },
+      { action: "doc.foldAll", icon: "fold", active: folded },
+      { action: "doc.managedFields", icon: "logs", active: managedFields, keep: true },
+      "|",
+      "view.refresh",
+      ...(link ? [{ action: "pane.followToggle", icon: "link", active: link === 2 } as const] : []),
+    ];
+  }, [mode, format, wrap, managedFields, dirty, hasQuery, folded, revealed, diffGutter, reviewRevealed, discardAsk, link]);
+
+  return (
+    <PaneSlot name="toolbar">
+      <Toolbar className="doc-tb" label="Document" items={items} />
+    </PaneSlot>
   );
 }
 
@@ -156,6 +240,7 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
           <FilterChip mode={searchMode === "re" ? "RE" : "TEXT"} value={query} onRemove={() => ctl.current?.closeSearch()} />
         ) : null}
       </PaneSlot>
+      <DocToolbar pane={pane} view={view} />
       <PaneSlot name="labels">
         {dirty && <span>Edited</span>}
         {inReview && review.conflict && <span>Conflict</span>}

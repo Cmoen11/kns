@@ -2,15 +2,15 @@
 // tree re-measures through its own ResizeObserver), resizable by its inner edge, with one flat,
 // keyboard-driven row list. On a narrow window it overlays the panes and shows only while focused.
 // Closed panels render nothing; the bodies are lazy chunks.
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ActionId } from "../actions";
 import { engine } from "../keys";
 import { zoomFactor } from "../store/appearance";
 import { flash } from "../store/status";
-import { Glyph, Keys } from "../ui";
+import { Glyph, Icon, Keys, useTip, type IconName } from "../ui";
 import { ageText, clampWidth, DEFAULT_WIDTH, type PanelRow, type Side } from "./model";
 import {
-  activateRow, hidePanel, noteReturn, panelFocusIn, panelFocusOut, runStop, runtimeStore, setCursor, setPanelRows, setWidth, usePrefs, useRuntime,
+  activateRow, hidePanel, noteReturn, panelFocusIn, panelFocusOut, runtimeStore, setCursor, setPanelRows, setWidth, usePrefs, useRuntime,
   useShown, watchNarrow,
 } from "./store";
 
@@ -144,15 +144,18 @@ export function SidePanel({ side }: { side: Side }) {
 
 // ── pieces the two bodies share ────────────────────────────────────────────
 
+// tooltips of the panel controls: `useTip` (src/ui), the action's label and its live key ("stop  x")
+
 /** The 20px title row: the panel's name, its toggle key and a close button for the pointer. */
 export function PanelHeader({ side, title, toggle, children }: { side: Side; title: string; toggle: ActionId; children?: ReactNode }) {
+  const hide = useTip(toggle, `Hide ${LABEL[side].toLowerCase()}`);
   return (
     <header className="side-header">
       <span className="side-title t-crumb truncate">{title}</span>
       {children}
       <span className="side-fill" />
       <Keys action={toggle} />
-      <button type="button" className="side-close t-ui" tabIndex={-1} title={`Hide ${LABEL[side].toLowerCase()}`} aria-label={`Hide ${LABEL[side].toLowerCase()}`} onClick={() => hidePanel(side)}>
+      <button type="button" className="side-close t-ui" tabIndex={-1} title={hide} aria-label={`Hide ${LABEL[side].toLowerCase()}`} onClick={() => hidePanel(side)}>
         <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" focusable="false">
           <path d="M0 1 1 0 4 3 7 0 8 1 5 4 8 7 7 8 4 5 1 8 0 7 3 4Z" fill="currentColor" />
         </svg>
@@ -188,14 +191,45 @@ function Age({ since }: { since: number }) {
   return useSyncExternalStore(subscribeAge, () => ageText(Date.now() - since));
 }
 
+type RowAction = "activity.openBrowser" | "activity.copyAddress" | "activity.stop" | "activity.stopAll" | "activity.clearFinished";
+type Tips = Readonly<Record<RowAction, string>>;
+
 interface RowProps {
   side: Side;
   row: PanelRow;
   index: number;
   focus: boolean;
+  /** tooltips of the row buttons, computed once for the list */
+  tips: Tips;
 }
 
-const Row = memo(function Row({ side, row, index, focus }: RowProps) {
+/**
+ * A row button (mouse parity): runs the row's action through the engine, naming the row, so it
+ * works while the keyboard focus is in a pane. It never takes the focus: a stopped row is removed,
+ * and focus on a removed element is lost without a focusout. The mousedown still reaches the row,
+ * which moves the cursor to it.
+ */
+function RowButton({ action, arg, icon, tip }: { action: RowAction; arg: string; icon: IconName; tip: string }) {
+  return (
+    <button
+      type="button"
+      className="k-abtn side-act"
+      tabIndex={-1}
+      title={tip}
+      aria-label={tip}
+      data-action={action}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.stopPropagation();
+        engine.run(action, { source: "pointer", args: [arg] });
+      }}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+const Row = memo(function Row({ side, row, index, focus, tips }: RowProps) {
   const click = () => {
     if (row.disabled && !row.header) return flash(row.disabled, "warn");
     void activateRow(side, row);
@@ -207,7 +241,15 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
         <span className="side-label truncate">{row.label}</span>
         {row.count !== undefined && row.count > 0 && <span className="side-count t-ui num">{row.count}</span>}
         <span className="side-fill" />
-        {row.trailing && <span className="side-trailing t-ui">{row.trailing}</span>}
+        <span className="side-end">
+          {row.trailing && <span className="side-trailing t-ui">{row.trailing}</span>}
+          {(row.stopAll || row.clearable) && (
+            <span className="side-acts">
+              {row.stopAll && <RowButton action="activity.stopAll" arg={row.section} icon="stop" tip={tips["activity.stopAll"]} />}
+              {row.clearable && <RowButton action="activity.clearFinished" arg={row.section} icon="clear" tip={tips["activity.clearFinished"]} />}
+            </span>
+          )}
+        </span>
       </div>
     );
   }
@@ -238,25 +280,19 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
             </span>
           ))}
           <span className="side-fill" />
-          {(row.since !== undefined || row.trailing) && (
-            <span className="side-trailing t-ui num">{row.since !== undefined ? <Age since={row.since} /> : row.trailing}</span>
-          )}
-          {row.stop && (
-            <button
-              type="button"
-              className="side-stop t-ui"
-              tabIndex={-1}
-              // the button never takes the focus: its row is removed by the stop, and focus on a
-              // removed element is lost without a focusout
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                void runStop(side, row.stop);
-              }}
-            >
-              stop
-            </button>
-          )}
+          {/* age and buttons share one cell: the buttons replace the age on hover, nothing shifts */}
+          <span className="side-end">
+            {(row.since !== undefined || row.trailing) && (
+              <span className="side-trailing t-ui num">{row.since !== undefined ? <Age since={row.since} /> : row.trailing}</span>
+            )}
+            {side === "right" && (row.open || row.copy || row.stop) && (
+              <span className="side-acts">
+                {row.open && <RowButton action="activity.openBrowser" arg={row.key} icon="external" tip={tips["activity.openBrowser"]} />}
+                {row.copy && <RowButton action="activity.copyAddress" arg={row.key} icon="copy" tip={tips["activity.copyAddress"]} />}
+                {row.stop && <RowButton action="activity.stop" arg={row.key} icon="stop" tip={tips["activity.stop"]} />}
+              </span>
+            )}
+          </span>
         </span>
         {row.detail !== undefined && <span className="side-detail t-ui truncate">{row.detail}</span>}
       </span>
@@ -288,6 +324,16 @@ export function Rows({ side, rows, label, empty }: { side: Side; rows: readonly 
     if (focused) engine.invalidate();
   }, [focused, at]);
 
+  const open = useTip("activity.openBrowser");
+  const copy = useTip("activity.copyAddress");
+  const stop = useTip("activity.stop");
+  const stopAll = useTip("activity.stopAll");
+  const clear = useTip("activity.clearFinished");
+  const tips = useMemo<Tips>(
+    () => ({ "activity.openBrowser": open, "activity.copyAddress": copy, "activity.stop": stop, "activity.stopAll": stopAll, "activity.clearFinished": clear }),
+    [open, copy, stop, stopAll, clear],
+  );
+
   const key = at >= 0 ? rows[at].key : null;
   useEffect(() => {
     if (key === null) return;
@@ -297,7 +343,7 @@ export function Rows({ side, rows, label, empty }: { side: Side; rows: readonly 
   return (
     <div className="side-rows" ref={box} role="listbox" aria-label={label}>
       {rows.map((r, i) => (
-        <Row key={r.key} side={side} row={r} index={i} focus={i === at} />
+        <Row key={r.key} side={side} row={r} index={i} focus={i === at} tips={tips} />
       ))}
       {rows.length === 0 && empty}
     </div>

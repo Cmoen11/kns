@@ -196,6 +196,8 @@ function ensure(id: string): Rt | null {
   term.onData((d) => send(rt, d));
   term.onBinary((d) => send(rt, d));
   term.onResize(({ cols, rows }) => rt.exec?.resize(cols, rows));
+  // terminal.copy is enabled by a selection: buttons and hints must hear about it
+  term.onSelectionChange(() => engine.invalidate());
   runtimes.set(id, rt);
   startExec(rt);
   return rt;

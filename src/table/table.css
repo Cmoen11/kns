@@ -90,3 +90,61 @@
   flex: none; display: flex; flex-wrap: wrap; gap: var(--k-luft-05) var(--k-luft-2);
   padding: var(--k-luft-1) var(--k-luft-15); box-shadow: inset 0 var(--k-hair) 0 var(--k-line);
 }
+
+/* ── mouse parity (docs/frontend.md §17) ── */
+.tbl-row[data-hover] { background: var(--k-row-hover); }
+.tbl-row[data-hover][data-marked] { background: var(--k-row-marked); }
+.tbl-row[data-hover][data-focus] { background: var(--k-row-focus-idle); }
+.tbl[data-focused] .tbl-row[data-hover][data-focus] { background: var(--k-row-focus); }
+
+/* the checkbox in the mark gutter: an outline under the pointer, on the cursor row and on every
+   row once something is marked; filled when marked */
+.tbl-check { flex: none; width: var(--k-glyph); height: var(--k-glyph); }
+.tbl[data-marks] .tbl-row .tbl-gutter { cursor: pointer; }
+.tbl[data-marks] .tbl-row:hover .tbl-check,
+.tbl[data-marks] .tbl-row[data-hover] .tbl-check,
+.tbl[data-marks] .tbl-row[data-focus] .tbl-check,
+.tbl[data-marking] .tbl-row .tbl-check,
+.tbl-checkall .tbl-check { box-shadow: inset 0 0 0 var(--k-hair) var(--k-text-3); }
+.tbl-row[data-marked] .tbl-check, .tbl-checkall[data-marked="2"] .tbl-check { background: var(--k-mark); box-shadow: none; }
+/* some rows marked: a half-filled box */
+.tbl-checkall[data-marked="1"] .tbl-check { background: linear-gradient(var(--k-mark), var(--k-mark)) center / 100% 2px no-repeat; }
+.tbl-checkall { cursor: pointer; color: inherit; }
+.tbl-checkall:hover .tbl-check { box-shadow: inset 0 0 0 var(--k-hair) var(--k-text); }
+.tbl-checkall[data-marked="2"]:hover .tbl-check { box-shadow: none; }
+
+/* header: sort arrow, and the column menu caret (revealed on hover, over the title: no shift) */
+.tbl-hcell { cursor: pointer; gap: var(--k-luft-05); }
+.tbl-hcell > .k-icon { flex: none; }
+.tbl-hmenu { position: absolute; top: var(--k-luft-05); right: var(--k-luft-1); visibility: hidden; background: var(--k-bg-header); }
+.tbl-hcell.num > .tbl-hmenu { right: auto; left: 0; }
+.tbl-hcell:hover > .tbl-hmenu { visibility: visible; }
+.tbl-hmenu:hover { background: var(--k-row-marked); }
+
+/* the namespace of a row scopes the pane to it */
+
+/* the row action bar: one element for the hovered row. The rail is as wide as the visible table
+   and sticks to its left edge, so the bar stays at the right edge while the rows scroll sideways */
+.tbl-rail { position: sticky; left: 0; height: 0; pointer-events: none; }
+.tbl-rowbar {
+  position: absolute; right: 0; display: flex; align-items: center; gap: var(--k-luft-05);
+  height: var(--k-h-row); padding-inline: var(--k-luft-1) var(--k-luft-15);
+  background: var(--k-row-hover); box-shadow: inset var(--k-hair) 0 0 var(--k-line); pointer-events: auto;
+}
+.tbl-rowbar[data-cursor] { background: var(--k-row-focus-idle); }
+.tbl[data-focused] .tbl-rowbar[data-cursor] { background: var(--k-row-focus); }
+
+/* the bulk bar: under the rows while rows are marked (the rows keep their place) */
+.tbl-bulk {
+  flex: none; display: flex; align-items: center; gap: var(--k-luft-2);
+  height: var(--k-h-row); padding-inline: var(--k-luft-2) var(--k-luft-15);
+  background: var(--k-row-marked); color: var(--k-text); box-shadow: inset 0 var(--k-hair) 0 var(--k-line);
+}
+.tbl-bulk-count { flex: none; }
+.tbl-bulk .k-toolbar { flex: 1 1 auto; min-width: 0; }
+/* a sorted 44px column (AGE) keeps its whole title next to the arrow: it uses the cell padding */
+.tbl-hcell[data-sorted] { padding-inline: var(--k-luft-05); gap: 0; }
+/* the column menu's checkbox: a wider hit area than the 12px gutter */
+.tbl-colmenu-check { width: var(--k-luft-35); padding-left: var(--k-luft-1); cursor: pointer; }
+.tbl-colmenu-check .tbl-check { box-shadow: inset 0 0 0 var(--k-hair) var(--k-text-3); }
+.tbl-colmenu-check .tbl-check[data-on] { background: var(--k-mark); box-shadow: none; }

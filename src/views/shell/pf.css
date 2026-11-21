@@ -1,6 +1,6 @@
 /* Port-forward manager (docs/ux.md §13.5); row and header metrics from §11.2, §11.3, states from §9.4. */
 .pf-view {
-  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) var(--k-luft-8);
+  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) calc(var(--k-luft-9) + var(--k-luft-3));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -47,7 +47,8 @@
 .pf-state .glyph { color: var(--k-node); }
 .pf-state .glyph[data-state="warn"], .pf-broken { color: var(--k-st-warn); }
 .pf-row[data-focus] .pf-broken { color: var(--k-text); }
-.pf-open { text-align: right; }
-.pf-open button { color: var(--k-text-3); visibility: hidden; }
-.pf-row:hover .pf-open button, .pf-row[data-focus] .pf-open button { visibility: visible; }
-.pf-open button:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
+/* row buttons (open in browser, copy address, stop): the column is always there, so nothing shifts;
+   the buttons show on the hovered row and on the cursor row */
+.pf-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--k-luft-05); overflow: visible; }
+.pf-acts .k-abtn { visibility: hidden; }
+.pf-row:hover .pf-acts .k-abtn, .pf-row[data-focus] .pf-acts .k-abtn { visibility: visible; }

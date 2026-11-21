@@ -20,7 +20,18 @@ export function register(): void {
       return container ? [...base.slice(0, -1), { label: container }, base[base.length - 1]] : base;
     },
   });
-  registerView({ kinds: ["portforwards"], component: () => import("./PortForwardsView") });
+  registerView({
+    kinds: ["portforwards"],
+    component: () => import("./PortForwardsView"),
+    // the cursor row's actions, also as row buttons in the list
+    toolbar: () => [
+      { action: "pf.openBrowser", icon: "external" },
+      { action: "pf.copyAddress", icon: "copy" },
+      { action: "pf.stop", icon: "stop" },
+      "|",
+      "view.refresh",
+    ],
+  });
   registerOverlay(CONTAINER_OVERLAY, () => import("./ContainerDialog"));
   registerOverlay(PF_START_OVERLAY, () => import("./PfStartDialog"));
   registerPaneGuard(shellGuard);

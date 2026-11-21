@@ -7,6 +7,8 @@ import { getCluster, kindOf, resourceFor } from "../store/cluster";
 import { isFluxGroup } from "../store/aliases";
 import type { ObjectRef, PaneId, ViewKind, ViewState } from "../types";
 import { tableView } from "../store/workspace";
+import type { ActionId } from "../actions/registry";
+import type { ToolbarItem } from "../ui/Toolbar";
 
 export type ViewOf<K extends ViewKind> = Extract<ViewState, { kind: K }>;
 
@@ -21,11 +23,17 @@ export interface ViewProps<K extends ViewKind = ViewKind> {
   visible: boolean;
 }
 
-/** One breadcrumb segment (§4.3). `view` makes it clickable and is what Backspace goes to. */
+/**
+ * One breadcrumb segment (§4.3). `view` makes it clickable and is what Backspace goes to;
+ * `action` makes a click run that action for the pane instead (a picker: namespace, resource).
+ */
 export interface Crumb {
   /** untrusted text; rendered as text */
   label: string;
   view?: ViewState;
+  action?: ActionId;
+  /** words passed to the action as ctx.args */
+  args?: readonly string[];
 }
 
 export interface ViewDef<K extends ViewKind = ViewKind> {
@@ -36,6 +44,11 @@ export interface ViewDef<K extends ViewKind = ViewKind> {
   crumbs?: (view: ViewOf<K>) => Crumb[];
   /** what the key engine needs beyond the kind (doc mode and format, ...). Tables are derived from discovery. */
   scope?: (view: ViewOf<K>) => Partial<ViewScopeInfo>;
+  /**
+   * The view's buttons in the pane header, as action ids ("|" separates groups); see docs/frontend.md §17.
+   * Called per render of the header, so it may read the ViewState for toggle states.
+   */
+  toolbar?: (view: ViewOf<K>) => readonly ToolbarItem[];
 }
 
 interface Entry {
@@ -84,8 +97,9 @@ export function defaultCrumbs(view: ViewState): Crumb[] {
   switch (view.kind) {
     case "table": {
       const out: Crumb[] = [];
-      if (resourceFor(view.gvr)?.namespaced !== false) out.push({ label: view.namespace });
-      out.push({ label: view.gvr.resource });
+      // the table's own crumbs are pickers: namespace, and the palette for another resource
+      if (resourceFor(view.gvr)?.namespaced !== false) out.push({ label: view.namespace, action: "namespace.pick" });
+      out.push({ label: view.gvr.resource, action: "palette.open" });
       if (view.scope?.by === "owner") out.push({ label: view.scope.ref.name });
       else if (view.scope?.by === "node") out.push({ label: view.scope.name });
       else if (view.scope?.by === "selector") out.push({ label: view.scope.selector });
@@ -109,6 +123,11 @@ export function defaultCrumbs(view: ViewState): Crumb[] {
     default:
       return [{ label: view.kind }];
   }
+}
+
+/** The toolbar a view kind declared for this view, or none. */
+export function toolbarOf(view: ViewState): readonly ToolbarItem[] {
+  return viewDef(view.kind)?.toolbar?.(view) ?? [];
 }
 
 export function crumbsOf(view: ViewState): Crumb[] {

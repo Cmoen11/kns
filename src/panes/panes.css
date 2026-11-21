@@ -64,6 +64,26 @@
 .pane-crumb:last-child { flex-shrink: 0; max-width: 100%; }
 button.pane-crumb:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
 .pane-crumb-sep { color: var(--k-text-muted); flex: none; }
+/* a crumb that opens a picker (namespace, resource): the caret says it is a control */
+.pane-crumb-pick { display: inline-flex; align-items: center; }
+.pane-crumb-pick .pane-crumb-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pane-crumb-pick .k-icon { color: var(--k-text-muted); }
+.pane-crumb-pick:hover .k-icon { color: var(--k-text); }
+.pane-crumb-pick:hover .pane-crumb-text { text-decoration: underline; text-underline-offset: 3px; }
+button.pane-crumb-pick:hover { text-decoration: none; }
+
+/* header buttons (mouse parity): back/forward left, the view's toolbar, pane operations right.
+   Their space is always reserved (no layout shift); they show on the focused pane and on the pane
+   under the pointer, so four panes do not show four rows of buttons. */
+.pane-nav, .pane-ops { display: inline-flex; align-items: center; flex: none; }
+/* the toolbar gives way before the crumbs do: a shrink factor so large that the crumbs' share of
+   the squeeze is under a layout unit (any share at all would ellipsize the last crumb) */
+.pane-toolbar { display: inline-flex; align-items: center; min-width: 0; flex: 0 1000000 auto; }
+.pane-toolbar .k-toolbar { flex: 1 1 auto; }
+/* a toolbar squeezed to nothing keeps its "more" button inside its own box (not over the pane buttons) */
+.pane-toolbar:has(.k-toolbar-more) { min-width: calc(var(--k-h-chip) + var(--k-luft-05)); }
+.pane-reveal { visibility: hidden; }
+.pane[data-focused] > .pane-header .pane-reveal, .pane:hover > .pane-header .pane-reveal { visibility: visible; }
 .pane-slot { display: inline-flex; align-items: center; gap: var(--k-luft-1); min-width: 0; }
 .pane-slot:empty { display: none; }
 .pane-chips { flex: 0 1 auto; overflow: hidden; }
@@ -76,9 +96,14 @@ button.pane-crumb:hover { color: var(--k-text); text-decoration: underline; text
 /* collapse order under width pressure (§11.1): labels, chips, crumbs to the last segment, count */
 @container (max-width: 420px) {
   .pane-labels { display: none; }
+  /* split and zoom move into the pane menu ("more") */
+  .pane-ops .pane-op-wide { display: none; }
 }
 @container (max-width: 340px) {
   .pane-chips, .pane-link { display: none; }
+}
+@container (max-width: 300px) {
+  .pane-nav { display: none; }
 }
 @container (max-width: 280px) {
   .pane-crumb:not(:last-child), .pane-crumb-sep { display: none; }
@@ -91,7 +116,7 @@ button.pane-crumb:hover { color: var(--k-text); text-decoration: underline; text
    row while it is open. It must never be collapsed away: a hidden input cannot take focus. */
 .pane-header:has(> .pane-chips .k-bar) > .pane-chips { display: inline-flex; flex: 1 1 auto; }
 .pane-header:has(> .pane-chips .k-bar) > .pane-chips .k-bar { flex: 1 1 auto; min-width: 0; }
-.pane-header:has(> .pane-chips .k-bar) > :is(.pane-index, .pane-crumbs, .pane-fill, .pane-link, .pane-tag, .pane-labels) { display: none; }
+.pane-header:has(> .pane-chips .k-bar) > :is(.pane-index, .pane-nav, .pane-crumbs, .pane-fill, .pane-toolbar, .pane-link, .pane-tag, .pane-labels) { display: none; }
 
 /* ── divider (§3.3): 1px visible, 8px hit area; hover or drag shows 2px accent ── */
 .pane-divider { position: absolute; z-index: 2; touch-action: none; }

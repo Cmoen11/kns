@@ -88,3 +88,13 @@
 
 /* The search bar replaces the crumbs while editing (§6.3): src/panes/panes.css does that for
    every bar input in the chips slot. */
+
+/* the jump control is a button (mouse parity): it runs logs.resumeFollow for this pane */
+button.logs-jump { gap: var(--k-luft-1); color: var(--k-text-2); cursor: pointer; }
+button.logs-jump:hover, button.logs-jump:hover .k-hint { color: var(--k-text); }
+
+/* The logs toolbar is how the mouse reaches follow, wrap, the time range and the search, so in
+   this view it never gives way completely: it keeps room for three buttons and "more". Only a
+   reserve, not a share of the squeeze: the toolbar is invisible on an unfocused pane, and the
+   crumbs must not be ellipsized next to blank space. */
+.pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Logs"]) { min-width: calc(4 * var(--k-h-chip)); }

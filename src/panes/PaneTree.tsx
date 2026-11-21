@@ -22,7 +22,7 @@ import { zoomFactor } from "../store/appearance";
 import { flash } from "../store/status";
 import { currentView } from "../store/workspace";
 import type { PaneId, PaneState, Workspace } from "../types";
-import { Tabs, type TabItem } from "../ui";
+import { actionTitle, runAction, Tabs, useActionState, type TabItem } from "../ui";
 import { titleOf } from "../views/registry";
 import { usePaneModes } from "./modes";
 import { Pane } from "./Pane";
@@ -132,6 +132,7 @@ const Divider = memo(function Divider({ d }: { d: DividerGeom }) {
       aria-orientation={horizontal ? "vertical" : "horizontal"}
       data-divider={key}
       data-dir={d.dir}
+      title="Drag to resize, double-click to equalize"
       style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -170,9 +171,18 @@ function Strip({ strip, order, panes }: { strip: StripGeom; order: readonly Pane
     label: panes[id] ? titleOf(currentView(panes[id])) : "",
   }));
   const r = strip.rect;
+  const close = useActionState("pane.close");
   return (
     <div className="pane-strip" style={{ left: r.x, top: r.y, width: r.w, height: r.h }}>
-      <Tabs items={items} active={strip.active} onSelect={focusPane} label={strip.reason === "zoom" ? "Zoomed panes" : "Folded panes"} />
+      <Tabs
+        items={items}
+        active={strip.active}
+        onSelect={focusPane}
+        // the tab's pane takes focus first, then the registered action closes it (guards, reopen stack)
+        onClose={(id) => void runAction("pane.close", { pane: id })}
+        closeTitle={actionTitle(close)}
+        label={strip.reason === "zoom" ? "Zoomed panes" : "Folded panes"}
+      />
     </div>
   );
 }

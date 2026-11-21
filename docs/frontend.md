@@ -173,6 +173,7 @@ Settings: `useSettings((s) => s.rowHeight)`, `getSettings()`, `setSettings({ the
 | `FilterChip`, `Tabs`, `EmptyState` | filter chip, fold/zoom tab strip, empty state |
 | `Glyph`, `GlyphSprite`, `Nodelinje` | status glyphs (§9.5), watch/empty-state nodelinje |
 | `announce`, `LiveRegion` | the one aria-live region |
+| `ActionButton`, `ActionHint`, `Toolbar`, `Icon`, `openMenu`, `runAction`, `useActionState` | pointer controls bound to action ids (§17) |
 
 ```ts
 const r = await confirm({
@@ -428,8 +429,95 @@ Verified with `pnpm typecheck`, `pnpm test`, `pnpm build`, and by walking ux.md 
 - Help overlay is grouped by registry group, not by scope, and is not virtualized.
 - Rebind captures a single chord through an `onKeyDown` on its capture field (the one exception to the "no keydown listener" rule).
 - REVIEW cannot be scrolled by keyboard; draft resume has no `Backspace discard` key.
-- Right-click opens the context menu for the cursor row; it does not move the cursor to the clicked row first.
+- Right-click opens the context menu at the pointer. Tables and the tool lists (home, settings, aliases, messages) move the cursor to the clicked row first; a table opens its own row menu (§17).
 - Describe refreshes on a 5s poll while visible.
 - Delete has no dry run and no uid precondition (`DeleteOptions` in the IPC contract lacks both).
 
-**Bundle** (`pnpm build`, minified / gzip): entry `index.js` 293 kB / 94 kB (React, zustand, the key engine, stores, all eager action files); `ui` 62 / 21; `foundation` 44 / 16; `TableView` 52 / 18; `LogsView` 30 / 11; lazy `DocView` (CodeMirror) 410 / 135; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30; lazy `vim` 123 / 40 (fetched only while the vim setting is on). The entry contains no CodeMirror, xterm or yaml code. `index.css` is 655 kB because `src/styles/tet-fonter.css` inlines 13 fonts as base64; moving them to files is open.
+**Bundle** (`pnpm build`, minified / gzip): entry `index.js` 320 kB / 103 kB (React, zustand, the key engine, stores, all eager action files; sizes measured after the mouse-parity round, the split between `index`, `ui` and `foundation` moved and was not traced); `ui` 116 / 41; `foundation` 10 / 4; `TableView` 59 / 21; `LogsView` 32 / 11; lazy `DocView` (CodeMirror) 424 / 139; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30; lazy `vim` 123 / 40 (fetched only while the vim setting is on). The entry contains no CodeMirror, xterm or yaml code. `index.css` is 71 kB / 31 kB; the fonts are separate files.
+
+## 17. Mouse parity: pointer controls
+
+Keyboard-first stays; every pointer control is an **action id** run through the engine. Nothing here duplicates logic, and nothing takes keyboard focus from the pane. All of it is exported from `src/ui` and `src/foundation.ts`.
+
+```tsx
+import { ActionButton, ActionHint, Toolbar, PaneToolbar, openMenu, runAction, useActionState, actionTitle, keepFocus, Icon } from "../../foundation";
+
+<ActionButton action="res.logs" />                              // icon from ACTION_ICONS, tooltip "logs  l"
+<ActionButton action="logs.wrap" active={view.wrap} />          // toggle: aria-pressed + pressed look
+<ActionButton action="res.delete" before={() => model.setCursorIndex(i)} />   // a row button: cursor first, then the action
+<ActionButton action="ui.zoom" icon={null} label="125%" args={["125"]} keep />   // text button, ctx.args (like `:ui 125`), kept (disabled) while absent
+<ActionHint action="filter.clear" label="remove the last chip" />   // key chip + underlined label, for prose and empty states
+```
+
+**What a button shows** (`actionState` / `useActionState`, `src/ui/action-state.ts`):
+
+- *absent* (renders nothing; with `keep` it stays, disabled): the action is not built, none of its scopes is in the pane's own chain (`scopesOf(pane, view)` + `global` + what is live right now), or its `when` is false. The pane's chain is used, not only the engine's live chain, so a button still works while a filter input holds the keys.
+- *disabled* (`aria-disabled`, never the native `disabled`: the click still focuses the pane and the bottom row says why): `enabled` returned false or a reason, or a `write` action in read-only mode. The tooltip is `label  key (reason)`.
+- The tooltip is always `label  key` from the live keymap (`actionTitle`), so rebinding a key updates every tooltip.
+- **Handlers read the focused pane, so the state is only evaluated for a control in the focused pane** (or outside the panes). In another pane a button is shown by scope alone and looks enabled; the click focuses that pane and a blocked action flashes its reason. State follows `engine` notifications: call `engine.invalidate()` when something your `when` / `enabled` reads changes. The foundation does it on focus, view and history changes, and when a pane's selection gains or loses its cursor row or marks (`src/panes/scope-sync.ts`).
+
+**What a click does** (`runAction(id, { pane, args, newPane, before })`): the control's pane becomes the focused pane (and gets DOM focus when focus sat in a side panel), `before` runs, then `engine.run(id, { source: "pointer" })`. The pane comes from `PaneContext` (set by the pane frame, also through the header portals), so a button inside a view or its header slots needs no `pane` prop; in the window chrome it acts on the focused pane. Ctrl/⌘+click opens beside (Shift: below) for actions with `opens: "view"`. For a hand-made control use `onMouseDown={keepFocus}`, `tabIndex={-1}`, `title={actionTitle(useActionState(id))}` and `onClick={() => runAction(id)}`.
+
+**Toolbars.** A toolbar is a list of action ids; `"|"` separates groups; an object adds `active`, `label`, `icon`, `args`, `before`, `showLabel`, `keep`. Buttons that do not fit move into a "more" menu (disabled ones with their reason). Two ways to put one in the pane header:
+
+```ts
+// 1. declared with the view kind, when it only depends on the ViewState
+registerView({
+  kinds: ["logs"],
+  component: () => import("./LogsView"),
+  toolbar: (v) => ["logs.autoscroll", { action: "logs.wrap", active: v.wrap }, { action: "logs.timestamps", active: v.timestamps }, "|", "logs.previous", "logs.containerPicker", "filter.open", "logs.copy"],
+});
+```
+```tsx
+// 2. from inside the view, when it depends on live state (the "toolbar" pane slot)
+<PaneToolbar items={["editor.review", "|", { action: "doc.wrap", active: wrap }]} />
+// anywhere else (a row action bar, a panel): <Toolbar items={[...]} />
+```
+
+Every button evaluates its action's `when` / `enabled` on each engine notification. That is fine for a toolbar; it is not for a table: a row action bar is **one** bar for the cursor (or hovered) row, never buttons mounted in every row.
+
+Icons: `<Icon name="…" />`, 12px line icons in the glyph sprite (`ICONS` in `src/ui/Glyph.tsx`: add a path there). `ACTION_ICONS` (`src/ui/ActionButton.tsx`) maps action ids to default icons; an action without an icon shows its label.
+
+**Pane header** (`src/panes/Pane.tsx`, `panes.css`): back / forward, crumbs, the toolbar, chips, labels, count, watch, then split right, split down, zoom, the pane menu ("more") and close. The buttons' space is always reserved; they are visible on the focused pane and on the pane under the pointer (`.pane-reveal`). Under 420px split and zoom live only in the pane menu, under 300px back / forward too. The toolbar sits directly after the crumbs, so its left edge only moves on a navigation: chips and labels (`UNSORTED n`, `WIDE`) come and go to its right, and when it overflows it gives up buttons at its right end, never the one under the pointer. It gives way before the crumbs, down to its "more" button. A right-click on the header opens the pane menu.
+
+**Crumbs.** A `Crumb` has `view` (a click goes there: one step back when the previous history entry is that view, else a push; Ctrl/⌘+click beside; a pane with a live session, e.g. a dirty edit or a shell, is never navigated in place: the view opens to its right, `goToCrumb` in `src/panes/crumbs.ts`) or `action` (+ `args`: a click runs it for that pane). `defaultCrumbs` makes a table's namespace crumb `namespace.pick` and its resource crumb `palette.open`. A feature's own `crumbs` can do the same (the format crumb of a doc, say).
+
+**Tab strips** (folded or zoomed panes): a click focuses the tab's pane, each tab has a close button (`pane.close` on that pane). **Dividers**: drag to resize (Alt: no snap), double-click equalizes that split, Shift+double-click all.
+
+**Context menu.** `openMenu({ at: { x, y }, items?, pane? })` (`src/ui/menu.ts`) opens the `menu.open` overlay at a point (viewport px; kept inside the window, corrected for zoom). Without `items` it lists the hint-row actions of the focused pane; with `items` exactly those actions, resolved to rows inside `openMenu` before the menu's layer takes the keys (that layer hides every other one, so a filter input's or a side panel's actions would read as absent afterwards). `onCancel` runs when the menu closes without a pick. The window's `contextmenu` listener (`main.tsx`) opens it for any right-click inside a pane, after the pointerdown has focused the pane. **Right-click acts on what was clicked**: a view moves its cursor in its own React `onContextMenu` (React handlers run before the window listener, and the menu snapshots the hints when it opens):
+
+```tsx
+// move the cursor; the default menu then opens for that row
+<div className="tbl-body" onContextMenu={(e) => { const i = rowIndexOf(e.target); if (i >= 0) model.setCursorIndex(i); }} />
+// or a menu of its own: preventDefault tells the window listener it is handled
+onContextMenu={(e) => { e.preventDefault(); model.setCursorIndex(i); openMenu({ at: { x: e.clientX, y: e.clientY }, items: ["res.logs", "res.describe", "res.delete"] }); }}
+```
+
+**Window chrome.** Titlebar: sidebar toggle, context switcher, namespace switcher (table panes), the palette field, then home, favourites, help, settings, a "more" menu (`WINDOW_MENU`: save view, save layout, favourites, aliases, errors, port-forwards) and the activity toggle. Bottom row: every hint is a button that runs its action; `+N` opens a menu of the hints that did not fit; the mode badge is a button outside NORMAL / TERM / the vim modes and runs the mode's leave action (`filter.cancel`, `list.close`, `move.cancel`, `resize.done`, `copy.leave`, `editor.leave`, `review.back`, `side.leave`; PANE and NEW drop the pending key).
+
+**Home** opens a row with one click (`openOnClick` on `ListPane`; the click runs `nav.open` after the cursor moved); the other tool lists keep click = select, double-click = open or change.
+
+**Doc toolbar** (`DocToolbar` in `src/views/doc/DocView.tsx`, through the `toolbar` slot; one item list per mode). View: the format switch (three `doc.format` buttons with `args` `describe | yaml | json`, joined into a segmented control by `doc.css`; a secret gets `secret.revealToggle` instead), `res.edit`, `filter.open`, `search.previous` / `search.next` (kept disabled without a query), `doc.copy`, `doc.wrap`, `doc.foldAll`, `doc.managedFields` (kept disabled outside YAML, so the segments never move), `view.refresh`, `pane.followToggle` (linked panes). EDIT: `editor.review`, `editor.leave` (labelled Discard when dirty), `editor.find`, `editor.diffGutter`, `editor.copy`, `editor.wrap`, `editor.foldAll`. REVIEW: `review.apply`, `review.back`, then rebase / suspend flux / reveal when their scope is live, `review.toggleSplit`, `editor.wrap`; Apply and Back are repeated as labelled buttons under the dry-run lines, and the discard dialog's buttons run `editor.discardConfirm` / `editor.stay`. Pressed states come from the view state and `DocUi` (`folded`, `revealed`, `diffGutter`). With vim keys on, a pointer or menu run of `editor.leave` is `:q` (`Controller.quit()`: asks when dirty, no Esc ladder), and `editor.find` / `filter.open` stay available to the mouse while vim owns the keys (`byHand(ctx)` in `actions.ts`). `editor.wrap` (Alt+Z) and `editor.copy` (Mod+Shift+C) exist because `w` and `c` are text in an editor.
+
+**Tables** (`src/table`, the same Grid for the containers view). The action lists are data in `pointer.ts`; an action outside the pane's scopes drops out by itself, so one list serves every kind. Rows have no listeners, buttons or state: the body delegates by `data-index`, and every pointer path first calls `model.point(uid)` (cursor to the clicked row, selection published at once), then runs the action for that pane.
+
+- Rows: click = cursor; double-click, Ctrl/⌘+click (beside) and middle-click = `nav.open`; right-click = the row menu (`ROW_MENU`). The gutter (and the 6px before the name, `CHECK_HIT`) is the checkbox = `mark.toggle` (stays on the row); Shift+click = `mark.range` from the cursor row (the last row clicked or marked; `pointRange` resets the anchor, so an older mark never widens the range). A click on a namespace cell selects like any other; Alt+click on it (`data-ns`, all-namespaces tables) or "show only namespace x" in the row menu (`rowMenu(ns)`) runs `namespace.pick <ns>`. "mark" picked from the row menu stays on the row, like the checkbox.
+- Row bar (`RowBar.tsx`): one floating bar for the hovered row, on a zero-height sticky rail so it stays at the right edge while the table scrolls sideways. The first 2–8 of `ROW_ACTIONS` by pane width, then "more" (the row menu). Keyed by uid: when live data moves another row under the pointer it hides until the next mouse move.
+- **Marks decide the target** (`selectionTargets`: marks, else the cursor row). So while rows are marked there is no row bar; a right-click on an unmarked row drops the marks first (as a file manager does) and puts them back when the menu is closed without a pick (`onCancel`), on a marked row the menu acts on the marks. The bulk bar under the rows (`BULK_ACTIONS`: only actions that take every marked row, plus mark all / clear) shows while rows are marked.
+- Header: a click selects the column and runs `sort.selectedColumn` (containers: sorts directly, its scope has no sort actions); the sorted column shows an arrow icon; right-click or the hover caret opens the column menu (sort, `column.hide`, wider / narrower, `view.wide`, `view.columns`); the gutter holds the mark-all / clear box. `column.hide` is new (no key, `:hidecol`). In the column menu a click on a row's checkbox shows or hides that column (`columns.toggle`); the rest of the row selects it.
+- Pane toolbar (`paneToolbar()` through `<PaneToolbar>`): `filter.open` and the `filter.faults` toggle first, then the row actions for the cursor row, then `view.wide`, `view.columns`, `view.refresh`. Filter chips (also FAULTS) are removed by a click.
+
+**Logs, shell, port-forwards** (`src/views/logs`, `src/views/shell`).
+
+- Logs toolbar (`<PaneToolbar label="Logs">` in `LogsView.tsx`, because follow and the search are session state): `logs.autoscroll` (pause / play icon), `logs.wrap`, `logs.timestamps`, the time-range menu, `filter.open` (search), `search.previous` / `search.next` (kept disabled without matches to step through), `logs.filterLines`, `logs.previous`, `logs.containerPicker`, `logs.copy`, `logs.clear`. The time-range button is a **toolbar menu item** (`{ menu: MenuEntry[], label, text?, icon? }` in `Toolbar.tsx`): its rows are `logs.tail`, `logs.head` and `logs.since` with the preset as `args[0]` (`"5m"`; the handler takes the name or the digit of the key) and `binding: i`, so each row shows its own key. In the overflow menu the rows are listed flat. The jump control ("N new · latest", shown while paused) is a button that runs `logs.resumeFollow` for its pane. The header labels stay: the toolbar is only visible on the focused or hovered pane.
+- Shell toolbar (`<PaneToolbar label="Shell">` in `ShellView.tsx`): `terminal.reconnect` (only without a live session), `terminal.copyMode` (in COPY the same button is `copy.leave`, pressed), `terminal.copy`, `terminal.paste`, `terminal.search`, `terminal.container`, `terminal.end`. Buttons never take the focus, so typing still goes to the terminal.
+- Both toolbars keep a reserve of four buttons' width in the header instead of giving way completely (a `min-width` only: they do not take a share of the squeeze, or the crumbs of an unfocused pane would be ellipsized next to an invisible toolbar) (`.pane-toolbar:has(> .k-toolbar[aria-label="Logs"])` in `logs.css`, the same for `Shell`); the rest is in "more".
+- Port-forward manager: `toolbar` of the view kind (`pf.openBrowser`, `pf.copyAddress`, `pf.stop`, `view.refresh`) and the same three as buttons in every row (plain buttons, tooltips computed once in the view; a click moves the cursor to the row, then `runAction`). Shown on the hovered row and on the cursor row; the column is always there.
+
+**Tool lists** (`ListPane.tsx`). A row's buttons are plain `<button data-act>`s, the list delegates the click: the pane takes the focus, the cursor goes to the row, then `engine.run` (not `runAction`: the `settings.keymap` layer is only live once the cursor sits on a keymap row). Settings: a toggle's value is one button (`settings.change`), a choice has previous / value / next (`settings.cyclePrev` / `change` / `cycleNext`); `ItemRow.control` says which. Keymap rows: the key chips are the rebind button, plus rebind / unbind / reset (`keymap.*`; dimmed from `keys` and `ItemRow.edited`); a double-click rebinds. Aliases: open and open beside (`nav.open`). Every tool view declares a `toolbar` with its filter; settings adds `keymap.resetAll`.
+
+**Side panels** (`src/sidepanels`). Rows and section headers were clickable already. Row buttons (`RowButton` in `Frame.tsx`): open in browser, copy address, stop on a row; stop all and clear on a section header. They call `engine.run(id, { source: "pointer", args: [rowKey | section] })`: the `activity.*` handlers act on the named row when a pointer names one, so the buttons work while the keyboard focus stays in a pane (the `side.activity` scope is not needed, `engine.run` checks `when` / `enabled` only). Buttons and the age share one grid cell (`.side-end`), so nothing shifts; they show on the hovered row and on the cursor row of the focused panel. Both panels resize by dragging the inner edge (6px hit area; double-click resets).
+
+**Keys in tooltips.** `shownBinding(id)` / `shownKeys(id)` / `useTip(id, label?)` (`action-state.ts`) give the first binding that works now: with the single-keys setting off, single keys are skipped (they are dead). Cached per keymap version, so the per-notification cost of a mounted control is its scope check.
+
+Known limits: a button in an unfocused pane cannot show a disabled state before it is clicked; tooltips are native `title` text (no key chips, the platform's delay); the header buttons of an unfocused pane are `visibility: hidden` until the pointer is over the pane, so a tap without hover (touch, pen) only focuses the pane; the containers view sorts by a direct model call (its scope has no sort actions); panes are moved by `pane.move*` in the pane menu, not by dragging.

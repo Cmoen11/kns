@@ -1,8 +1,8 @@
 // Shell and attach view (docs/ux.md §13.4). The component is only the terminal's parking spot: the
 // Terminal and its exec live in ./sessions and outlive this component.
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { engine, LAYERS, paneIndex, PaneSlot, setPaneStatus, useScopeLayer, useSelection, type ViewProps } from "../../foundation";
-import { BarInput, EmptyState, Keys } from "../../ui";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { LAYERS, paneIndex, PaneSlot, PaneToolbar, setPaneStatus, useScopeLayer, useSelection, type ViewProps } from "../../foundation";
+import { BarInput, EmptyState, keepFocus, Keys, runAction, usePaneId, type ToolbarItem } from "../../ui";
 import { debounce } from "./bytes";
 import { attach, blurSession, fitSession, focusSession } from "./sessions";
 import { closeSearch, getQuery, getRuntime, isLiveStatus, setQuery, useSession, type SessionInfo } from "./state";
@@ -35,8 +35,9 @@ function SearchBar({ info }: { info: SessionInfo }) {
 }
 
 function Reconnect({ label }: { label: string }) {
+  const pane = usePaneId();
   return (
-    <button type="button" className="k-hint t-hint term-reconnect" tabIndex={-1} onClick={() => engine.run("terminal.reconnect", { source: "pointer" })}>
+    <button type="button" className="k-hint t-hint term-reconnect" tabIndex={-1} onMouseDown={keepFocus} onClick={() => runAction("terminal.reconnect", { pane })}>
       <Keys action="terminal.reconnect" />
       {label}
     </button>
@@ -127,10 +128,34 @@ export default function ShellView(props: ViewProps<"shell" | "attach">) {
   }, [pane, status, message]);
   useEffect(() => () => setPaneStatus(pane, { watch: null }), [pane]);
 
-  if (!has) return <NotConnected {...props} />;
+  // Mouse parity (docs/frontend.md §17). The registry decides what shows: reconnect only without a
+  // live session, copy mode / search / end only with one. In COPY the mode button leaves it.
+  const toolbar = useMemo<ToolbarItem[]>(
+    () => [
+      { action: "terminal.reconnect", icon: "refresh" },
+      copy ? { action: "copy.leave", icon: "select", label: "leave copy mode", active: true } : { action: "terminal.copyMode", icon: "select" },
+      { action: "terminal.copy", label: "copy the selection" },
+      "terminal.paste",
+      "terminal.search",
+      "|",
+      { action: "terminal.container", icon: "container", label: "open another container" },
+      { action: "terminal.end", icon: "stop" },
+    ],
+    [copy],
+  );
+
+  if (!has) {
+    return (
+      <>
+        <PaneToolbar items={toolbar} label="Shell" />
+        <NotConnected {...props} />
+      </>
+    );
+  }
 
   return (
     <div className="term-view">
+      <PaneToolbar items={toolbar} label="Shell" />
       {search && (
         <PaneSlot name="chips">
           <SearchBar info={info} />

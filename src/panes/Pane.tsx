@@ -2,13 +2,46 @@
 // primitives, so resizing, focusing another pane or data in another pane never re-renders it.
 import { Component, Fragment, memo, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useEngineValue } from "../keys";
-import { focusPane, navEpoch, openView, usePaneView, useWorkspace } from "../store/layout";
+import { focusPane, navEpoch, usePaneView, useWorkspace } from "../store/layout";
 import { leafIds } from "../store/layout-tree";
 import { usePaneStatus, type PaneWatch } from "../store/pane-status";
 import type { PaneId, ViewState } from "../types";
-import { EmptyState, Nodelinje, type NodelinjeState } from "../ui";
-import { crumbsOf, subscribeViews, viewComponent, viewRegistryVersion, type Crumb } from "../views/registry";
+import {
+  ActionButton, actionTitle, EmptyState, Icon, keepFocus, menuAnchor, Nodelinje, openMenu, PaneContext, runAction, Toolbar, useActionState,
+  type MenuEntry, type NodelinjeState,
+} from "../ui";
+import { crumbsOf, subscribeViews, toolbarOf, viewComponent, viewRegistryVersion, type Crumb } from "../views/registry";
+import { goToCrumb } from "./crumbs";
 import { PaneSlotContext, type PaneSlots } from "./slots";
+
+/** The pane menu: the "more" button of the header, and a right-click on the header. */
+const PANE_MENU: readonly MenuEntry[] = [
+  "history.back", "history.forward", "nav.crumbUp", "pane.splitRight", "pane.splitDown", "pane.zoom", "pane.equalize", "pane.flipSplit",
+  "pane.moveLeft", "pane.moveRight", "pane.moveUp", "pane.moveDown",
+  "pane.followToggle", "pane.closeOthers", "pane.reopenClosed", "pane.close",
+];
+
+type ActionCrumb = Crumb & { action: NonNullable<Crumb["action"]> };
+
+/** A crumb that runs an action for its pane: the namespace picker, the palette for another resource. */
+function CrumbAction({ pane, crumb }: { pane: PaneId; crumb: ActionCrumb }) {
+  const state = useActionState(crumb.action, { pane, args: crumb.args });
+  if (!state.present) return <span className="pane-crumb">{crumb.label}</span>;
+  return (
+    <button
+      type="button"
+      className="pane-crumb pane-crumb-pick"
+      tabIndex={-1}
+      title={actionTitle(state)}
+      aria-disabled={!state.enabled || undefined}
+      onMouseDown={keepFocus}
+      onClick={() => runAction(crumb.action, { pane, args: crumb.args })}
+    >
+      <span className="pane-crumb-text">{crumb.label}</span>
+      <Icon name="caret" />
+    </button>
+  );
+}
 
 const WATCH: Record<PaneWatch, { glyph: NodelinjeState; word: string }> = {
   live: { glyph: "live", word: "live" },
@@ -41,32 +74,47 @@ interface HeaderProps {
   view: ViewState;
   zoomed: boolean;
   setChips: (el: HTMLElement | null) => void;
+  setToolbar: (el: HTMLElement | null) => void;
   setLabels: (el: HTMLElement | null) => void;
   setCount: (el: HTMLElement | null) => void;
 }
 
-const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips, setLabels, setCount }: HeaderProps) {
+const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips, setToolbar, setLabels, setCount }: HeaderProps) {
   // the pane number shows only in PANE mode (§11.1)
   const leader = useEngineValue((e) => e.snapshot().leader);
   const link = useWorkspace((ws) => ws?.panes[id]?.link);
   const sourceIndex = useWorkspace((ws) => (ws && link?.source ? leafIds(ws.root).indexOf(link.source) + 1 : 0));
   const status = usePaneStatus(id);
   const crumbs = crumbsOf(view);
+  const toolbar = toolbarOf(view);
   const open = (c: Crumb, e: MouseEvent) => {
     if (!c.view) return;
     const beside = e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null;
-    openView(c.view, { pane: id, newPane: beside });
+    goToCrumb(id, c.view, beside);
+  };
+  // the pane menu: under the "more" button, or where the header was right-clicked
+  const paneMenu = (at: { x: number; y: number }) => openMenu({ at, items: PANE_MENU, pane: id });
+  const onContextMenu = (e: MouseEvent) => {
+    if (e.target instanceof HTMLInputElement) return; // a filter or command input keeps the native menu
+    e.preventDefault();
+    paneMenu({ x: e.clientX, y: e.clientY });
   };
   const watch = status.watch ? WATCH[status.watch] : null;
   return (
-    <header className="pane-header">
+    <header className="pane-header" onContextMenu={onContextMenu}>
       {leader && <span className="pane-index t-ui">{index}</span>}
+      <span className="pane-nav pane-reveal">
+        <ActionButton action="history.back" keep />
+        <ActionButton action="history.forward" keep />
+      </span>
       <nav className="pane-crumbs t-crumb" aria-label="Breadcrumbs">
         {crumbs.map((c, i) => (
           <Fragment key={i}>
             {i > 0 && <span className="pane-crumb-sep" aria-hidden="true">/</span>}
-            {c.view ? (
-              <button type="button" className="pane-crumb" tabIndex={-1} onClick={(e) => open(c, e)}>
+            {c.action ? (
+              <CrumbAction pane={id} crumb={c as ActionCrumb} />
+            ) : c.view ? (
+              <button type="button" className="pane-crumb" tabIndex={-1} title={`Go to ${c.label}`} onMouseDown={keepFocus} onClick={(e) => open(c, e)}>
                 {c.label}
               </button>
             ) : (
@@ -75,6 +123,15 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
           </Fragment>
         ))}
       </nav>
+      {/* directly after the crumbs: the toolbar's left edge only moves with the crumbs (a
+          navigation). Chips, labels and the count come and go to its right, so when it overflows
+          it gives up buttons at its right end and never moves the one under the pointer */}
+      {toolbar.length > 0 && (
+        <span className="pane-toolbar pane-reveal">
+          <Toolbar items={toolbar} />
+        </span>
+      )}
+      <span className="pane-slot pane-toolbar pane-reveal" ref={setToolbar} />
       <span className="pane-slot pane-chips" ref={setChips} />
       <span className="pane-fill" />
       {zoomed && <span className="pane-tag t-label">ZOOM</span>}
@@ -92,6 +149,15 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
           <span className="sr-only">{watch.word}</span>
         </span>
       )}
+      <span className="pane-ops pane-reveal">
+        <ActionButton action="pane.splitRight" className="pane-op-wide" />
+        <ActionButton action="pane.splitDown" className="pane-op-wide" />
+        <ActionButton action="pane.zoom" className="pane-op-wide" active={zoomed} />
+        <button type="button" className="k-abtn" tabIndex={-1} title="Pane menu" aria-label="Pane menu" aria-haspopup="menu" onMouseDown={keepFocus} onClick={(e) => paneMenu(menuAnchor(e.currentTarget))}>
+          <Icon name="more" />
+        </button>
+        <ActionButton action="pane.close" />
+      </span>
     </header>
   );
 });
@@ -110,10 +176,12 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
   const view = usePaneView(id);
   useSyncExternalStore(subscribeViews, viewRegistryVersion);
   const el = useRef<HTMLElement>(null);
+  const epoch = navEpoch(id);
   const [chips, setChips] = useState<HTMLElement | null>(null);
   const [labels, setLabels] = useState<HTMLElement | null>(null);
   const [count, setCount] = useState<HTMLElement | null>(null);
-  const slots = useMemo<PaneSlots>(() => ({ chips, labels, count }), [chips, labels, count]);
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  const slots = useMemo<PaneSlots>(() => ({ chips, toolbar, labels, count }), [chips, toolbar, labels, count]);
 
   // DOM focus follows pane focus, unless a view, input or dialog already holds it. Child effects
   // run first, so a view that focuses its own element (terminal, editor) wins.
@@ -123,7 +191,9 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
     const a = document.activeElement;
     if (node.contains(a)) return;
     if (!a || a === document.body || a.closest(".pane")) node.focus({ preventScroll: true });
-  }, [focused, visible]);
+    // also after a history move: a click that opened a view leaves focus on <body> when the
+    // clicked element (a home row) is unmounted with its view
+  }, [focused, visible, epoch]);
 
   if (!view) return null;
   const View = viewComponent(view.kind);
@@ -138,17 +208,20 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
       data-focused={focused || undefined}
       onPointerDownCapture={focused ? undefined : () => focusPane(id)}
     >
-      <PaneHeader id={id} index={index} view={view} zoomed={zoomed} setChips={setChips} setLabels={setLabels} setCount={setCount} />
-      <div className="pane-body">
-        <PaneSlotContext.Provider value={slots}>
-          {/* remounted per history move (push, back, forward), not per edit of the entry */}
-          <ViewBoundary key={`${view.kind}:${navEpoch(id)}`}>
-            <Suspense fallback={null}>
-              {View ? <View pane={id} view={view} focused={focused} visible={visible} /> : <Missing view={view} />}
-            </Suspense>
-          </ViewBoundary>
-        </PaneSlotContext.Provider>
-      </div>
+      {/* PaneContext: every ActionButton below (also through the header portals) acts on this pane */}
+      <PaneContext.Provider value={id}>
+        <PaneHeader id={id} index={index} view={view} zoomed={zoomed} setChips={setChips} setToolbar={setToolbar} setLabels={setLabels} setCount={setCount} />
+        <div className="pane-body">
+          <PaneSlotContext.Provider value={slots}>
+            {/* remounted per history move (push, back, forward), not per edit of the entry */}
+            <ViewBoundary key={`${view.kind}:${navEpoch(id)}`}>
+              <Suspense fallback={null}>
+                {View ? <View pane={id} view={view} focused={focused} visible={visible} /> : <Missing view={view} />}
+              </Suspense>
+            </ViewBoundary>
+          </PaneSlotContext.Provider>
+        </div>
+      </PaneContext.Provider>
     </section>
   );
 });

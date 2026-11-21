@@ -20,6 +20,9 @@ const doc = (): DocView | undefined => {
   return v?.kind === "doc" ? v : undefined;
 };
 const ready = (): true | string => (ctl() && !ui().loading ? true : "loading");
+/** A click on a button or a menu row. Vim owns the keys of a focused vim editor, not the mouse. */
+const byHand = (ctx: ActionContext): boolean => ctx.source === "pointer" || ctx.source === "menu";
+const FORMATS = ["describe", "yaml", "json"] as const;
 const call = (fn: (c: DocController) => void) => ({ run: () => { const c = ctl(); if (c) fn(c); }, enabled: ready });
 
 export const isSecret = (ref: ObjectRef): boolean => ref.gvr.group === "" && ref.gvr.resource === "secrets";
@@ -44,6 +47,12 @@ function open(ctx: ActionContext, format: DocView["format"], mode: DocView["mode
     { newPane: ctx.newPane, ...(pinned ? { follow: false } : {}) },
   );
   if (pane && mode === "edit") freshEdits.set(pane, Date.now());
+}
+
+function toggleWrap(): void {
+  const pane = focusedPane();
+  const v = doc();
+  if (pane && v) patchView(pane, "doc", { wrap: !v.wrap });
 }
 
 function canEdit(): true | string {
@@ -73,11 +82,7 @@ registerActions({
   },
 
   // document (view mode)
-  "doc.wrap": () => {
-    const pane = focusedPane();
-    const v = doc();
-    if (pane && v) patchView(pane, "doc", { wrap: !v.wrap });
-  },
+  "doc.wrap": toggleWrap,
   "doc.managedFields": () => {
     const pane = focusedPane();
     const v = doc();
@@ -85,10 +90,16 @@ registerActions({
   },
   "doc.format": {
     enabled: () => (doc()?.format === "secret" ? "a secret has no YAML or JSON view here" : true),
-    run: () => {
+    // no argument: the key's yaml/json toggle; an argument (a toolbar segment, `:`): that format
+    run: (ctx) => {
       const pane = focusedPane();
       const v = doc();
-      if (pane && v) patchView(pane, "doc", { format: v.format === "yaml" ? "json" : "yaml" });
+      if (!pane || !v) return;
+      const arg = ctx.args[0];
+      const to = FORMATS.find((f) => f === arg);
+      if (arg !== undefined && !to) return flash("Usage: describe | yaml | json", "warn");
+      const format = to ?? (v.format === "yaml" ? "json" : "yaml");
+      if (format !== v.format) patchView(pane, "doc", { format });
     },
   },
   "doc.copy": call((c) => c.copy()),
@@ -101,7 +112,7 @@ registerActions({
   "editor.review": call((c) => c.review()),
   "editor.diffGutter": call((c) => c.toggleDiffGutter()),
   // in a focused vim editor Ctrl+F is vim's page down (vim.keys) and search is `/`: no stale hint
-  "editor.find": { ...call((c) => c.openSearch()), when: () => !ctl()?.vimFocused() },
+  "editor.find": { ...call((c) => c.openSearch()), when: (ctx) => byHand(ctx) || !ctl()?.vimFocused() },
   "editor.findNext": call((c) => c.searchStep(1)),
   "editor.selectNextOccurrence": call((c) => c.selectNextOccurrence()),
   "editor.addCursorAbove": call((c) => c.addCursor(-1)),
@@ -110,8 +121,15 @@ registerActions({
   "editor.moveLineDown": call((c) => c.moveLine(1)),
   "editor.foldToggle": call((c) => c.foldToggle()),
   "editor.foldAll": call((c) => c.foldAll()),
+  // the document's wrap and copy, reachable in EDIT (and wrap in REVIEW) where `w` and `c` are text
+  "editor.wrap": toggleWrap,
+  "editor.copy": call((c) => c.copy()),
   // with vim keys Esc never leaves an edit (vim.escape has it): leaving is :q
-  "editor.leave": { run: () => ctl()?.leave(), when: () => !!ctl() && !ctl()?.vimOwnsEsc() },
+  // a click (toolbar, mode badge, menu) leaves at once like :q, asking when dirty: no Esc ladder
+  "editor.leave": {
+    run: (ctx) => (byHand(ctx) ? ctl()?.quit() : ctl()?.leave()),
+    when: (ctx) => !!ctl() && (byHand(ctx) || !ctl()?.vimOwnsEsc()),
+  },
   "editor.discardConfirm": () => ctl()?.discard(),
   "editor.stay": () => ctl()?.stay(),
 
@@ -162,7 +180,7 @@ registerViewActions(["doc"], {
   "nav.pageUp": call((c) => c.page(-1)),
   "nav.pageDown": call((c) => c.page(1)),
   "view.refresh": { run: () => ctl()?.refresh(), when: () => doc()?.mode === "view", enabled: ready },
-  "filter.open": { ...call((c) => c.openSearch()), when: () => !ctl()?.vimFocused() },
+  "filter.open": { ...call((c) => c.openSearch()), when: (ctx) => byHand(ctx) || !ctl()?.vimFocused() },
   "filter.apply": () => ctl()?.applySearch(),
   "filter.cancel": () => ctl()?.cancelSearch(),
   "filter.cycleMode": () => ctl()?.cycleSearchMode(),

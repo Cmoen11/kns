@@ -39,7 +39,7 @@ export { gvrKey, sameGvr, isFluxGroup, type AliasMap } from "./store/aliases";
 export { useTable, tables, tableKey, type TableSnapshot, type TableDelta, type Lease, type UseTableOptions } from "./store/tables";
 
 // pane chrome
-export { PaneSlot, type PaneSlotName } from "./panes/slots";
+export { PaneSlot, PaneToolbar, type PaneSlotName } from "./panes/slots";
 export { setPaneStatus, usePaneStatus, type PaneStatus, type PaneWatch } from "./store/pane-status";
 export { registerPaneGuard, type LiveSession, type PaneGuard } from "./store/guards";
 export { useLeaderPanel, leaderItems, WHICH_KEY_DELAY_MS, type LeaderItem, type LeaderPanel } from "./panes/leader";
@@ -57,6 +57,12 @@ export { engine, useScopeLayer, useBindings, useHints, useAvailableActions, useK
 export {
   toast, toasts, confirm, objectFacts, announce,
   BarInput, Button, Checkbox, Dialog, EmptyState, Facts, Field, FilterChip, Glyph, Hint, KeyChip, Keys, RadioGroup, Tabs,
+} from "./ui";
+// pointer controls (docs/frontend.md §17)
+export {
+  ActionButton, ActionHint, Toolbar, Icon, ACTION_ICONS, openMenu, menuAnchor, runAction, actionState, useActionState, actionTitle, keepFocus,
+  usePaneId, PaneContext,
+  type ActionButtonProps, type ToolbarItem, type ToolbarAction, type MenuEntry, type MenuRequest, type IconName, type ActionState,
 } from "./ui";
 export { getSettings, setSettings, useSettings, settingsStore, contextFlags, setContextFlags } from "./store/settings";
 export { isTauri } from "./ipc";

@@ -1,12 +1,14 @@
 // The list behind every tool view (docs/ux.md §11.10): virtualized 20px rows in sections, one
 // cursor, `/` filter. Keys arrive as registry actions through the pane's controller; this
-// component has no key handling of its own.
+// component has no key handling of its own. The pointer gets the same actions as buttons in the
+// row (docs/frontend.md §17): a click moves the cursor to that row and runs the action.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { LAYERS, PaneSlot, engine, useScopeLayer } from "../../foundation";
+import type { ActionId } from "../../actions";
+import { LAYERS, PaneSlot, engine, focusedPane, focusPane, useScopeLayer } from "../../foundation";
 import { useSettings } from "../../store/settings";
 import type { PaneId } from "../../types";
-import { BarInput, EmptyState, FilterChip, Glyph, KeyChip } from "../../ui";
+import { BarInput, EmptyState, FilterChip, Glyph, Icon, KeyChip, keepFocus, useTip, type IconName } from "../../ui";
 import { setController, type ListController } from "./controllers";
 import { countItems, cursorIndex, filterRows, moveCursor, nearestItem, type ItemRow, type ListRow } from "./list-model";
 import "./tools.css";
@@ -25,9 +27,46 @@ export interface ListPaneProps {
   onCurrent?: (row: ItemRow | undefined, filtering: boolean) => void;
   /** the row the cursor starts on (`:keys` opens settings on the keymap section) */
   initialKey?: string;
+  /** a launcher (home): one click opens the row; Ctrl/⌘+click opens it beside (Shift: below) */
+  openOnClick?: boolean;
 }
 
-const Row = memo(function Row({ row, index, top, focus }: { row: ListRow; index: number; top: number; focus: boolean }) {
+/** What a row button does: the action its key runs, after the cursor moved to the row. */
+const ACTS = {
+  prev: { action: "settings.cyclePrev", icon: "back" },
+  next: { action: "settings.cycleNext", icon: "forward" },
+  change: { action: "settings.change" },
+  rebind: { action: "keymap.rebind", icon: "edit" },
+  unbind: { action: "keymap.clear", icon: "close" },
+  reset: { action: "keymap.reset", icon: "history" },
+  open: { action: "nav.open", icon: "open" },
+  beside: { action: "nav.open", icon: "split-right", newPane: "right" },
+} as const satisfies Record<string, { action: ActionId; icon?: IconName; newPane?: "right" }>;
+type Act = keyof typeof ACTS;
+type Tips = Readonly<Record<Act, string>>;
+
+function useTips(): Tips {
+  const prev = useTip("settings.cyclePrev");
+  const next = useTip("settings.cycleNext");
+  const change = useTip("settings.change");
+  const rebind = useTip("keymap.rebind");
+  const unbind = useTip("keymap.clear");
+  const reset = useTip("keymap.reset", "reset to the default keys");
+  const open = useTip("nav.open");
+  return useMemo(() => ({ prev, next, change, rebind, unbind, reset, open, beside: "open beside  Ctrl+click" }), [prev, next, change, rebind, unbind, reset, open]);
+}
+
+/** A plain button (a row must not subscribe to the engine): the list's click handler reads data-act. */
+function Act({ act, tip, off, className, children }: { act: Act; tip: string; off?: boolean; className?: string; children?: ReactNode }) {
+  const icon = (ACTS[act] as { icon?: IconName }).icon;
+  return (
+    <button type="button" className={className ?? "k-abtn"} tabIndex={-1} title={tip} aria-label={tip} data-act={act} data-disabled={off || undefined} onMouseDown={keepFocus}>
+      {children ?? (icon && <Icon name={icon} />)}
+    </button>
+  );
+}
+
+const Row = memo(function Row({ row, index, top, focus, tips, launcher }: { row: ListRow; index: number; top: number; focus: boolean; tips: Tips; launcher?: boolean }) {
   if (row.type === "group") {
     return (
       <div className="tl-row tl-group t-label" style={{ top }} data-index={index} role="presentation">
@@ -43,8 +82,38 @@ const Row = memo(function Row({ row, index, top, focus }: { row: ListRow; index:
           {c}
         </span>
       ))}
-      {row.keys?.map((b, i) => <KeyChip key={i} binding={b as string[]} />)}
-      {row.value !== undefined && <span className="tl-value">{row.value}</span>}
+      {row.actionId ? (
+        // keymap row: the keys are the rebind button
+        <Act act="rebind" tip={tips.rebind} className="tl-keybtn">
+          {row.keys && row.keys.length > 0 ? row.keys.map((b, i) => <KeyChip key={i} binding={b as string[]} />) : <span className="tl-nokey t-ui">no key</span>}
+        </Act>
+      ) : (
+        row.keys?.map((b, i) => <KeyChip key={i} binding={b as string[]} />)
+      )}
+      {row.control === "choice" && <Act act="prev" tip={tips.prev} className="k-abtn tl-reveal" />}
+      {row.value !== undefined &&
+        (row.control ? (
+          <Act act="change" tip={tips.change} className="tl-value tl-valuebtn">
+            {row.control === "toggle" && <span className="tl-switch" data-on={row.value === "on" || undefined} aria-hidden="true" />}
+            {row.value}
+          </Act>
+        ) : (
+          !(row.actionId && row.value === "no key") && <span className="tl-value">{row.value}</span>
+        ))}
+      {row.control === "choice" && <Act act="next" tip={tips.next} className="k-abtn tl-reveal" />}
+      {row.actionId && (
+        <span className="tl-acts tl-reveal">
+          <Act act="rebind" tip={tips.rebind} />
+          <Act act="unbind" tip={tips.unbind} off={!row.keys || row.keys.length === 0} />
+          <Act act="reset" tip={tips.reset} off={!row.edited} />
+        </span>
+      )}
+      {row.open && !launcher && (
+        <span className="tl-acts tl-reveal">
+          <Act act="open" tip={tips.open} />
+          <Act act="beside" tip={tips.beside} />
+        </span>
+      )}
     </div>
   );
 });
@@ -57,7 +126,7 @@ function FilterBar({ value, onChange }: { value: string; onChange: (v: string) =
   return <BarInput ref={ref} label="FILTER" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Filter" />;
 }
 
-export function ListPane({ pane, focused, name, rows, head, empty, onCurrent, initialKey }: ListPaneProps) {
+export function ListPane({ pane, focused, name, rows, head, empty, onCurrent, initialKey, openOnClick }: ListPaneProps) {
   const rowHeight = useSettings((s) => s.rowHeight);
   const [filter, setFilter] = useState("");
   const [filtering, setFiltering] = useState(false);
@@ -142,13 +211,40 @@ export function ListPane({ pane, focused, name, rows, head, empty, onCurrent, in
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-index]");
     return el ? Number(el.dataset.index) : -1;
   };
-  const onClick = (e: MouseEvent) => goTo(rowAt(e));
+  // A row button: this pane takes the focus, the cursor goes to the row, then the action runs.
+  // engine.run and not runAction: the keymap actions live in a layer that is only pushed once the
+  // cursor sits on a keymap row (an effect), and a click must not depend on where the cursor was.
+  const runAct = (act: Act, i: number) => {
+    if (focusedPane() !== pane) focusPane(pane);
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && a !== document.body && !a.closest(".pane")) scroll.current?.focus({ preventScroll: true });
+    goTo(i);
+    const def: { action: ActionId; newPane?: "right" } = ACTS[act];
+    engine.run(def.action, { source: "pointer", newPane: def.newPane ?? null });
+  };
+  /** a click (home) or double-click that opens the row: the same `nav.open` Enter runs */
+  const openAt = (i: number, newPane: "right" | "down" | null) => {
+    if (focusedPane() !== pane) focusPane(pane);
+    goTo(i);
+    engine.run("nav.open", { source: "pointer", newPane });
+  };
+  const actAt = (e: MouseEvent): Act | undefined => (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act as Act | undefined;
+  const onClick = (e: MouseEvent) => {
+    const act = actAt(e);
+    if (act) return runAct(act, rowAt(e));
+    const row = shown[rowAt(e)];
+    if (openOnClick && row?.type === "item" && row.open) openAt(rowAt(e), e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null);
+    else goTo(rowAt(e));
+  };
   const onDoubleClick = (e: MouseEvent) => {
     const row = shown[rowAt(e)];
-    if (row?.type !== "item") return;
-    if (row.open) row.open(null);
-    else row.change?.();
+    // a double-click on a row button is two clicks on the button, nothing more
+    if (row?.type !== "item" || openOnClick || actAt(e)) return;
+    if (row.open) openAt(rowAt(e), null);
+    else if (row.change) row.change();
+    else if (row.actionId) runAct("rebind", rowAt(e));
   };
+  const tips = useTips();
 
   const total = useMemo(() => countItems(rows), [rows]);
   const matched = filter ? countItems(shown) : total;
@@ -176,10 +272,10 @@ export function ListPane({ pane, focused, name, rows, head, empty, onCurrent, in
       ) : matched === 0 ? (
         <EmptyState compact>Nothing matches “{filter}”</EmptyState>
       ) : (
-        <div ref={scroll} className="tl-scroll" tabIndex={-1} role="listbox" onClick={onClick} onDoubleClick={onDoubleClick}>
+        <div ref={scroll} className="tl-scroll" tabIndex={-1} role="listbox" data-click={openOnClick ? "open" : undefined} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={(e) => goTo(rowAt(e))}>
           <div className="tl-inner" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((v) => (
-              <Row key={shown[v.index].key} row={shown[v.index]} index={v.index} top={v.start} focus={v.index === index} />
+              <Row key={shown[v.index].key} row={shown[v.index]} index={v.index} top={v.start} focus={v.index === index} tips={tips} launcher={openOnClick} />
             ))}
           </div>
         </div>

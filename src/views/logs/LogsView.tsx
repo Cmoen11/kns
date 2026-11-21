@@ -3,11 +3,11 @@
 // configuration, header labels, the search bar and the jump control.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
-  backend, engine, getSelection, paneIndex, PaneSlot, patchView, replaceView, setPaneStatus, subscribeSelection, useCluster, type ViewProps,
+  backend, engine, getSelection, paneIndex, PaneSlot, PaneToolbar, patchView, replaceView, setPaneStatus, subscribeSelection, useCluster, type ViewProps,
 } from "../../foundation";
 import { getSettings } from "../../store/settings";
-import type { PaneId } from "../../types";
-import { EmptyState, FilterChip, Hint } from "../../ui";
+import type { LogSince, PaneId } from "../../types";
+import { EmptyState, FilterChip, Hint, Icon, keepFocus, runAction, type MenuEntry, type ToolbarItem } from "../../ui";
 import { LogList } from "./LogList";
 import { MODE_LABEL } from "./match";
 import { SearchBar } from "./SearchBar";
@@ -20,6 +20,18 @@ import "./logs.css";
 function createLogs(pane: PaneId): PaneLogs {
   const session = new LogSession({ cap: getSettings().logBufferLines, onState: () => engine.invalidate() });
   return { pane, session, streams: new StreamManager(session, { backend, report: (status) => setPaneStatus(pane, status) }) };
+}
+
+const SINCE: readonly LogSince[] = ["1m", "5m", "15m", "30m", "1h"];
+/** The rows of the toolbar's time-range menu: the same actions the keys 0-6 run. */
+function sinceMenu(current: LogSince): MenuEntry[] {
+  const mark = (v: LogSince, text: string) => (v === current ? `${text} (current)` : text);
+  return [
+    { action: "logs.tail", label: mark("tail", "tail") },
+    { action: "logs.head", label: mark("head", "head") },
+    // the presets are one action with a digit per preset: each row shows its own key
+    ...SINCE.map((v, i): MenuEntry => ({ action: "logs.since", args: [v], label: mark(v, `since ${v}`), binding: i })),
+  ];
 }
 
 /** What to say while there is no line to show. */
@@ -88,6 +100,31 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       ? `${s.hitIndex()}/${s.hits.length}`
       : String(s.ring.size);
 
+  // Mouse parity (docs/frontend.md §17): every button is the action its key runs. Follow and the
+  // search are session state, so the toolbar is declared here and not with the view kind.
+  const follow = s.follow;
+  const searching = s.searchOpen || view.match !== undefined;
+  const toolbar = useMemo<ToolbarItem[]>(
+    () => [
+      { action: "logs.autoscroll", icon: follow ? "pause" : "play", label: follow ? "pause (stop following)" : "follow" },
+      { action: "logs.wrap", active: view.wrap },
+      { action: "logs.timestamps", active: view.timestamps },
+      { menu: sinceMenu(view.since), label: "Time range: tail, head or since", text: view.since, icon: "clock" },
+      { action: "filter.open", icon: "search", label: "search", active: searching },
+      // kept (disabled) without a search to step through, so the buttons after them never move
+      { action: "search.previous", icon: "up", keep: true },
+      { action: "search.next", icon: "caret", keep: true },
+      { action: "logs.filterLines", icon: "filter", label: "filter lines", active: view.filterLines },
+      "|",
+      { action: "logs.previous", active: view.previous, label: "previous instance" },
+      "logs.containerPicker",
+      "|",
+      "logs.copy",
+      { action: "logs.clear", icon: "clear" },
+    ],
+    [follow, searching, view.wrap, view.timestamps, view.since, view.previous, view.filterLines],
+  );
+
   return (
     <div className="logs">
       <PaneSlot name="chips">
@@ -110,6 +147,7 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
         </span>
       </PaneSlot>
       <PaneSlot name="count">{count}</PaneSlot>
+      <PaneToolbar items={toolbar} label="Logs" />
 
       <LogList session={s} wrap={view.wrap} timestamps={view.timestamps} />
 
@@ -126,9 +164,10 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       )}
 
       {!s.follow && s.rowCount > 0 && (
-        <div className="logs-jump">
-          <Hint action="logs.resumeFollow" label={s.unread > 0 ? `${s.unread} new · latest` : "latest"} onClick={() => s.resume()} />
-        </div>
+        <button type="button" className="logs-jump" tabIndex={-1} title="Jump to the latest line and follow" onMouseDown={keepFocus} onClick={() => runAction("logs.resumeFollow", { pane })}>
+          <Icon name="follow" />
+          <Hint action="logs.resumeFollow" label={s.unread > 0 ? `${s.unread} new · latest` : "latest"} />
+        </button>
       )}
     </div>
   );

@@ -26,6 +26,18 @@
 .doc-line-hint { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none; margin-left: auto; color: var(--k-text-3); }
 .doc-line .t-label { color: var(--k-text); flex: none; }
 
+/* Mouse parity. The format switch is a segmented control: three doc.format buttons, joined. */
+.doc-tb [data-action="doc.format"] { border-radius: 0; padding-inline: var(--k-luft-05); box-shadow: inset 0 0 0 var(--k-hair) var(--k-divider); }
+.doc-tb [data-action="doc.format"] + [data-action="doc.format"] { margin-left: calc(-1 * (var(--k-luft-05) + var(--k-hair))); }
+.doc-tb [data-action="doc.format"]:first-child { border-radius: var(--k-radius) 0 0 var(--k-radius); }
+.doc-tb [data-action="doc.format"]:not(:has(+ [data-action="doc.format"])) { border-radius: 0 var(--k-radius) var(--k-radius) 0; }
+/* Apply / Back in REVIEW: labelled, with their keys, always visible under the result lines */
+.doc-review-acts { gap: var(--k-luft-2); }
+.doc-act { color: var(--k-text); padding-inline: var(--k-luft-1); box-shadow: inset 0 0 0 var(--k-hair) var(--k-frame); }
+.doc-act[data-action="review.apply"]:not([data-disabled]) { background: var(--k-btn-bg); color: var(--k-btn-fg); box-shadow: none; }
+.doc-act[data-action="review.apply"]:not([data-disabled]):hover { background: var(--k-btn-hover); color: var(--k-btn-fg); }
+.doc-act[data-action="review.apply"] .k-chip { border-color: currentColor; color: inherit; }
+
 .doc-loading { position: absolute; top: 0; right: var(--k-luft-15); color: var(--k-text-muted); pointer-events: none; }
 .doc-scrim { padding-top: var(--k-luft-6); }
 

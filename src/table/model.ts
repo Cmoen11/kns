@@ -479,6 +479,58 @@ export class TableModel {
   move(delta: number): void {
     this.setCursorIndex(this.cursorIndex + delta);
   }
+
+  // ── pointer (docs/frontend.md §17) ───────────────────────────────────────
+
+  /** uid of the row at a display index (the data-index of a delegated pointer event) */
+  uidAt(i: number): string | undefined {
+    return this.display?.order[i];
+  }
+  /**
+   * A click on a row or on one of its controls: the cursor goes to that row and the selection is
+   * published now, so an action run in the same tick acts on the clicked row (the Grid publishes
+   * in an effect, one render later). By uid: live data reorders under the pointer. False when the
+   * row is gone. Does not scroll: the row is under the pointer.
+   */
+  point(uid: string): boolean {
+    const d = this.display;
+    if (!d) return false;
+    const i = d.order[this.cursorIndex] === uid ? this.cursorIndex : d.order.indexOf(uid);
+    if (i < 0) return false;
+    if (uid !== this.cursorUid) {
+      if (this.m.held !== null && this.m.held !== uid) this.holdEpoch++;
+      this.cursorUid = uid;
+      this.cursorIndex = i;
+      this.bump();
+    }
+    this.publish();
+    return true;
+  }
+  /**
+   * Shift+click: like point, and the range always starts at the row the cursor was on (the last
+   * row clicked or marked), never at an older mark: rows in between would be marked unseen.
+   */
+  pointRange(uid: string): boolean {
+    this.markAnchor = this.cursorUid;
+    return this.point(uid);
+  }
+  /** A column header's menu: that column becomes the selected column (as Shift+←/→ does). */
+  pointColumn(id: string): void {
+    if (this.selectedCol === id || !this.display?.fit.cols.some((c) => c.spec.id === id)) return;
+    this.selectedCol = id;
+    this.bump();
+  }
+  /** "hide column": the selected column, stored per kind like the column menu does. NAME stays. */
+  canHideSelected(): true | string {
+    const s = this.display?.specs.find((x) => x.id === this.selectedCol);
+    return !s ? "select a column first" : s.role === "name" ? "the name column cannot be hidden" : true;
+  }
+  hideSelected(): void {
+    const id = this.selectedCol;
+    if (id === null || this.canHideSelected() !== true) return;
+    updatePrefs(this.src.prefsKey, (p) => (p.hidden.includes(id) ? p : { ...p, hidden: [...p.hidden, id] }));
+  }
+
   moveTo(where: "top" | "bottom"): void {
     this.setCursorIndex(where === "top" ? 0 : Number.MAX_SAFE_INTEGER);
   }
@@ -506,14 +558,15 @@ export class TableModel {
     this.marksVersion++;
     this.bump();
   }
-  toggleMark(): void {
+  /** Space marks and moves on; a click on a row's checkbox marks that row and stays (`advance` false). */
+  toggleMark(advance = true): void {
     const uid = this.cursorUid;
     if (!uid || !this.display || !this.src.marks) return;
     const next = new Set(this.marks);
     if (!next.delete(uid)) next.add(uid);
     this.markAnchor = uid;
     this.setMarks(next);
-    this.move(1);
+    if (advance) this.move(1);
   }
   /** Shift+Space: from the last mark to the cursor. Shift+Up/Down: extend while moving. */
   markRange(step: 1 | -1 | 0): void {
@@ -542,6 +595,10 @@ export class TableModel {
     const d = this.display;
     if (!d || !this.src.marks) return;
     this.setMarks(new Set(d.order));
+  }
+  /** Puts back marks that opening a row menu dropped, when nothing was marked since. */
+  restoreMarks(marks: ReadonlySet<string>): void {
+    if (this.marks.size === 0 && marks.size > 0) this.setMarks(new Set(marks));
   }
   clearMarks(): void {
     if (this.marks.size === 0) return;
@@ -607,7 +664,8 @@ export class TableModel {
   menuIndex = 0;
   toggleColumns(): void {
     this.columnsOpen = !this.columnsOpen;
-    this.menuIndex = 0;
+    // opened with a column selected (a header's menu): start on that column
+    this.menuIndex = this.columnsOpen ? Math.max(0, this.display?.specs.findIndex((s) => s.id === this.selectedCol) ?? 0) : 0;
     this.bump();
     engine.invalidate();
   }

@@ -118,11 +118,19 @@
 .side-row[data-focus] .side-detail, .side-row[data-focus] .side-trailing { color: var(--k-text-3); }
 .side-trailing { flex: none; color: var(--k-text-muted); }
 .side-tag { flex: none; color: var(--k-text-3); }
-.side-stop { flex: none; color: var(--k-text-3); display: none; }
-.side-row:hover .side-stop { display: inline; }
-.side-stop:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
+/* Row buttons (open, copy, stop; stop-all and clear on a header). They share one grid cell with
+   the age / trailing text, so the cell is as wide as the wider of the two at all times: on the
+   hovered row and on the cursor row of the focused panel the buttons replace the text, and
+   nothing shifts. */
+.side-end { display: inline-grid; flex: none; align-items: center; justify-items: end; height: var(--k-h-line); }
+.side-end > * { grid-area: 1 / 1; }
+.side-acts { display: inline-flex; align-items: center; gap: var(--k-luft-05); visibility: hidden; }
+.side-row:hover .side-acts, .side-panel[data-focused] .side-row[data-focus] .side-acts { visibility: visible; }
+.side-row:hover .side-end:has(.side-acts) > .side-trailing,
+.side-panel[data-focused] .side-row[data-focus] .side-end:has(.side-acts) > .side-trailing { visibility: hidden; }
 
-/* resize handle: 6px hit area inside the inner edge (the panel clips, so nothing may hang out) */
+/* resize handle: 6px hit area inside the inner edge (the panel clips, so nothing may hang out;
+   wider would cover the close button and the start of the activity rows) */
 .side-resize {
   position: absolute;
   top: 0;

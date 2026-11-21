@@ -23,7 +23,8 @@ import { logsOf } from "../views/logs/sessions";
 import { forwardMeta, getForwards, openExternal, refreshForwards, setCursor as setForwardCursor, stopForward, useForwards, watchForwards } from "../views/shell/forwards";
 import { forwardHost, forwardUrl } from "../views/shell/ports";
 import { sessionRefs } from "../views/shell/session-refs";
-import { getRuntime, getSession, isLiveStatus, patchSession, useSessions, type SessionInfo } from "../views/shell/state";
+import { endSession, stopSession } from "../views/shell/end";
+import { getSession, isLiveStatus, useSessions, type SessionInfo } from "../views/shell/state";
 import { sessionStartedAt, useActivity, type Finished, type LogStream } from "./activity";
 import { PanelHeader, Rows } from "./Frame";
 import { headerKey, type PanelRow } from "./model";
@@ -128,17 +129,7 @@ function openForwardRow(f: Forward): void {
   if (index >= 0) setForwardCursor(pane, index);
 }
 
-function endSession(id: string): void {
-  const message = "ended from the activity panel";
-  const rt = getRuntime();
-  if (rt) rt.end(id, message);
-  else patchSession(id, { status: "ended", message });
-}
-
-async function stopSession(s: SessionInfo): Promise<void> {
-  const ok = await confirm({ tier: 1, title: `End ${s.kind}`, body: `Ends the ${s.kind} in ${s.pod}. Its scrollback stays in the pane.`, confirmLabel: "End", cancelLabel: "Keep" });
-  if (ok && isLiveStatus(getSession(s.id)?.status ?? "ended")) endSession(s.id);
-}
+const FROM_PANEL = "ended from the activity panel";
 
 async function stopAllForwards(): Promise<void> {
   const list = getForwards();
@@ -169,7 +160,7 @@ async function stopAllSessions(live: readonly SessionInfo[]): Promise<void> {
     cancelLabel: "Keep",
   });
   if (!ok) return;
-  for (const s of live) if (isLiveStatus(getSession(s.id)?.status ?? "ended")) endSession(s.id);
+  for (const s of live) if (isLiveStatus(getSession(s.id)?.status ?? "ended")) endSession(s.id, FROM_PANEL);
 }
 
 async function stopAllLogs(streams: readonly LogStream[]): Promise<void> {
@@ -281,7 +272,7 @@ export default function ActivityPanel() {
           since: started,
           glyph: s.status === "connecting" ? "progress" : "ok",
           activate: pane ? () => focusPane(pane) : undefined,
-          stop: () => stopSession(s),
+          stop: () => stopSession(s, FROM_PANEL),
         };
       }),
       { stopAll: live.length > 0 ? () => stopAllSessions(live) : undefined },
@@ -388,7 +379,7 @@ export default function ActivityPanel() {
         },
       })),
     ].sort((a, b) => b.at - a.at);
-    section("finished", "Finished", history.map((h) => h.row));
+    section("finished", "Finished", history.map((h) => h.row), { clearable: history.length > 0 });
     return out;
     // epoch: a finished operation crossed RECENT_MS
   }, [collapsed, forwards, sessions, streams, finished, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, epoch]);

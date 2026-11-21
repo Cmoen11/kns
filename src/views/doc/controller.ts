@@ -209,8 +209,7 @@ export class Controller implements DocController {
     quit: (force) => {
       if (this.view.mode === "edit" && this.editing) {
         if (force) this.discard();
-        else if (getUi(this.pane).dirty) patchUi(this.pane, { discardAsk: true });
-        else this.exitEdit();
+        else this.quit();
       } else if (canGoBack(this.pane)) goBack(this.pane);
       else engine.run("pane.close", { source: "command" });
     },
@@ -300,7 +299,7 @@ export class Controller implements DocController {
     this.anchorLine = null;
     this.foldedAll = false;
     this.matches = [];
-    patchUi(this.pane, { selection: false, cursors: 1, apiError: null, diffGutter: false, matches: 0, current: -1 });
+    patchUi(this.pane, { selection: false, cursors: 1, apiError: null, diffGutter: false, matches: 0, current: -1, folded: false });
     if (getUi(this.pane).query) this.runSearch(false);
   }
 
@@ -511,6 +510,7 @@ export class Controller implements DocController {
     if (this.foldedAll) unfoldAll(this.cm);
     else foldAll(this.cm);
     this.foldedAll = !this.foldedAll;
+    patchUi(this.pane, { folded: this.foldedAll });
   }
 
   // ── secrets (view mode) ──────────────────────────────────────────────────
@@ -713,6 +713,13 @@ export class Controller implements DocController {
       return;
     }
     if (ui.dirty) patchUi(this.pane, { discardAsk: true });
+    else this.exitEdit();
+  }
+  /** Leaves the edit without the Esc ladder (vim's :q, a click on the leave button): asks when dirty. */
+  quit(): void {
+    if (this.view.mode !== "edit" || !this.editing) return;
+    if (getUi(this.pane).searchInput) this.cancelSearch();
+    if (getUi(this.pane).dirty) patchUi(this.pane, { discardAsk: true });
     else this.exitEdit();
   }
   discard(): void {

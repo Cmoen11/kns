@@ -1,6 +1,6 @@
 // Action handlers of the side panels. Small and eager; no key is named here (keymap-data.ts) and
 // nothing here touches the DOM at import. The row under the cursor carries what Enter, x, c and o do.
-import { registerActions } from "../actions";
+import { registerActions, type ActionContext } from "../actions";
 import { flash } from "../store/status";
 import { clearFinished } from "./activity";
 import { headerKey, type PanelRow, type Side } from "./model";
@@ -29,14 +29,25 @@ const sectionHeader = (): PanelRow | undefined => {
   return s && r ? panelRows(s).find((x) => x.key === headerKey(r.section)) : undefined;
 };
 
+/**
+ * Mouse parity: a row button names its row (`args[0]` is the row's key, or the section for a
+ * header button), so it works while the keyboard focus stays in a pane. Keys act on the cursor row
+ * of the focused panel, as before.
+ */
+const pointed = (ctx: ActionContext): boolean => ctx.source === "pointer" && ctx.args[0] !== undefined;
+const targetRow = (ctx: ActionContext): PanelRow | undefined => (pointed(ctx) ? panelRows("right").find((r) => r.key === ctx.args[0]) : row());
+const targetHeader = (ctx: ActionContext): PanelRow | undefined =>
+  pointed(ctx) ? panelRows("right").find((r) => r.key === headerKey(ctx.args[0])) : sectionHeader();
+const inActivity = (ctx: ActionContext): boolean => side() === "right" || pointed(ctx);
+
 const rowAction = (pick: (r: PanelRow) => (() => unknown) | undefined, none: string, stop = false) => ({
-  when: () => side() === "right",
-  enabled: () => {
-    const r = row();
+  when: inActivity,
+  enabled: (ctx: ActionContext) => {
+    const r = targetRow(ctx);
     return (!!r && pick(r) !== undefined) || none;
   },
-  run: async () => {
-    const r = row();
+  run: async (ctx: ActionContext) => {
+    const r = targetRow(ctx);
     const fn = r && pick(r);
     if (stop) await runStop("right", fn || undefined);
     else if (fn) await fn();
@@ -107,12 +118,12 @@ registerActions({
   "activity.copyAddress": rowAction((r) => r.copy, "only a port-forward has an address"),
   "activity.openBrowser": rowAction((r) => r.open, "only a port-forward opens in the browser"),
   "activity.stopAll": {
-    when: () => side() === "right",
-    enabled: () => sectionHeader()?.stopAll !== undefined || "nothing to stop in this group",
-    run: () => runStop("right", sectionHeader()?.stopAll),
+    when: inActivity,
+    enabled: (ctx) => targetHeader(ctx)?.stopAll !== undefined || "nothing to stop in this group",
+    run: (ctx) => runStop("right", targetHeader(ctx)?.stopAll),
   },
   "activity.clearFinished": {
-    when: () => side() === "right",
+    when: inActivity,
     run: () => {
       clearFinished();
       setCursorKey("right", headerKey("finished"));

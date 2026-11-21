@@ -102,6 +102,7 @@ export default function HomeView({ pane, focused }: ViewProps<"home">) {
       focused={focused}
       name="home"
       rows={rows}
+      openOnClick
       empty={<EmptyState compact>{discovered ? "Nothing to show" : "syncing"}</EmptyState>}
     />
   );

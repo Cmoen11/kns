@@ -37,9 +37,23 @@
 .titlebar-context { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; }
 .titlebar-cluster, .titlebar-version, .titlebar-namespace { color: var(--k-text-muted); overflow: hidden; text-overflow: ellipsis; }
 .titlebar-namespace { color: var(--k-text-3); }
-button.titlebar-context:hover, button.titlebar-namespace:hover { text-decoration: underline; text-underline-offset: 3px; }
-.titlebar-palette { display: inline-flex; align-items: center; gap: var(--k-luft-1); color: var(--k-text-3); height: var(--k-h-row); }
-.titlebar-palette:hover { color: var(--k-text); }
+/* switchers (context, namespace): value + caret */
+.titlebar-switch { display: inline-flex; align-items: center; min-width: 0; height: var(--k-h-row); padding-inline: var(--k-luft-05); border-radius: var(--k-radius); }
+.titlebar-switch-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.titlebar-switch .k-icon { color: var(--k-text-muted); }
+.titlebar-switch:hover { background: var(--k-row-marked); }
+.titlebar-switch:hover .k-icon { color: var(--k-text); }
+.titlebar-switch[aria-disabled] { opacity: 0.5; }
+/* the palette field: looks like a search box, opens the palette */
+.titlebar-palette {
+  display: inline-flex; align-items: center; gap: var(--k-luft-1); color: var(--k-text-3); height: var(--k-h-row);
+  padding-inline: var(--k-luft-15); min-width: 0;
+  background: var(--k-bg-input); border: var(--k-hair) solid var(--k-divider); border-radius: var(--k-radius);
+}
+.titlebar-palette-text { min-width: calc(4 * var(--k-luft-7)); text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.titlebar-palette:hover { color: var(--k-text); border-color: var(--k-frame); }
+.titlebar-buttons { display: inline-flex; align-items: center; gap: var(--k-luft-05); flex: none; }
+.titlebar-buttons .k-abtn { height: var(--k-h-row); min-width: var(--k-h-row); }
 .titlebar-flag { display: inline-flex; align-items: center; gap: var(--k-luft-1); color: var(--k-text); }
 .titlebar-item { display: inline-flex; align-items: center; gap: var(--k-luft-1); min-width: 0; }
 
@@ -57,6 +71,9 @@ button.titlebar-context:hover, button.titlebar-namespace:hover { text-decoration
   overflow: hidden;
 }
 .bottom-mode { color: var(--k-text); flex: none; }
+/* outside NORMAL the badge is a button that leaves the mode */
+.bottom-mode-leave { padding-inline: var(--k-luft-05); border-radius: var(--k-radius); background: var(--k-bg-chip); }
+.bottom-mode-leave:hover { background: var(--k-row-marked); }
 .bottom-hints {
   position: relative;
   display: flex;
@@ -72,6 +89,7 @@ button.titlebar-context:hover, button.titlebar-namespace:hover { text-decoration
 .bottom-hint { height: var(--k-h-bottom); flex: none; }
 .bottom-hint:hover { color: var(--k-text); }
 .bottom-more { flex: none; }
+.bottom-more:hover { color: var(--k-text); }
 .bottom-message { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bottom-fill { flex: 1; min-width: 0; }
 .bottom-item, .bottom-errors, .bottom-conn { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none; color: var(--k-text-3); }
@@ -98,6 +116,7 @@ button.titlebar-context:hover, button.titlebar-namespace:hover { text-decoration
 }
 @container app (max-width: 720px) {
   .titlebar-palette-text, .titlebar-version { display: none; }
+  .titlebar-palette .k-keys { display: none; }
 }
 @container app (max-height: 480px) {
   .bottom-hints, .bottom-more { display: none; }

@@ -1,19 +1,31 @@
 // Bottom row (docs/ux.md §2.5): mode badge, hints generated from the action registry for the
 // focused scope, status indicators, connection. Messages replace the hints while they show.
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { engine, useEngineValue, useHints, useKeyState, type AvailableAction } from "../keys";
+import type { ActionId } from "../actions";
+import type { ModeBadge } from "../actions/scopes";
+import { bindingText, engine, platform, useEngineValue, useHints, useKeyState, type AvailableAction } from "../keys";
 import { clusterStore, healthOf, type Health } from "../store/cluster";
+import { zoomFactor } from "../store/appearance";
 import { useSettings } from "../store/settings";
 import { useStatusMessage } from "../store/status";
 import { tables } from "../store/tables";
-import { KeyChip, Nodelinje, useErrorOverflow, type NodelinjeState } from "../ui";
+import { actionTitle, keepFocus, KeyChip, menuAnchor, Nodelinje, openMenu, runAction, useActionState, useErrorOverflow, useTip, type NodelinjeState } from "../ui";
 import { useBuilt } from "./Titlebar";
 import { useShell } from "./slots";
 
 const HintItem = memo(function HintItem({ hint }: { hint: AvailableAction }) {
   const b = hint.bindings[0];
+  // a hint is live in the current scopes (it may belong to an overlay or an input), so it runs as it is
   return (
-    <button type="button" className="k-hint t-hint bottom-hint" tabIndex={-1} onClick={() => engine.run(hint.action.id, { source: "pointer" })}>
+    <button
+      type="button"
+      className="k-hint t-hint bottom-hint"
+      tabIndex={-1}
+      title={b ? `${hint.action.label}  ${bindingText(b, platform)}` : hint.action.label}
+      data-action={hint.action.id}
+      onMouseDown={keepFocus}
+      onClick={() => engine.run(hint.action.id, { source: "pointer" })}
+    >
       {b && <KeyChip binding={b} />}
       {hint.action.label}
     </button>
@@ -45,7 +57,24 @@ function Hints() {
           <HintItem key={h.action.id} hint={h} />
         ))}
       </div>
-      {hidden > 0 && <span className="bottom-more t-hint">+{hidden}</span>}
+      {hidden > 0 && (
+        <button
+          type="button"
+          className="bottom-more t-hint"
+          tabIndex={-1}
+          title="More actions"
+          aria-haspopup="menu"
+          onMouseDown={keepFocus}
+          // the hints that did not fit, as a menu above the row
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const rest = hints.slice(hints.length - hidden).map((h) => h.action.id);
+            openMenu({ at: { x: menuAnchor(e.currentTarget).x, y: r.top - rest.length * 20 * zoomFactor() - 8 }, items: rest });
+          }}
+        >
+          +{hidden}
+        </button>
+      )}
     </>
   );
 }
@@ -83,13 +112,15 @@ function Connection() {
   const wait = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : 0;
   const word = health.state === "live" ? "live" : health.state === "offline" ? `offline${retryAt ? ` ${wait}s` : ""}` : "reconnecting";
   const canRetry = useBuilt("conn.reconnect");
+  const tip = useTip("conn.reconnect");
   return (
     <button
       type="button"
       className="bottom-conn t-ui"
       tabIndex={-1}
       data-state={health.state}
-      title={health.state === "offline" ? health.message : undefined}
+      title={health.state === "live" || !canRetry ? undefined : health.state === "offline" && health.message ? `${health.message} (${tip})` : tip}
+      onMouseDown={keepFocus}
       onClick={canRetry && health.state !== "live" ? () => engine.run("conn.reconnect", { source: "pointer" }) : undefined}
     >
       <Nodelinje state={GLYPH[health.state]} />
@@ -101,10 +132,50 @@ function Connection() {
 function Errors() {
   const n = useErrorOverflow();
   const built = useBuilt("messages.open");
+  const tip = useTip("messages.open");
   if (n === 0) return null;
   return (
-    <button type="button" className="bottom-errors t-ui" tabIndex={-1} onClick={built ? () => engine.run("messages.open", { source: "pointer" }) : undefined}>
+    <button type="button" className="bottom-errors t-ui" tabIndex={-1} title={tip} onMouseDown={keepFocus} onClick={built ? () => engine.run("messages.open", { source: "pointer" }) : undefined}>
       errors {n}
+    </button>
+  );
+}
+
+/** The action that leaves a mode: what Esc does there. NORMAL, TERM and the vim modes have none. */
+const LEAVE: Partial<Record<ModeBadge, ActionId>> = {
+  FILTER: "filter.cancel",
+  COMMAND: "list.close",
+  MOVE: "move.cancel",
+  RESIZE: "resize.done",
+  COPY: "copy.leave",
+  EDIT: "editor.leave",
+  REVIEW: "review.back",
+  SIDE: "side.leave",
+};
+
+/** The mode badge. Outside NORMAL a click leaves the mode, through the same action as its key. */
+function Mode({ mode }: { mode: ModeBadge }) {
+  const action = LEAVE[mode];
+  // PANE and NEW are a pending key sequence, not a layer: they are dropped, as Esc does
+  const pending = mode === "PANE" || mode === "NEW →" || mode === "NEW ↓";
+  const state = useActionState(action ?? "list.close");
+  if (pending) {
+    return (
+      <button type="button" className="bottom-mode bottom-mode-leave t-label" data-mode={mode} tabIndex={-1} title="cancel  Esc" onMouseDown={keepFocus} onClick={() => engine.reset()}>
+        {mode}
+      </button>
+    );
+  }
+  if (!action || !state.present) {
+    return (
+      <span className="bottom-mode t-label" data-mode={mode}>
+        {mode}
+      </span>
+    );
+  }
+  return (
+    <button type="button" className="bottom-mode bottom-mode-leave t-label" data-mode={mode} tabIndex={-1} title={actionTitle(state)} onMouseDown={keepFocus} onClick={() => runAction(action)}>
+      {mode}
     </button>
   );
 }
@@ -117,9 +188,7 @@ export function BottomRow() {
   const items = useShell((s) => s.items);
   return (
     <footer className="bottom">
-      <span className="bottom-mode t-label" data-mode={mode}>
-        {mode}
-      </span>
+      <Mode mode={mode} />
       {readOnly && <span className="bottom-mode t-label">RO</span>}
       {message ? (
         <span className="bottom-message t-ui" data-kind={message.kind} role="status">

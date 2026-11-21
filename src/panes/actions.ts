@@ -8,9 +8,9 @@ import { RESIZE_FINE, RESIZE_STEP } from "../store/geometry";
 import * as L from "../store/layout";
 import type { Edge } from "../store/layout-tree";
 import { flash } from "../store/status";
-import type { ViewState } from "../types";
 import { confirm } from "../ui/confirm";
 import { parentCrumb } from "../views/registry";
+import { sameView } from "./crumbs";
 import * as M from "./modes";
 
 const EDGES: Record<"Left" | "Down" | "Up" | "Right", Edge> = { Left: "left", Down: "down", Up: "up", Right: "right" };
@@ -36,13 +36,6 @@ const openBeside = (dir: "right" | "down"): ActionHandler => ({
     if (id) engine.run(id, { source: ctx.source, newPane: dir, args: ctx.args });
   },
 });
-
-function sameView(a: ViewState, b: ViewState): boolean {
-  if (a.kind !== b.kind) return false;
-  // the table the object was opened from counts as its parent, whatever its namespace or scope
-  if (a.kind === "table" && b.kind === "table") return a.gvr.resource === b.gvr.resource && a.gvr.group === b.gvr.group;
-  return a.kind !== "doc" && a.kind !== "logs" && a.kind !== "containers" && a.kind !== "shell" && a.kind !== "attach";
-}
 
 /** Backspace (§4.3): to the parent crumb; index − 1 when the previous entry is that parent, else a push. */
 function crumbUp(): void {

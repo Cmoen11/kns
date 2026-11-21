@@ -31,6 +31,10 @@ export interface ItemRow {
   cycle?: (dir: 1 | -1) => void;
   /** keymap rows: the action whose bindings the row edits */
   actionId?: string;
+  /** settings: how the pointer changes the value. toggle = one button, choice = previous / value / next */
+  control?: "toggle" | "choice";
+  /** keymap rows: the keys differ from the default (reset has something to do) */
+  edited?: boolean;
 }
 
 export type ListRow = GroupRow | ItemRow;

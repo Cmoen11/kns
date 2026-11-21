@@ -47,13 +47,13 @@ function choice<T>(key: string, label: string, hint: string, options: readonly {
   return {
     type: "item", key, cells: [label, hint],
     value: options.find((o) => o.value === current)?.label ?? String(current),
-    change: () => cycle(1), cycle,
+    change: () => cycle(1), cycle, control: "choice",
   };
 }
 
 function toggle(key: string, label: string, hint: string, on: boolean, set: (on: boolean) => void): ItemRow {
   return {
-    type: "item", key, cells: [label, hint], value: on ? "on" : "off",
+    type: "item", key, cells: [label, hint], value: on ? "on" : "off", control: "toggle",
     change: () => set(!on),
     // left = off, right = on
     cycle: (dir) => {
@@ -137,6 +137,7 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[]): Lis
       value: overrides[d.id] ? "edited" : bindings.length === 0 ? "no key" : undefined,
       search: `${d.label} ${d.id} ${d.group} ${d.command ?? ""} ${bindings.map((b) => b.join(" ")).join(" ")}`,
       actionId: isRebindable(d) ? d.id : undefined,
+      edited: !!overrides[d.id],
       title: d.id,
     });
   }

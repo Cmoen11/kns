@@ -106,7 +106,8 @@
 }
 .k-dialog-title { display: flex; align-items: center; gap: var(--k-luft-15); color: var(--k-text); }
 .k-dialog-body { color: var(--k-text-2); display: flex; flex-direction: column; gap: var(--k-luft-2); }
-.k-dialog-footer { display: flex; justify-content: flex-end; align-items: center; gap: var(--k-luft-2); }
+/* wraps: in a narrow pane (a 240px edit pane) the primary button must not be pushed out of the dialog */
+.k-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--k-luft-2); }
 .k-facts {
   display: grid; grid-template-columns: max-content 1fr; column-gap: var(--k-luft-2);
   background: var(--k-bg-input); padding: var(--k-luft-15); border-radius: var(--k-radius); color: var(--k-text-2);
@@ -151,3 +152,31 @@
 .k-empty-title { color: var(--k-text); margin-bottom: var(--k-luft-2); }
 .k-empty-line { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex-wrap: wrap; justify-content: center; }
 .k-empty-actions { display: flex; gap: var(--k-luft-2); margin-top: var(--k-luft-3); }
+
+/* ── action buttons and toolbars (mouse parity, docs/frontend.md §17) ── */
+.k-icon { width: 12px; height: 12px; }
+.k-abtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--k-luft-05);
+  height: var(--k-h-chip); min-width: var(--k-h-chip); padding-inline: var(--k-luft-05);
+  border-radius: var(--k-radius); color: var(--k-text-3); white-space: nowrap; flex: none;
+}
+.k-abtn:hover { color: var(--k-text); background: var(--k-row-marked); }
+.k-abtn[aria-pressed="true"] { color: var(--k-text); background: var(--k-bg-chip); }
+.k-abtn[data-disabled], .k-abtn[data-disabled]:hover { color: var(--k-disabled); background: none; }
+.k-abtn-label { padding-inline: var(--k-luft-05); }
+/* an action named in prose (empty states): key chip + underlined label */
+.k-ahint { height: auto; min-width: 0; padding: 0; gap: var(--k-luft-1); color: var(--k-text); vertical-align: baseline; }
+.k-ahint:hover { background: none; }
+.k-ahint .k-abtn-label { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+
+/* one visible row; what wraps below it is clipped and listed by the "more" button */
+.k-toolbar { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: var(--k-h-chip); }
+.k-toolbar-items {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--k-luft-05); row-gap: var(--k-luft-2);
+  position: relative; height: var(--k-h-chip); min-width: 0; flex: 0 1 auto; overflow: hidden;
+}
+.k-toolbar-sep { width: var(--k-hair); height: var(--k-luft-2); margin-inline: var(--k-luft-05); background: var(--k-divider); flex: none; }
+.k-toolbar-more { margin-left: var(--k-luft-05); }
+.k-tab-wrap { display: inline-flex; align-items: center; height: 100%; min-width: 0; }
+.k-tab-close { visibility: hidden; }
+.k-tab-wrap:hover .k-tab-close, .k-tab-wrap[data-selected] .k-tab-close { visibility: visible; }

@@ -36,3 +36,7 @@
 
 .term-search { flex: 1 1 var(--k-luft-11); }
 .term-search-count { flex: none; color: var(--k-text-3); }
+
+/* the shell toolbar keeps a reserve in the header (see logs.css): reconnect, copy mode and
+   "more" must stay one click away in a narrow pane */
+.pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Shell"]) { min-width: calc(4 * var(--k-h-chip)); }

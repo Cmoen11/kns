@@ -18,6 +18,7 @@ import { flushPersisted } from "./store/persist";
 import { initSettings } from "./store/settings";
 import { flash } from "./store/status";
 import { announce } from "./ui/live";
+import { openMenu } from "./ui/menu";
 import { toast } from "./ui/toast";
 // eager action handlers (keys must work before any lazy chunk loads)
 import "./ui/actions";
@@ -58,11 +59,15 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("contextmenu", (e) => {
   const t = e.target;
   if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
+  // a view or the pane header that opened its own menu (openMenu) has already prevented the default
+  const handled = e.defaultPrevented;
   e.preventDefault();
-  // right-click in a pane opens the same menu as Shift+F10 (§11.10); the pointerdown already
-  // moved pane focus. A terminal keeps its own selection behaviour.
-  if (t instanceof Element && t.closest(".pane") && !t.closest(".xterm") && !engine.snapshot().scopes.includes("menu")) {
-    engine.run("menu.open", { source: "pointer" });
+  // right-click in a pane opens the same menu as Shift+F10 (§11.10), at the pointer. The
+  // pointerdown already moved pane focus, and a view's own onContextMenu (React handlers run
+  // before this listener) has moved its cursor to the clicked row. A terminal keeps its own
+  // selection behaviour.
+  if (!handled && t instanceof Element && t.closest(".pane") && !t.closest(".xterm") && !engine.snapshot().scopes.includes("menu")) {
+    openMenu({ at: { x: e.clientX, y: e.clientY } });
   }
 });
 

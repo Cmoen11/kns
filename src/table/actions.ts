@@ -75,6 +75,9 @@ registerActions({
     enabled: () => inMenu() || m()?.selectedCol != null || "select a column first",
   },
 
+  // no key by default: the column header's menu and the palette
+  "column.hide": { run: () => m()?.hideSelected(), enabled: () => m()?.canHideSelected() ?? "no table" },
+
   "view.columns": () => m()?.toggleColumns(),
   "columns.close": () => m()?.closeColumns(),
   "columns.moveDown": () => m()?.menuMove(1),
@@ -86,7 +89,8 @@ registerActions({
   "columns.fit": () => m()?.menuFit(),
   "columns.reset": () => m()?.menuReset(),
 
-  "mark.toggle": { run: () => m()?.toggleMark(), enabled: hasRow },
+  // a click on a row's checkbox (or "mark" in its menu) stays on that row; Space moves on
+  "mark.toggle": { run: (ctx) => m()?.toggleMark(ctx.source !== "pointer" && ctx.source !== "menu"), enabled: hasRow },
   "mark.range": {
     run: (ctx) => m()?.markRange(ctx.chord?.endsWith("Down") ? 1 : ctx.chord?.endsWith("Up") ? -1 : 0),
     enabled: hasRow,

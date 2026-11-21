@@ -87,8 +87,9 @@ export const TableRow = memo(function TableRow(p: RowProps) {
       data-appended={p.appended || undefined}
       style={{ transform: `translateY(${p.top}px)`, width: p.width }}
     >
+      {/* the checkbox: drawn by CSS (hover, cursor, marked); the body delegates its click */}
       <span className="tbl-gutter" aria-hidden="true">
-        {p.marked && <span className="tbl-mark" />}
+        <span className="tbl-check" />
       </span>
       {cols.map((c) => {
         const s = c.spec;
@@ -110,6 +111,14 @@ export const TableRow = memo(function TableRow(p: RowProps) {
               <span className="truncate">{text.slice(0, -MIDDLE_TAIL)}</span>
               <span className="tbl-tail">{text.slice(-MIDDLE_TAIL)}</span>
             </>
+          );
+        } else if (s.id === "@ns" && row.namespace) {
+          // Alt+click on the namespace scopes the pane to it (delegated by the body: data-ns); a
+          // plain click selects the row like anywhere else, and the row menu has the same entry
+          body = (
+            <span className="truncate tbl-ns" data-ns={row.namespace} title={`${row.namespace} (Alt+click: show only this namespace)`}>
+              {marked(text, ranges)}
+            </span>
           );
         } else body = <span className={s.role === "age" ? undefined : "truncate"}>{marked(text, ranges)}</span>;
         return (

@@ -1,7 +1,7 @@
 // Column menu (docs/ux.md §12.2 overrides, Ctrl/⌘+Shift+M): hide, pin, reorder, fit and width
 // per column, stored per kind. A small in-pane overlay; every key is a `columns.*` action.
 import { useEffect, useRef } from "react";
-import { LAYERS, useScopeLayer } from "../foundation";
+import { LAYERS, runAction, useScopeLayer, type ActionId } from "../foundation";
 import type { ScopeLayer } from "../actions/scopes";
 import type { ColumnPrefs } from "../types";
 import { Hint } from "../ui";
@@ -16,6 +16,8 @@ export function ColumnMenu({ model, display, prefs }: { model: TableModel; displ
   const list = useRef<HTMLDivElement>(null);
   const shown = new Map(display.fit.cols.map((c) => [c.spec.id, c]));
   const index = model.menuIndex;
+  // every hint is its action, run through the engine for this pane (the keys do the same)
+  const run = (id: ActionId) => () => void runAction(id, { pane: model.pane });
 
   useEffect(() => {
     list.current?.querySelector('[data-focus="true"]')?.scrollIntoView({ block: "nearest" });
@@ -41,8 +43,16 @@ export function ColumnMenu({ model, display, prefs }: { model: TableModel; displ
               data-off={hidden || undefined}
               onClick={() => model.menuMove(i - model.menuIndex)}
             >
-              <span className="tbl-gutter" aria-hidden="true">
-                {!hidden && <span className="tbl-mark" />}
+              {/* the checkbox: a click on it shows or hides the column; the rest of the row selects it */}
+              <span
+                className="tbl-gutter tbl-colmenu-check"
+                aria-hidden="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  runAction("columns.toggle", { pane: model.pane, before: () => model.menuMove(i - model.menuIndex) });
+                }}
+              >
+                <span className="tbl-check" data-on={!hidden || undefined} />
               </span>
               <span className="tbl-colmenu-name truncate">{s.title}</span>
               {pinned && <span className="t-label">PIN</span>}
@@ -53,15 +63,15 @@ export function ColumnMenu({ model, display, prefs }: { model: TableModel; displ
         })}
       </div>
       <div className="tbl-colmenu-hints">
-        <Hint action="columns.toggle" label="show/hide" onClick={() => model.menuToggle()} />
-        <Hint action="columns.pin" label="pin" onClick={() => model.menuPin()} />
-        <Hint action="columns.reorderDown" label="down" onClick={() => model.menuReorder(1)} />
-        <Hint action="columns.reorderUp" label="up" onClick={() => model.menuReorder(-1)} />
-        <Hint action="column.wider" label="wider" onClick={() => model.menuResize(1)} />
-        <Hint action="column.narrower" label="narrower" onClick={() => model.menuResize(-1)} />
-        <Hint action="columns.fit" label="fit" onClick={() => model.menuFit()} />
-        <Hint action="columns.reset" label="reset" onClick={() => model.menuReset()} />
-        <Hint action="columns.close" label="close" onClick={() => model.closeColumns()} />
+        <Hint action="columns.toggle" label="show/hide" onClick={run("columns.toggle")} />
+        <Hint action="columns.pin" label="pin" onClick={run("columns.pin")} />
+        <Hint action="columns.reorderDown" label="down" onClick={run("columns.reorderDown")} />
+        <Hint action="columns.reorderUp" label="up" onClick={run("columns.reorderUp")} />
+        <Hint action="column.wider" label="wider" onClick={run("column.wider")} />
+        <Hint action="column.narrower" label="narrower" onClick={run("column.narrower")} />
+        <Hint action="columns.fit" label="fit" onClick={run("columns.fit")} />
+        <Hint action="columns.reset" label="reset" onClick={run("columns.reset")} />
+        <Hint action="columns.close" label="close" onClick={run("columns.close")} />
       </div>
     </div>
   );

@@ -4,6 +4,7 @@
 import { engine } from "../keys";
 import { clusterStore } from "../store/cluster";
 import { layoutStore, getWorkspace } from "../store/layout";
+import { getSelection, onAnySelection } from "../store/selection";
 import { viewOf } from "../store/workspace";
 import { scopesOf, subscribePaneScopes, subscribeViews } from "../views/registry";
 
@@ -31,6 +32,16 @@ export function initScopeSync(): void {
   // discovery decides namespaced / scalable / flux
   clusterStore.subscribe((s, p) => {
     if (s.aliases !== p.aliases) syncScopes();
+  });
+  // `enabled` of row actions reads the selection ("no row selected"): hints and buttons must
+  // follow when a pane gains or loses its cursor row or its marks, whoever published it
+  const shapes = new Map<string, string>();
+  onAnySelection((pane) => {
+    const s = getSelection(pane);
+    const shape = `${s.focused ? 1 : 0}:${s.marked.length}`;
+    if (shapes.get(pane) === shape) return;
+    shapes.set(pane, shape);
+    if (getWorkspace()?.focused === pane) engine.invalidate();
   });
   subscribePaneScopes(syncScopes);
   subscribeViews(syncScopes);

@@ -54,12 +54,14 @@ export interface DocUi {
   vim: boolean;
   /** vim's half-typed command ("2d"), shown in the pane header */
   vimKeys: string;
+  /** "fold all" is on (the toolbar's pressed state) */
+  folded: boolean;
 }
 
 export const EMPTY_UI: DocUi = Object.freeze({
   loading: false, loadError: null, dirty: false, secret: false, searchInput: false, query: "", searchMode: "text" as SearchMode,
   searchError: null, matches: 0, current: -1, selection: false, cursors: 1, apiError: null, diffGutter: false, revealed: 0,
-  discardAsk: false, review: null, canEdit: null, vim: false, vimKeys: "",
+  discardAsk: false, review: null, canEdit: null, vim: false, vimKeys: "", folded: false,
 });
 
 const store = createStore<Record<PaneId, DocUi>>(() => ({}));
@@ -127,6 +129,8 @@ export interface DocController {
   addCursor(dir: 1 | -1): void;
   moveLine(dir: 1 | -1): void;
   leave(): void;
+  /** leaves the edit at once (asks when dirty): vim's :q and a click on the leave button */
+  quit(): void;
   discard(): void;
   stay(): void;
   apply(): void;

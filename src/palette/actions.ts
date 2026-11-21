@@ -7,6 +7,7 @@ import {
   setNamespaceAllPanes, switchContext, type ActionContext,
 } from "../foundation";
 import { contextFlags } from "../store/settings";
+import { takeMenuRequest } from "../ui";
 import { setProtected } from "./context";
 import { nameAndSlot, saveLayoutDirect, saveViewDirect } from "./favourites/save";
 import { parseSlot } from "./favourites/slots";
@@ -63,8 +64,10 @@ registerActions({
   "picker.toggleNsFavourite": extra("pin"),
   "picker.toggleProtected": extra("protect"),
   "menu.open": () => {
-    if (isOverlayOpen("palette.menu")) return dismiss();
-    open("palette.menu", LAYERS.menu);
+    // a pointer request (right-click, a "more" button) says where and what; it always opens
+    const request = takeMenuRequest();
+    if (!request && isOverlayOpen("palette.menu")) return dismiss();
+    open("palette.menu", LAYERS.menu, request);
   },
 
   // ── context (§8.2) ──

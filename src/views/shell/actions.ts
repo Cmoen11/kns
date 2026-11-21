@@ -4,9 +4,10 @@ import {
   CORE_PODS, currentContext, flash, focusedPane, openView, paneView, registerActions, registerViewActions, tableView, toasts,
   type ActionContext,
 } from "../../foundation";
-import { cursorForward, forwardMeta, getForwards, moveCursor, refreshForwards, setCursor, stopForward } from "./forwards";
-import { openForwardDialog, openShell, reconnect, selectionTarget } from "./open";
-import { forwardHost } from "./ports";
+import { stopSession } from "./end";
+import { cursorForward, forwardMeta, getForwards, moveCursor, openExternal, refreshForwards, setCursor, stopForward } from "./forwards";
+import { openForwardDialog, openShell, reconnect, selectionTarget, switchContainer } from "./open";
+import { forwardHost, forwardUrl } from "./ports";
 import { isShellView } from "./session-refs";
 import { closeSearch, getQuery, getRuntime, getSession, isLive, openSearch } from "./state";
 
@@ -73,6 +74,23 @@ registerActions({
   "terminal.copyMode": () => {
     const id = liveId();
     if (id) getRuntime()?.enterCopy(id);
+  },
+  // the exec closes, the scrollback stays; Enter (terminal.reconnect) starts it again
+  "terminal.end": {
+    when: () => liveId() !== undefined,
+    run: () => {
+      const s = getSession(liveId());
+      return s ? stopSession(s) : undefined;
+    },
+  },
+  // another container of the same pod: a new session (beside a live shell, in place of an ended one)
+  "terminal.container": {
+    when: () => isShellView(paneView()),
+    enabled: () => {
+      const v = paneView();
+      return (isShellView(v) && v.target.by === "object") || "no pod yet";
+    },
+    run: () => switchContainer(),
   },
 
   // COPY mode (a capturing layer pushed by enterCopy)
@@ -150,6 +168,13 @@ registerActions({
     run: () => {
       const f = cursorRow();
       return f ? stopForward(f) : undefined;
+    },
+  },
+  "pf.openBrowser": {
+    enabled: hasRow,
+    run: () => {
+      const f = cursorRow();
+      return f ? openExternal(forwardUrl(f)) : undefined;
     },
   },
   "pf.copyAddress": {

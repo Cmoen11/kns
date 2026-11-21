@@ -25,6 +25,25 @@
 .tl-value { flex: none; color: var(--k-text); font-variant-numeric: tabular-nums; }
 .tl-row .k-keys { flex: none; }
 
+/* Row buttons (mouse parity). Their space is always there, so nothing shifts; they show on the
+   hovered row and on the cursor row. A value that can change is a button itself. */
+.tl-reveal { visibility: hidden; }
+.tl-row:hover .tl-reveal, .tl-row[data-focus] .tl-reveal { visibility: visible; }
+.tl-acts { display: inline-flex; align-items: center; gap: var(--k-luft-05); flex: none; }
+.tl-row .k-abtn[data-act="prev"], .tl-row .k-abtn[data-act="next"] { margin-inline: calc(-1 * var(--k-luft-1)); }
+.tl-valuebtn, .tl-keybtn {
+  display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none;
+  height: var(--k-h-chip); padding-inline: var(--k-luft-1); border-radius: var(--k-radius); cursor: pointer;
+}
+.tl-valuebtn { justify-content: center; min-width: var(--k-luft-8); }
+.tl-row:hover .tl-valuebtn, .tl-row:hover .tl-keybtn { background: var(--k-bg-chip); }
+.tl-valuebtn:hover, .tl-keybtn:hover { color: var(--k-text); box-shadow: inset 0 0 0 var(--k-hair) var(--k-frame); }
+.tl-nokey { color: var(--k-text-3); }
+/* on / off: the square of the mark gutter, filled when on (shape first, the word says it too) */
+.tl-switch { width: var(--k-glyph-quiet); height: var(--k-glyph-quiet); box-shadow: inset 0 0 0 var(--k-hair) var(--k-text-3); flex: none; }
+.tl-switch[data-on] { background: var(--k-mark); box-shadow: none; }
+.tl-scroll[data-click="open"] .tl-row.row { cursor: pointer; }
+
 /* home: name, then a narrow muted column */
 .tl[data-view="home"] .tl-cell + .tl-cell { flex: 0 1 auto; max-width: 50%; }
 /* messages: fixed time column, then the text */
@@ -53,3 +72,5 @@
 .rebind-note { color: var(--k-text-2); }
 .rebind-note[data-kind="warn"] { color: var(--k-st-warn); }
 .rebind-note[data-kind="error"] { color: var(--k-st-error); }
+/* aliases: the column labels line up with rows that reserve room for their two buttons */
+.tl[data-view="aliases"] .tl-head { padding-right: calc(var(--k-luft-15) + var(--k-luft-2) + 2 * var(--k-h-chip) + var(--k-luft-05)); }

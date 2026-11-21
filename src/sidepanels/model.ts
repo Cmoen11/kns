@@ -44,6 +44,8 @@ export interface PanelRow {
   open?: () => unknown;
   /** headers: X stops everything in the section */
   stopAll?: () => unknown;
+  /** headers: the section can be emptied (Finished: C); shows the clear button */
+  clearable?: boolean;
 }
 
 export const headerKey = (section: string): string => `h:${section}`;

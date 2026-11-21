@@ -2,7 +2,7 @@
 // bottom-row count of everything live. Eager and tiny.
 import { useEffect } from "react";
 import { engine } from "../keys";
-import { Glyph } from "../ui";
+import { actionTitle, Glyph, useActionState } from "../ui";
 import { refreshForwards } from "../views/shell/forwards";
 import { useLiveCounts } from "./activity";
 import type { Side } from "./model";
@@ -24,8 +24,9 @@ const keepFocus = (e: { preventDefault(): void }): void => e.preventDefault();
 /** Titlebar, far left: shows / hides the context sidebar. */
 export function SidebarToggle() {
   const shown = useShown("left");
+  const state = useActionState("sidebar.toggle");
   return (
-    <button type="button" className="side-toggle" tabIndex={-1} onMouseDown={keepFocus} aria-pressed={shown} title="Context sidebar" aria-label="Context sidebar" onClick={() => engine.run("sidebar.toggle", { source: "pointer" })}>
+    <button type="button" className="side-toggle" tabIndex={-1} onMouseDown={keepFocus} aria-pressed={shown} title={actionTitle(state, "Context sidebar")} aria-label="Context sidebar" onClick={() => engine.run("sidebar.toggle", { source: "pointer" })}>
       <PanelIcon side="left" open={shown} />
     </button>
   );
@@ -35,8 +36,9 @@ export function SidebarToggle() {
 export function ActivityToggle() {
   const shown = useShown("right");
   const { total, broken } = useLiveCounts();
+  const state = useActionState("activity.toggle");
   return (
-    <button type="button" className="side-toggle t-ui" tabIndex={-1} onMouseDown={keepFocus} aria-pressed={shown} title="Activity" aria-label={`Activity, ${total} live`} onClick={() => engine.run("activity.toggle", { source: "pointer" })}>
+    <button type="button" className="side-toggle t-ui" tabIndex={-1} onMouseDown={keepFocus} aria-pressed={shown} title={actionTitle(state, "Activity")} aria-label={`Activity, ${total} live`} onClick={() => engine.run("activity.toggle", { source: "pointer" })}>
       {broken && <Glyph state="warn" />}
       {total > 0 && <span className="num">{total}</span>}
       <PanelIcon side="right" open={shown} />
