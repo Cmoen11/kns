@@ -1,0 +1,142 @@
+// The rows of the settings view (docs/ux.md §11.10): Appearance, Keys, Contexts, Safety, Logs,
+// then the keymap. Each row knows how to change itself; the view only moves a cursor.
+import { registry, type ActionDef } from "../../actions";
+import { engine, isRebindable, keymap, platform } from "../../keys";
+import { ZOOM_STEPS, contextFlags, setContextFlags, setSettings } from "../../store/settings";
+import type { Mode, Settings, Theme } from "../../types";
+import { confirm } from "../../ui";
+import type { ItemRow, ListRow } from "./list-model";
+
+const THEMES: readonly { value: Theme; label: string }[] = [
+  { value: "gronn", label: "Grønn" },
+  { value: "lilla", label: "Lilla" },
+  { value: "noytral", label: "Nøytral" },
+];
+const MODES: readonly { value: Mode; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "lys", label: "Light" },
+  { value: "mork", label: "Dark" },
+];
+const ROWS: readonly { value: 20 | 28; label: string }[] = [
+  { value: 20, label: "Compact 20" },
+  { value: 28, label: "Roomy 28" },
+];
+const MONO: readonly { value: Settings["mono"]; label: string }[] = [
+  { value: "geist", label: "Geist Mono" },
+  { value: "jetbrains", label: "JetBrains Mono" },
+];
+export const LOG_BUFFER_STEPS = [1000, 2000, 5000, 10000, 20000, 50000, 100000] as const;
+export const SCROLLBACK_STEPS = [1000, 2000, 5000, 10000, 50000, 100000] as const;
+
+/** The option `dir` steps from `current`, wrapping; a value between two steps snaps to the nearer one first. */
+export function stepOption<T>(options: readonly T[], current: T, dir: 1 | -1): T {
+  let i = options.indexOf(current);
+  if (i < 0 && typeof current === "number") {
+    i = 0;
+    for (let j = 1; j < options.length; j++) {
+      if (Math.abs((options[j] as number) - current) < Math.abs((options[i] as number) - current)) i = j;
+    }
+    return options[i];
+  }
+  return options[(Math.max(i, 0) + dir + options.length) % options.length];
+}
+
+function choice<T>(key: string, label: string, hint: string, options: readonly { value: T; label: string }[], current: T, set: (v: T) => void): ItemRow {
+  const values = options.map((o) => o.value);
+  const cycle = (dir: 1 | -1) => set(stepOption(values, current, dir));
+  return {
+    type: "item", key, cells: [label, hint],
+    value: options.find((o) => o.value === current)?.label ?? String(current),
+    change: () => cycle(1), cycle,
+  };
+}
+
+function toggle(key: string, label: string, hint: string, on: boolean, set: (on: boolean) => void): ItemRow {
+  return {
+    type: "item", key, cells: [label, hint], value: on ? "on" : "off",
+    change: () => set(!on),
+    // left = off, right = on
+    cycle: (dir) => {
+      if ((dir === 1) !== on) set(dir === 1);
+    },
+  };
+}
+
+const numbers = (steps: readonly number[]) => steps.map((n) => ({ value: n, label: n.toLocaleString("en-US") }));
+
+/** Turning protection off is itself tier 2: type the context name (§8.2). */
+async function setProtected(context: string, on: boolean): Promise<void> {
+  if (!on) {
+    const ok = await confirm({
+      tier: 2,
+      title: "Remove protection",
+      body: "Writes on this context will no longer ask for the resource name.",
+      facts: [{ label: "context", value: context }],
+      typeToConfirm: context,
+      confirmLabel: "Unprotect",
+    });
+    if (!ok) return;
+  }
+  setContextFlags(context, { protected: on });
+}
+
+export function keymapActions(): ActionDef[] {
+  return registry.list().filter((d) => d.built && !d.alias);
+}
+
+/** Rows for the current settings. `contexts` are the kube context names. */
+export function buildSettingsRows(s: Settings, contexts: readonly string[]): ListRow[] {
+  const rows: ListRow[] = [
+    { type: "group", key: "g:appearance", label: "Appearance" },
+    choice("theme", "Theme", "colours of the whole window", THEMES, s.theme, (theme) => setSettings({ theme })),
+    choice("mode", "Mode", "System follows the OS, live", MODES, s.mode, (mode) => setSettings({ mode })),
+    choice("zoom", "Zoom", "size of everything", ZOOM_STEPS.map((z) => ({ value: z, label: `${z}%` })), s.zoom, (zoom) => setSettings({ zoom })),
+    choice("rows", "Row height", "table rows", ROWS, s.rowHeight, (rowHeight) => setSettings({ rowHeight })),
+    choice("mono", "Mono font", "logs, YAML, terminal", MONO, s.mono, (mono) => setSettings({ mono })),
+    toggle("hints", "Key hints", "the hint row at the bottom", s.hints, (hints) => setSettings({ hints })),
+
+    { type: "group", key: "g:keys", label: "Keys" },
+    toggle("singleKeys", "Single-character keys", "off: only chords and named keys act", s.singleKeys, (singleKeys) => setSettings({ singleKeys })),
+    toggle("k9s", "k9s keys", "restores the k9s bindings that kns replaced", s.k9sMode, (k9sMode) => setSettings({ k9sMode })),
+  ];
+
+  if (contexts.length > 0) rows.push({ type: "group", key: "g:contexts", label: "Contexts" });
+  for (const c of contexts) {
+    const f = s.contexts[c] ?? contextFlags(c);
+    rows.push(
+      toggle(`ctx:${c}:protected`, `${c}: protected`, "every write asks for the name", f.protected, (on) => void setProtected(c, on)),
+      toggle(`ctx:${c}:readOnly`, `${c}: read-only`, "writes are disabled", f.readOnly, (readOnly) => setContextFlags(c, { readOnly })),
+    );
+  }
+
+  rows.push(
+    { type: "group", key: "g:safety", label: "Safety" },
+    // the kill switch has its own confirmed action; the row only asks for it
+    toggle("kill", "Kill", "delete pods with grace period 0", s.killEnabled, (on) => void engine.run("app.killSwitch", { source: "api", args: [on ? "on" : "off"] })),
+
+    { type: "group", key: "g:logs", label: "Logs" },
+    choice("logBuffer", "Log buffer", "lines kept per log pane", numbers(LOG_BUFFER_STEPS), s.logBufferLines, (logBufferLines) => setSettings({ logBufferLines })),
+    choice("scrollback", "Terminal scrollback", "lines kept per shell", numbers(SCROLLBACK_STEPS), s.termScrollback, (termScrollback) => setSettings({ termScrollback })),
+  );
+
+  const overrides = keymap.overrides();
+  let group = "";
+  for (const d of keymapActions()) {
+    if (d.group !== group) {
+      group = d.group;
+      rows.push({ type: "group", key: `g:keymap:${group}`, label: `Keymap · ${group}` });
+    }
+    const bindings = keymap.display(d.id, platform);
+    rows.push({
+      type: "item",
+      key: `key:${d.id}`,
+      cells: [d.label, d.command ? `:${d.command}` : ""],
+      keys: bindings,
+      value: overrides[d.id] ? "edited" : bindings.length === 0 ? "no key" : undefined,
+      search: `${d.label} ${d.id} ${d.group} ${d.command ?? ""} ${bindings.map((b) => b.join(" ")).join(" ")}`,
+      actionId: isRebindable(d) ? d.id : undefined,
+      title: d.id,
+    });
+  }
+  return rows;
+}

@@ -1,0 +1,53 @@
+/* Port-forward manager (docs/ux.md §13.5); row and header metrics from §11.2, §11.3, states from §9.4. */
+.pf-view {
+  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) var(--k-luft-8);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--k-bg-pane);
+}
+.pf-head, .pf-row {
+  display: grid;
+  grid-template-columns: var(--pf-cols);
+  align-items: center;
+  /* mark gutter 12 (cursor bar 2 + 8 + 2), right inset 8 */
+  padding: 0 var(--k-luft-15) 0 var(--k-luft-2);
+  white-space: nowrap;
+}
+.pf-head {
+  flex: none;
+  height: var(--k-h-col-header);
+  background: var(--k-bg-header);
+  border-bottom: var(--k-hair) solid var(--k-line);
+  color: var(--k-text-3);
+}
+.pf-head > span, .pf-cell { padding-inline: var(--k-luft-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pf-error { flex: none; padding: var(--k-luft-05) var(--k-luft-15); color: var(--k-st-error); }
+.pf-scroll { flex: 1; min-height: 0; overflow: auto; }
+.pf-rows { position: relative; width: 100%; }
+.pf-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--k-h-row);
+  color: var(--k-text-2);
+}
+.pf-row:hover { background: var(--k-row-hover); }
+.pf-row[data-focus] { background: var(--k-row-focus-idle); }
+.pf-view[data-pane-focused] .pf-row[data-focus] {
+  background: var(--k-row-focus);
+  box-shadow: inset var(--k-ring) 0 0 var(--k-accent);
+}
+.pf-name { color: var(--k-text); }
+.pf-age { color: var(--k-text-muted); }
+.pf-row[data-focus] .pf-age { color: var(--k-text-3); }
+.pf-state { display: flex; align-items: center; gap: var(--k-luft-1); }
+.pf-state .glyph { color: var(--k-node); }
+.pf-state .glyph[data-state="warn"], .pf-broken { color: var(--k-st-warn); }
+.pf-row[data-focus] .pf-broken { color: var(--k-text); }
+.pf-open { text-align: right; }
+.pf-open button { color: var(--k-text-3); visibility: hidden; }
+.pf-row:hover .pf-open button, .pf-row[data-focus] .pf-open button { visibility: visible; }
+.pf-open button:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }

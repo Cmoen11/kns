@@ -1,0 +1,399 @@
+# kns frontend: extension contract
+
+How features plug into the design system, the input engine and persistence. Spec: `docs/ux.md`.
+Everything here is exported from `src/actions`, `src/keys`, `src/store/*`, `src/ui`, `src/types`. Feature code imports the app-level API (§9-§15) from `src/foundation.ts`.
+
+Rules that are enforced by this layer:
+
+- No component hardcodes a key or adds a `keydown` listener for shortcuts. There is one window listener (`installKeys`, called in `main.tsx`). A shortcut is an **action** in the registry.
+- Components use only `--k-*` tokens (`src/styles/tokens.css`). No hex, no raw Tet variables.
+- An action that has no handler is `built: false`: hidden from hints, palette, help and menus, and its key is unbound.
+- Cluster text is untrusted: render it as text, never as HTML.
+
+## 1. Actions
+
+The full default keymap of ux.md §5.4 is data in `src/actions/keymap-data.ts`. Every id exists already; a feature makes it real by registering a handler.
+
+```ts
+// src/table/actions.ts  (small, imported eagerly by src/table/index.ts)
+import { registerActions } from "../actions";
+
+registerActions({
+  "res.describe": {
+    run: (ctx) => openDescribe({ beside: ctx.newPane }),     // ctx.newPane: 'right' | 'down' | null
+    enabled: () => hasCursorRow() || "no row selected",       // false / string = disabled + reason
+  },
+  "mark.clear": { when: () => marks.size > 0, run: clearMarks }, // when=false: key falls through
+  "namespace.favN": (ctx) => switchToSlot(ctx.digit!),       // N-families: one id, ctx.digit
+  "res.yaml": async (ctx) => (await import("../views/doc")).openYaml(ctx),  // heavy view: lazy inside run
+});
+```
+
+- **Register at module level in a small eager file.** Keys must work before a lazy chunk loads; do the `import()` inside `run`.
+- `registerActions` throws on an unknown id (ids are the `ActionId` union) and on alias ids. Re-registering replaces the handler (HMR/StrictMode safe). It returns an unregister function.
+- `when(ctx)` = applicability. False means "absent": not in hints, and the key goes to the next action bound to it. This is how the Esc ladder (§4.2) works: `search.close`, `select.clear`, `mark.clear`, `filter.clear`, `nav.back` all bind `Esc`.
+- `enabled(ctx)` = permission/state. False or a reason string keeps it visible but disabled; the key is consumed and the reason is shown (RBAC, "no row").
+- `write: true` actions are disabled automatically in read-only mode.
+- `ActionContext`: `{ id, source, newPane, chord, digit, args, repeat, event }`. `args` are the words after a `:` command.
+- Auto-repeat reaches only actions declared with `repeat: true` in the table.
+- Call `engine.invalidate()` when state read by `when`/`enabled` changes and the hint row should refresh.
+
+Run an action from code, the palette, a menu or a click. `engine.run` checks `built`, `when`, `enabled` and read-only, but **not** the scope: list what is runnable with `engine.available()` / `useAvailableActions()` and only run those.
+
+```ts
+import { engine } from "../keys";
+engine.run("res.describe", { source: "palette", newPane: "right" });
+engine.run("ui.zoom", { source: "command", args: ["125"] });   // ":ui 125"
+```
+
+`ActionDef` (registry entry) = spec `Action` + `label`, `group`, `command`, `scopes`, `repeat`, `alias`, `order`. `registry.list()` gives all of them (palette, help, `:` command lookup via `def.command`).
+
+Adding a new action: add a row in `keymap-data.ts` (`a(id, scopes, keys, label, opts)`), then run `pnpm test`. The collision test fails if the key collides inside a scope segment.
+
+## 2. Scopes
+
+A binding is live when one of the action's scopes is in the active **chain** (most specific first). The chain is: pushed layers (top first), then the focused pane's base scopes, then `global`.
+
+The focused pane sets the base chain, and the foundation does it (`src/panes/scope-sync.ts`, synchronously on every focus and view change). **Features never call `engine.setBaseScopes`** and never build a chain by hand. The chain is `viewScopes(info)` of the focused view:
+
+```ts
+// table pods:    viewScopes({ kind: "table", table: { resource: "pods", namespaced: true } })
+// doc in edit:   viewScopes({ kind: "doc", format: "yaml", mode: "edit" })  -> ["edit"], mode EDIT
+// live shell:    viewScopes({ kind: "shell", live: true })                  -> ["term"], mode TERM
+```
+
+What is not in the `ViewState` (a shell is live, the cursor row is Flux-managed) is added with `setPaneScope` (§10).
+
+Overlays, inputs and sticky modes push a layer and pop it when they close:
+
+```tsx
+import { LAYERS } from "../actions";
+import { useScopeLayer, engine } from "../keys";
+
+function Palette() { useScopeLayer(LAYERS.palette); ... }        // component lifetime
+const pop = engine.pushScope(LAYERS.resize); /* ... */ pop();     // imperative
+```
+
+| Layer | `below` | Meaning |
+|---|---|---|
+| `filterInput`, `searchInput`, `command`, `palette`, `picker*`, `help`, `columns` | `chords` | Only Ctrl/Alt/Cmd chords and F-keys reach the panes below (§5.2) |
+| `dialog`, `dialogDiscard`, `menu` | `none` | Nothing below is reachable |
+| `move`, `resize`, `copy` | `none` + `capture` | Sticky modes: take every key even while focus is in a terminal or editor; unbound keys are swallowed |
+| `keymapEditor` | `all` | Adds keys on top |
+
+Input rules the engine applies by itself (§5.2, §5.3):
+
+- Focus in an `<input>`, `<textarea>` or contenteditable: typed characters and text-editing chords (`Ctrl/⌘+A/C/X/V/Z`, word-delete, word-move) always go to the element. Arrows/Home/End/Backspace/Delete can only be claimed by the **top pushed layer** (e.g. `list.down` in the palette, `filter.chipRemove` when its `when` holds). So every text input needs its own layer.
+- A view that uses single keys must not keep focus inside a contenteditable, or its keys are typed instead of run. The read-only doc view and REVIEW need CodeMirror `EditorView.editable.of(false)` (not only `readOnly`); only EDIT is editable.
+- TERM (`mode: "TERM"`): everything goes to xterm except the §5.3 list (leader, `Ctrl+Shift+letter`, `Ctrl+1..9`, `Alt+arrows`, ... on Windows; every `⌘` chord on macOS) and the `term` scope's own chords.
+- Leader (`pane.leader`, `Ctrl+.` / `⌘.`): sequences `leader x`. No timeout, Ctrl/⌘ ignored on the next key, the next key is always consumed, `Esc` cancels. Other sequences time out after 1s.
+- `+` prefix: `registerActions(newPanePrefixHandlers())` once split works. The next action must have `opens: 'view'` and gets `ctx.newPane`; anything else cancels with a message.
+- Setting "single keys off" disables character keys everywhere.
+
+## 3. Reading bindings and state
+
+```tsx
+import { Keys, KeyChip, Hint } from "../ui";
+import { useBindings, useHints, useAvailableActions, useKeyState, engine } from "../keys";
+
+<Keys action="res.describe" />            // chips for the live binding; nothing if unbound
+<Hint action="filter.open" label="filter" />
+const bindings = useBindings("pane.splitRight");   // [["Ctrl+.", "r"]], leader expanded, alias rows included
+const hints = useHints();                 // AvailableAction[] for the bottom row, in hint order
+const all = useAvailableActions();        // built + applicable now, with enabled/reason (palette, ?, menu)
+const { mode, pending, leader, pendingSince, prefix, scopes } = useKeyState();  // badge, which-key
+engine.continuations();                   // after the leader: [{ chord, action }] for the which-key panel
+engine.on((e) => ...);                    // run | blocked | message | error
+```
+
+Keymap editor: `keymap.bindings(id, platform)`, `setKeymapOverride(id, { win: [["F2"]] })` (`[]` unbinds, `undefined` resets), `conflictsFor(keymap, registry, id, binding, platform)`, `isAssignable(chord, platform)`, `isRebindable(def)`, `canonicalChord(str)`, `normalizeEvent(e, platform)` to capture a key. Layering is defaults < k9s preset (`settings.k9sMode`) < user overrides.
+
+Chord strings: `[Ctrl+][Alt+][Shift+][Cmd+]key`. Bare letters are case-sensitive (`g`, `G`), symbols never carry Shift (`?`, `Ctrl+.`), named keys: `Enter Esc Tab Space Backspace Delete Insert Up Down Left Right Home End PgUp PgDn Menu F1..F12`. Matching is by produced character (§5.1); AltGr is text.
+
+## 4. Persistence
+
+One persisted store = one backend key = one JSON file `{ schema, data }`. State must be plain JSON (keep functions outside the store).
+
+```ts
+import { persistedStore, PERSIST_KEYS, type PersistedSlice } from "../store/persist";
+import { useStore } from "zustand";
+
+type S = PersistedSlice<"favorites" | "layouts" | "nsSlots">;
+export const favStore = persistedStore<S>({
+  key: PERSIST_KEYS.favorites,
+  version: 1,
+  defaults: () => ({ favorites: [], layouts: [], nsSlots: {} }),
+  sanitize: (data, d) => ({ ...d, ...validate(data) }),   // validate field by field; throw to reject
+});
+export const useFavorites = <T,>(sel: (s: S) => T) => useStore(favStore, sel);
+favStore.setState((s) => ({ favorites: [...s.favorites, fav] }));   // debounced save (500ms)
+await favStore.hydrated;                                             // first load done
+```
+
+- No save happens before the first load; `setState` calls made earlier are replayed on top of the loaded state.
+- Bad JSON, unknown schema or a throwing `sanitize` gives defaults and keeps the old value under `<key>.bak`.
+- `flushPersisted()` runs on `pagehide`. Keys: `settings`, `keymap`, `workspaces`, `favorites`, `columns` (`PERSIST_KEYS`).
+
+Settings: `useSettings((s) => s.rowHeight)`, `getSettings()`, `setSettings({ theme: "lilla" })`, `setContextFlags(ctx, { protected: true })`, `contextFlags(ctx)`, `stepZoom(1 | -1 | 0)`. Call `setActiveContext(name)` on connect / context switch so read-only mode follows the context.
+
+## 5. Tokens and styles
+
+- `<html data-tema data-modus data-flate="skjerm" data-mono data-rows>` is set by `src/store/appearance.ts` (before first paint via `src/boot.ts`). Mode `system` follows `prefers-color-scheme` live.
+- Colours, type sizes, spacing, sizes: `--k-*` only (`tokens.css` = ux.md §9.2 plus `--k-type-mono`, `--k-h-control`, `--k-ring`, `--k-hair`). Spacing is `--k-luft-*`.
+- Text styles are classes from `base.css` (ux.md §10): `t-cell t-row t-body t-palette-input t-ui t-hint t-ui-multi t-crumb t-input t-label t-colhead t-button t-dialog-title t-title t-mono`. Helpers: `truncate num sr-only selectable`.
+- Row-state contract (tokens.css): `.row[data-marked]`, `.row[data-focus]`, `.cell[data-delta]`, `.line[data-match-current]`, `.status-word`, `.muted`, `.glyph`, `.level`.
+- Row height: `var(--k-h-row)` (20 or 28). Mono font: `var(--k-font-mono)`.
+- No animations or transitions (§16). Focus ring is global (`:focus-visible`, 2px inset).
+- Scrim-relative sizes: inside a fixed overlay use `%`, not `vw`/`vh` (viewport units overshoot under CSS zoom).
+- Zoom: `applyZoom` uses the Tauri webview zoom when allowed, else CSS `zoom` on `<html>`. When mixing `getBoundingClientRect`/pointer coordinates with CSS lengths, divide by `zoomFactor()`.
+
+## 6. Primitives (`src/ui`)
+
+| Export | Use |
+|---|---|
+| `Button` | `variant` primary/secondary/tertiary, `action` shows that action's key chip |
+| `BarInput`, `Field`, `Checkbox`, `RadioGroup` | 20px bar input (label, `chip`, `error`), 32px dialog field, Tet checkbox/radio |
+| `Dialog`, `Facts` | 400px modal: focus trap, focus return, `dialog.*` keys, `confirmDisabled` |
+| `confirm(opts)`, `objectFacts`, `DialogHost` | confirm tiers 1–3 incl. type-to-confirm and delete options |
+| `toast`, `toasts`, `ToastHost`, `useErrorOverflow`, `useMessageLog` | toasts, undo, sticky errors, message log |
+| `KeyChip`, `Keys`, `Hint` | key chips from the live keymap |
+| `FilterChip`, `Tabs`, `EmptyState` | filter chip, fold/zoom tab strip, empty state |
+| `Glyph`, `GlyphSprite`, `Nodelinje` | status glyphs (§9.5), watch/empty-state nodelinje |
+| `announce`, `LiveRegion` | the one aria-live region |
+
+```ts
+const r = await confirm({
+  tier: 2, title: "Delete deployment", typeToConfirm: "web", delete: true,
+  facts: objectFacts({ kind: "Deployment", name: "web", namespace: "personlig", context: "default" }),
+});
+if (r) await backend.deleteObject(ref, { propagation: r.propagation, gracePeriodSeconds: r.force ? 0 : undefined });
+
+toast({ kind: "ok", text: "Scaled web to 3", undo: () => backend.scale(ref, 2) });  // 10s, owns Ctrl/⌘+Z
+toasts.error("Forbidden: pods is read-only");                                       // stays until Ctrl/⌘+Shift+X
+```
+
+`App.tsx` mounts `GlyphSprite`, `DialogHost`, `ToastHost`, `OverlayHost` and `LiveRegion` around the frame (titlebar, pane tree, bottom row).
+
+## 7. Built by this layer
+
+`dialog.confirm/cancel/nextField/previousField/radioUp/radioDown/toggle`, `toast.dismiss`, `undo.lastAction`, `ui.zoomIn/zoomOut/zoomReset`, `ui.zoom`, `app.theme`, `app.mode`, `app.density`, `app.readOnly`, `app.killSwitch`, `hints.toggle`.
+
+Built by the shell and pane layer (F2, `src/panes/actions.ts`): `pane.newPrefixRight/Down`, `open.newPaneRight/Down`, `pane.splitRight/Down`, `pane.focusLeft/Down/Up/Right`, `pane.next`, `pane.previous`, `pane.last`, `pane.focusN`, `pane.moveLeft/Down/Up/Right`, `pane.moveMode`, `move.target*`, `move.insert*`, `move.swap`, `move.cancel`, `pane.resizeLeft/Down/Up/Right`, `pane.resizeMode`, `resize.step*`, `resize.fine*`, `resize.done`, `pane.zoom`, `pane.equalize`, `pane.equalizeAll`, `pane.flipSplit`, `pane.followToggle`, `pane.close`, `pane.closeOthers`, `pane.reopenClosed`, `history.back/forward/last`, `nav.back`, `nav.crumbUp`, `conn.reconnect`, `window.fullscreen`, and inside Tauri only `window.close` and `app.quit`.
+
+Everything else is `built: false` until a feature registers it. Who owns what is in §9.
+
+## 8. Deviations from the ux.md §5.4 table
+
+- **Split ids.** Compressed rows got one id per direction (`pane.focusLeft`, `move.targetLeft`, `resize.stepLeft`/`fineLeft`, `columns.moveDown`/`reorderUp`, `settings.moveDown`/`cyclePrev`, `copy.down`/`top`/`search`, `list.down`/`up`, `filter.chipFocusLeft`, `picker.moveSlotUp`, `dialog.radioUp`, `terminal.scrollPageUp`, `editor.addCursorAbove` ...). N-families stay one id with `ctx.digit`.
+- **Alias rows** add a key in a narrower scope to another action: `pane.nextTab`/`pane.previousTab` (`Tab` only in NORMAL; `F6` is global), `nav.scrollLeftH`/`nav.scrollRightL` (`h`/`l` only on kinds without logs), `logs.fullscreen` (`f` = `pane.zoom`). Register the target only.
+- **Added ids:** `filter.apply`/`filter.cancel` (Enter/Esc in filter and search inputs), `search.close`/`select.clear` (Esc ladder steps 5–6), `ui.zoom` (`:ui`), `keymap.resetAll` (`:keys reset`), `columns.close` (`Esc`/`Enter` in the column menu), `pane.newPrefixDown` lives in the `newpane` scope with key `+` (shown as `+` while NEW → is active).
+- **Added keys and scopes:** `doc.copy` also binds `Ctrl/⌘+C` (§13.1), `copy.name` also covers `containers` (§12.5), `terminal.copy` also covers `term.placeholder` (an ended shell's scrollback).
+- **The column menu layer** is `columns` only (no `olist`), with `below: chords`, so `Ctrl/⌘+Shift+M` toggles it shut.
+- **Not in the keymap:** "open a forward in the browser" (pointer-only button in the manager; the spec has no id for it), keys for `home.open` and `messages.open` (`:home`, `:errors` only), keyboard scrolling in REVIEW.
+- **`nav.bottom` is not bound in logs**; `G`/`End` there is `logs.resumeFollow` (same key in the spec).
+- **`context.protect`** is command-only; `Ctrl/⌘+T` in the context picker is `picker.toggleProtected`.
+- **`filter.open`** also covers the `list` scope (home, aliases); `open.newPaneRight/Down` also cover `containers` and `list`.
+- **Port-forwards view** uses the `list` scope, not `table`.
+- **TERM keeps** `Ctrl+Insert`, `Shift+Insert` and `Shift+F6` in addition to the §5.3 list.
+- **k9s-mode on Windows:** `aliases.show` becomes `Ctrl+A` only, so `mark.all` can move to `Ctrl+Shift+A` as §5.7 says.
+- Intentional shared keys are listed in `INTENTIONAL_SHARED` (Esc ladder; `c` cordon over copy-name on nodes).
+
+## 9. Feature directories
+
+Each feature owns one directory and edits nothing outside it. Its `index.ts` exports `register()`, which `src/features.ts` calls once before the first render. `register()` registers view kinds, overlays and shell items, and imports the feature's own small eager actions file. Heavy code (CodeMirror, xterm, the table) is loaded lazily by the view registry or inside an action's `run`.
+
+Import everything from **`src/foundation.ts`**. It re-exports the APIs below plus the F1 ones (`registerActions`, `engine`, `toast`, `confirm`, `backend`, ...).
+
+| Directory | View kinds | Actions it registers |
+|---|---|---|
+| `src/table` | `table`, `containers` | `nav.down/up/top/bottom/pageUp/pageDown/scrollLeft/scrollRight`, `nav.open`, `filter.*`, `view.refresh/wide/columns`, `columns.*`, `column.*`, `sort.*`, `mark.*`, `copy.name/namespace/cell`, `namespace.all/use`, and `res.logs`/`res.logsPrevious` (they only open the logs view) |
+| `src/palette` | none (overlays) | `palette.open`, `command.open`, `palette.complete`, `list.*`, `context.pick`, `context.protect`, `namespace.pick`, `namespace.pickAllPanes`, `namespace.favN` (the slots live in its store), `fav.*`, `picker.*`, `menu.open`; also the which-key panel and the `:` command bar |
+| `src/views/doc` | `doc` | `res.describe`, `res.yaml`, `res.edit`, `secret.decode` (they read the selection store, or `view.pod` in a containers view), `doc.*`, `secret.reveal*`, `search.*`, `select.*`, `editor.*`, `review.*` |
+| `src/views/logs` | `logs` | `logs.*` (and `nav.*`, `filter.open/apply/cancel/cycleMode`, `search.*`, `select.*`, `view.refresh` in the logs view) |
+| `src/views/shell` | `shell`, `attach`, `portforwards` | `pod.shell`, `pod.attach`, `terminal.*`, `copy.down/up/top/bottom/search/select/yank/leave`, `pf.*` |
+| `src/actions/ops` | none | `res.delete`, `pod.kill`, `workload.*`, `rs.rollback`, `cronjob.*`, `node.*`, `pod.transfer`, `pod.sanitize`, `flux.*`, `res.usedBy`, `res.owner`, `pod.node`, `deploy.replicaSets`, `res.warp` |
+| `src/views/tools` | `home`, `settings`, `aliases`, `messages` (+ the help overlay) | `home.open`, `settings.open`, `aliases.show`, `messages.open`, `help.overlay`, `settings.*`, `keymap.*` |
+
+**Shared ids.** The registry holds one handler per action id, and `registerActions` replaces. Ids that several features implement in their own views (`nav.down/up/top/bottom/pageUp/pageDown`, `nav.open`, `filter.open/apply/cancel/cycleMode/clear`, `search.*`, `select.*`, `view.refresh`, `view.saveToFile`) must be registered per view kind:
+
+```ts
+registerViewActions(["table", "containers"], {
+  "nav.down": { run: () => moveCursor(1) },
+  "nav.open": { run: (ctx) => drill(ctx.newPane), enabled: () => hasRow() || "no row selected" },
+});
+```
+
+One dispatcher per id runs the handler of the focused pane's view kind, and is absent (`when` false) for kinds that registered none. Never mix `registerActions` and `registerViewActions` for the same id. Ids with a single owner (the table above) use `registerActions`.
+
+`src/features.test.ts` enforces this: it registers every feature and fails when an id reaches the registry twice, when a view kind has no view, when two overlays share a name, or when the set of unbuilt actions differs from the list in §16. Update that list when you build or drop an action.
+
+**One implementation per feature.** The `/` filter bar is the table's (`src/table/FilterBar.tsx`) and the `?` overlay is `src/views/tools/HelpOverlay.tsx`; the palette's duplicates were removed.
+
+## 10. Views
+
+```ts
+// src/views/doc/index.ts
+import { registerView, registerPaneGuard } from "../../foundation";
+import "./actions"; // small, eager: registerActions({ "res.describe": ... })
+
+export function register(): void {
+  registerView({
+    kinds: ["doc"],
+    component: () => import("./DocView"),                 // default export: (props: ViewProps<"doc">) => JSX
+    crumbs: (v) => [...],                                  // optional; defaultCrumbs(v) is the fallback
+    scope: (v) => ({ format: v.format, mode: v.mode }),    // optional extra ViewScopeInfo
+  });
+  registerPaneGuard((pane, view) => (view.kind === "doc" && isDirty(pane) ? { label: "unsaved edit", onClose: "kept" } : null));
+}
+```
+
+`ViewProps<K> = { pane, view, focused, visible }`.
+
+- `view` is the pane's current history entry. It is a new object whenever the entry is edited (`replaceView`, `patchView`, a follow retarget), so react to its fields.
+- The component is **remounted on every history move** (push, back, forward, last) and kept across edits of the entry. Local state is per history entry.
+- `visible` is false while the pane is folded away or zoomed out. The pane stays mounted (a shell keeps running); pause rendering work and pass `live: visible` to `useTable`.
+- A view that wants DOM focus (terminal, editor) focuses its own element in an effect on `focused`; otherwise the pane element takes focus.
+- A crashing view shows its error inside the pane only.
+
+Key scopes are set by the foundation from the focused pane's view (`src/panes/scope-sync.ts`); never call `engine.setBaseScopes`. Tables get `namespaced`, `allNamespaces`, `scalable` and `flux` from discovery. For live facts that are not in the `ViewState`:
+
+```ts
+setPaneScope(pane, { live: true });                    // shell connected -> TERM
+setPaneScope(pane, { table: { fluxManaged: true } });  // cursor row is Flux-managed
+setPaneScope(pane, null);                              // on unmount
+```
+
+Header slots (portals into this pane's header, §11.1) and the watch glyph:
+
+```tsx
+<PaneSlot name="chips"><FilterChip mode="RE" value="web" /></PaneSlot>
+<PaneSlot name="labels">WRAP</PaneSlot>
+<PaneSlot name="count">{shown}/{total}</PaneSlot>
+setPaneStatus(pane, { watch: "live" });   // views without useTable; useTable({ pane }) does it itself
+```
+
+A `BarInput` (`.k-bar`) rendered into the `chips` slot takes the header row while it is mounted: `src/panes/panes.css` hides the crumbs, labels and link and never collapses the slot, however narrow the pane is (a hidden input cannot take focus). Filter and search bars need no CSS of their own for this. The palette's `:` bar is not inside a view's tree, so it portals into `.pane[data-focused] > .pane-header` (`src/palette/header.ts`).
+
+Follow links from a `containers` pane: its selection carries the pod's gvr with the container's name, so a following document keeps showing the pod and a following logs pane moves to that container (`src/store/follow.ts`).
+
+## 11. Opening views, history, panes
+
+```ts
+import { openView, patchView, replaceView, goBack, tableView, focusedPane, paneView, setNamespace } from "../foundation";
+
+registerActions({
+  "res.describe": {
+    enabled: () => selectionTargets(focusedPane()!).length > 0 || "no row selected",
+    run: (ctx) => {
+      const ref = getSelection(focusedPane()!).focused!;
+      openView({ kind: "doc", ref, format: "describe", mode: "view", managedFields: false, wrap: false }, { newPane: ctx.newPane });
+    },
+  },
+});
+```
+
+- `openView(view, { pane?, newPane?, follow? })` pushes on the pane's history (default: the focused pane). With `newPane` it applies the §4.4 target rule: a following pane of the same kind (and doc format) linked to the source is retargeted, a pinned pane is never reused, otherwise the source is split; at 12 panes it refuses with a bottom-row message. **Always pass `ctx.newPane` through**: that is all the `+` prefix, `Ctrl/⌘+Enter` and `Alt+Enter` need. Describe and YAML opened beside follow the source; everything else is pinned. It returns the pane id.
+- A pane that holds a live session (per the pane guards) is never navigated in place: the view opens to its right (§4.6).
+- `replaceView(pane, view | fn)` and `patchView(pane, "table", { wide: true })` edit the current entry without a history push (filter, sort, wrap, namespace). `setNamespace(ns, pane?)` / `setNamespaceAllPanes(ns)` do the §8.1 switch.
+- `goBack()`, `goForward()`, `goLast()`, `canGoBack()`, `canGoForward()`.
+- `tableView(gvr, namespace = "*", extra?)` builds a `TableView` with defaults.
+- The table cursor is written into the entry (`cursorUid`, `cursorName`) by the foundation from the selection store when the pane navigates away and at exit. Do not persist it per keystroke.
+- Reading: `focusedPane()`, `paneView(pane?)`, `paneState(pane)`, `paneOrder()`, `paneIndex(pane)`, `paneNamespace(pane?)`, `getWorkspace()`; hooks `useFocusedPane()`, `usePaneView(pane)`, `useWorkspace(select)` (return primitives or stable references).
+- Pane operations for code that is not an action: `focusPane`, `splitPane("right" | "down", { view? })`, `closePane`, `closeOtherPanes`, `reopenPane`, `toggleZoom`, `toggleFollow`, `setWorkspace(ws)` (saved-layout recall), `liveSessions()`.
+
+Pure logic (unit-tested, no DOM): `src/store/layout-tree.ts` (tree), `src/store/geometry.ts` (rects, fold, zoom, neighbours, divider moves), `src/store/workspace.ts` (every pane and history operation on a `Workspace`, `sanitizeWorkspace`).
+
+## 12. Selection
+
+A table-like view publishes its cursor row and marks. Actions, follow links and other panes read them.
+
+```ts
+setSelection(pane, { focused: { gvr, namespace, name, uid } });   // cursor moved
+setSelection(pane, { marked: refs });                              // marks changed ([] clears)
+setSelection(pane, null);                                          // on unmount
+
+const targets = selectionTargets(focusedPane()!);   // marked rows, else the cursor row
+const ref = toObjRef(targets[0], currentContext()); // IPC ObjRef
+const other = useSelection(sourcePane);             // live, any pane
+```
+
+Publish on cursor and mark changes only, never per data frame. Follow links (§4.5) are driven from here: 150ms after the source cursor moves, a following doc pane's `view.ref` changes (logs: `view.target`, after 500ms). The follower only has to react to its `view` prop.
+
+## 13. Cluster and live tables
+
+```ts
+const context = useCluster((s) => s.context);         // also status, info, contexts, resources, discovered
+currentContext();                                      // outside React
+resolveResource("deploy");                             // alias map: plural, singular, short names, kind, name.group
+resourceFor(gvr); kindOf(gvr); useResource(gvr);
+const { names, synced, forbidden } = useNamespaces();  // one shared watch
+await switchContext("staging");                        // window-global (§8.2), confirms live sessions
+reconnect();
+```
+
+```tsx
+const query = useMemo(() => ({ context, gvr: view.gvr, namespace: view.namespace === "*" ? undefined : view.namespace }), [...]);
+const snap = useTable(query, { live: visible, pane });   // { columns, rows, state, synced, stale, version }
+```
+
+- One backend subscription per unique query, shared by every pane that shows it, kept 2s after the last user (back is instant) and paused 30s after the last *visible* user (`stale: true`, rows kept).
+- `snap` is the same object until a frame in which something changed; at most one update per animation frame, however many deltas arrived. `snap.rows` keeps a stable order (updates in place, new rows last) and unchanged rows keep their identity.
+- Mount `useTable` once per view and index into `snap.rows` from the virtualizer. Never copy rows into React state.
+- Cell-delta highlighting: `tables().subscribeDelta(tableKey(query), (d) => ...)` gives `{ reset, changed: Map<uid, previousRow | undefined>, deleted }` once per changed frame. `tables().rowByUid(key, uid)`, `tables().refresh(key)` (`view.refresh`).
+- Show `syncing` while `!snap.synced`, never "no resources".
+
+## 14. Window chrome
+
+```ts
+registerShellItem({ id: "pf", area: "status", order: 10, component: PfIndicator });   // bottom row, right
+registerShellItem({ id: "layout", area: "titlebar", component: LayoutName });         // titlebar, right
+registerOverlay("palette", () => import("./Palette"));     // component: ({ props, close }: OverlayProps)
+showOverlay("palette", { prefix: ">" }); closeOverlay("palette"); isOverlayOpen();
+registerOverlay("whichkey", () => import("./WhichKey"), { always: true });   // mounted permanently
+flash("pane limit reached (12)", "warn");                  // bottom-row message, 4s
+useBuilt("palette.open");                                   // hide a control until its action exists
+```
+
+- Status ids `metrics`, `flux` and `pf` drop in that order under 900px (§15); the titlebar id `layout` hides under 1100px.
+- An overlay pushes its own scope layer (`useScopeLayer(LAYERS.palette)`), traps focus if it needs to and calls `close()`.
+- Which-key (§5.5): `const { pending, open, items } = useLeaderPanel()`; `open` turns true 250ms after the leader, `items` are `{ chord, keys, action }` for built actions only.
+- Titlebar controls (context, namespace, palette trigger) call `context.pick`, `namespace.pick` and `palette.open`. They are plain text or absent until those actions are registered.
+- Blocked keys and `+`-prefix messages show in the bottom row; action errors are toasts.
+- Pane guards: `registerPaneGuard((pane, view) => LiveSession | null)` with `onClose: "ends"` (shell: close, close-others, context switch and quit ask first) or `"kept"` (dirty edit: closes, toast `Draft kept`).
+
+## 15. Layout rules features rely on
+
+- Chrome: titlebar 32, bottom row 20, pane header 20, tab strip 20 on a folded or zoomed pane. A view fills `.pane-body` (`position: relative; overflow: hidden`); size it with `height: 100%`.
+- Pane frames are `contain: strict` and absolutely positioned. During a divider drag only their inline `left/top/width/height` change; no React render happens until the drop. Observe your own element with a `ResizeObserver` if you need its size (virtualizer, xterm fit).
+- Minimum pane 240×120 (table, containers) or 240×96; below that the split folds to tabs and the pane gets `visible: false`.
+- Zoom: lengths from `getBoundingClientRect` and pointer events are in viewport px; divide by `zoomFactor()` before mixing them with CSS px. `clientWidth` / `clientHeight` are already CSS px.
+
+## 16. Status after integration
+
+Verified with `pnpm typecheck`, `pnpm test`, `pnpm build`, and by walking ux.md §19 (J1–J5) with the keyboard in a browser against the mock backend. Nothing has been run inside the Tauri webview or on macOS.
+
+**Unbuilt actions** (no handler, so hidden everywhere and their keys do nothing; the list `src/features.test.ts` checks):
+
+| Action | Tier | Why |
+|---|---|---|
+| `fav.layoutPrevious` (`Alt+0`) | P0 | Parked workspaces (§7.2) do not exist; a layout recall replaces the workspace after confirming live sessions |
+| `flux.notReady` (`:flux!`), `:flux` | P0 | Needs a table over several kinds |
+| `view.saveToFile`, `pane.fitToTable`, `editor.replace`, `workload.setImage`, `rs.rollback`, `node.drain`, `pod.transfer`, `pod.sanitize`, `flux.trace`, `res.usedBy` | P1 | Not started |
+| `res.warp` | P2 | Not started |
+
+`pane.leader` has no handler by design (the key engine implements it). `window.close` and `app.quit` only do something inside Tauri.
+
+**Built but partial**
+
+- Logs of several marked rows open the cursor row only (`LogTarget` has no multi-object form).
+- `logs.head` is emulated in the frontend; `logs.previous` is always enabled.
+- Favourites: no `FAV n` header label, no layout mini-map; the titlebar's "(edited)" mark follows tree changes only.
+- Home has no Layouts section and reads favourites as a snapshot on focus.
+- Help overlay is grouped by registry group, not by scope, and is not virtualized.
+- Rebind captures a single chord through an `onKeyDown` on its capture field (the one exception to the "no keydown listener" rule).
+- REVIEW cannot be scrolled by keyboard; draft resume has no `Backspace discard` key.
+- Right-click opens the context menu for the cursor row; it does not move the cursor to the clicked row first.
+- Describe refreshes on a 5s poll while visible.
+- Delete has no dry run and no uid precondition (`DeleteOptions` in the IPC contract lacks both).
+
+**Bundle** (`pnpm build`, minified / gzip): entry `index.js` 293 kB / 94 kB (React, zustand, the key engine, stores, all eager action files); `ui` 62 / 21; `foundation` 44 / 16; `TableView` 52 / 18; `LogsView` 30 / 11; lazy `DocView` (CodeMirror) 410 / 135; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30. The entry contains no CodeMirror, xterm or yaml code. `index.css` is 655 kB because `src/styles/tet-fonter.css` inlines 13 fonts as base64; moving them to files is open.

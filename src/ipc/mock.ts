@@ -110,10 +110,37 @@ function age(iso?: string): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
+const ownerUid = (resource: string, ns: string | undefined, app: string) => `${resource}-${ns ?? "_"}-${app}`;
+/** a stable pod-template-hash look-alike per app */
+const rsHash = (app: string) => (app.length * 2654435761 + app.charCodeAt(0) * 40503).toString(16).padStart(9, "0").slice(0, 9);
+
+/** `a=b,c!=d,e` (equality, inequality, existence): what the frontend sends as a labelSelector. */
+function matchesLabels(selector: string | undefined, labels: Record<string, string> | undefined): boolean {
+  if (!selector) return true;
+  for (const term of selector.split(",").map((t) => t.trim()).filter(Boolean)) {
+    const m = /^([^!=\s]+)\s*(==|=|!=)\s*(.*)$/.exec(term);
+    if (!m) {
+      if (term.startsWith("!") ? labels?.[term.slice(1)] !== undefined : labels?.[term] === undefined) return false;
+    } else if ((labels?.[m[1]] === m[3]) === (m[2] === "!=")) return false;
+  }
+  return true;
+}
+/** Only `metadata.name=`; `spec.nodeName=` matches everything (the mock has one node). */
+function matchesFields(selector: string | undefined, row: Row): boolean {
+  if (!selector) return true;
+  for (const term of selector.split(",")) {
+    const [k, v] = term.split("=");
+    if (k.trim() === "metadata.name" && row.name !== v?.trim()) return false;
+  }
+  return true;
+}
+
 function makeRow(resource: string, ns: string | undefined, i: number): Row {
   const app = APPS[i % APPS.length];
   const created = ago(60_000 + rnd() * 30 * 86_400_000);
-  const base = { uid: `${resource}-${ns ?? "_"}-${i}-${hex(6)}`, namespace: ns, created, labels: { app } };
+  // workloads get a stable uid so pods can point at their owners (owner drill-downs, §4.3)
+  const stable = resource === "deployments" || resource === "replicasets";
+  const base = { uid: stable ? ownerUid(resource, ns, app) : `${resource}-${ns ?? "_"}-${i}-${hex(6)}`, namespace: ns, created, labels: { app } };
   const a = age(created);
   switch (resource) {
     case "pods": {
@@ -125,7 +152,7 @@ function makeRow(resource: string, ns: string | undefined, i: number): Row {
         ...base,
         name,
         deleting: status === "Terminating" ? ago(5000) : undefined,
-        owners: [{ kind: "ReplicaSet", name: `${app}-${hex(9)}`, uid: hex(8), apiVersion: "apps/v1" }],
+        owners: [{ kind: "ReplicaSet", name: `${app}-${rsHash(app)}`, uid: ownerUid("replicasets", ns, app), apiVersion: "apps/v1" }],
         cells: [name, ready, status, restarts, a, `10.42.0.${Math.floor(rnd() * 250)}`, "vps-20c3586e"],
       };
     }
@@ -133,6 +160,10 @@ function makeRow(resource: string, ns: string | undefined, i: number): Row {
       const n = Math.floor(rnd() * 3) + 1;
       const r = rnd() > 0.85 ? n - 1 : n;
       return { ...base, name: app, cells: [app, `${r}/${n}`, n, r, a] };
+    }
+    case "replicasets": {
+      const name = `${app}-${rsHash(app)}`;
+      return { ...base, name, owners: [{ kind: "Deployment", name: app, uid: ownerUid("deployments", ns, app), apiVersion: "apps/v1" }], cells: [name, a] };
     }
     case "statefulsets":
       return { ...base, name: app, cells: [app, "1/1", a] };
@@ -181,7 +212,9 @@ function rowsFor(q: TableQuery): Row[] {
     else for (const ns of NAMESPACES) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, ns, i));
     tables.set(key, all);
   }
-  return q.namespace ? all.filter((x) => !x.namespace || x.namespace === q.namespace) : all;
+  const selected = q.labelSelector || q.fieldSelector;
+  if (!q.namespace && !selected) return all;
+  return all.filter((x) => (!q.namespace || !x.namespace || x.namespace === q.namespace) && matchesLabels(q.labelSelector, x.labels) && matchesFields(q.fieldSelector, x));
 }
 
 const sameGvr = (a: Gvr, b: Gvr) => a.group === b.group && a.resource === b.resource;
@@ -264,7 +297,7 @@ export const mockBackend: Backend = {
         const fresh = makeRow("pods", target.namespace, Math.floor(rnd() * 100));
         fresh.created = new Date().toISOString();
         tables.get(`${query.context}/${query.gvr.group}/${query.gvr.resource}`)!.push(fresh);
-        onEvent({ type: "delta", upserts: [fresh], deletes: [] });
+        if (matchesLabels(query.labelSelector, fresh.labels) && matchesFields(query.fieldSelector, fresh)) onEvent({ type: "delta", upserts: [fresh], deletes: [] });
       }
     }, 1500);
     return () => {
@@ -275,14 +308,29 @@ export const mockBackend: Backend = {
   },
 
   getYaml: (ref) => delay(yamlFor(ref)),
-  getJson: (ref) =>
-    delay({
+  getJson: (ref) => {
+    // the table row of the same object, so owners and uid agree with what the table shows
+    const row = tables.get(`${ref.context}/${ref.gvr.group}/${ref.gvr.resource}`)?.find((r) => r.name === ref.name && r.namespace === ref.namespace);
+    const app = ref.name.split("-")[0];
+    const owners = (row?.owners ?? []).map((o) => ({ apiVersion: o.apiVersion, kind: o.kind, name: o.name, uid: o.uid, controller: true }));
+    return delay({
       apiVersion: ref.gvr.group ? `${ref.gvr.group}/${ref.gvr.version}` : ref.gvr.version,
       kind: kindOf(ref.gvr),
-      metadata: { name: ref.name, namespace: ref.namespace ?? null, uid: hex(12), creationTimestamp: ago(86_400_000), labels: { app: ref.name.split("-")[0] } },
-      spec: { replicas: 2, containers: [{ name: "main", image: "ghcr.io/example/app:1.4.2" }] },
+      metadata: {
+        name: ref.name, namespace: ref.namespace ?? null, uid: row?.uid ?? hex(12), creationTimestamp: row?.created ?? ago(86_400_000), labels: { app },
+        ...(owners.length ? { ownerReferences: owners } : {}),
+      },
+      spec: {
+        ...(ref.gvr.resource === "services" ? { selector: { app } } : {}),
+        replicas: 2,
+        containers: [
+          { name: "main", image: "ghcr.io/example/app:1.4.2", ports: [{ name: "http", containerPort: 8080, protocol: "TCP" }] },
+          { name: "sidecar", image: "ghcr.io/example/sidecar:0.3.0", ports: [{ name: "metrics", containerPort: 9090, protocol: "TCP" }] },
+        ],
+      },
       status: { phase: "Running", conditions: [{ type: "Ready", status: "True", lastTransitionTime: ago(3_600_000), reason: "Ready", message: "" }] },
-    }),
+    });
+  },
   listEvents: (q) =>
     delay(
       Array.from({ length: 6 }, (_, i): EventRow => ({
@@ -297,12 +345,19 @@ export const mockBackend: Backend = {
         namespace: q.ref?.namespace ?? q.namespace ?? "default",
       })),
     ),
-  podsFor: (ref) =>
-    delay(
-      (ref.gvr.resource === "pods" ? [ref.name] : [`${ref.name}-${hex(9)}-${hex(5)}`, `${ref.name}-${hex(9)}-${hex(5)}`]).map(
+  // stable across calls: the pods of the mock table whose app label is the workload's
+  podsFor: (ref) => {
+    const app = ref.name.replace(/-nightly$/, "").split("-")[0];
+    const names =
+      ref.gvr.resource === "pods"
+        ? [ref.name]
+        : rowsFor({ context: ref.context, gvr: { group: "", version: "v1", resource: "pods" }, namespace: ref.namespace, labelSelector: `app=${app}` }).map((r) => r.name);
+    return delay(
+      (names.length ? names : [`${app}-${rsHash(app)}-00000`]).map(
         (name): PodRef => ({ namespace: ref.namespace ?? "default", name, containers: ["main", "sidecar"], initContainers: ["init"], ephemeralContainers: [], phase: "Running", node: "vps-20c3586e" }),
       ),
-    ),
+    );
+  },
 
   applyYaml: (_c, yaml, opts) => delay({ yaml, warnings: opts?.dryRun ? ["dry run: nothing was persisted"] : [] }, 200),
   deleteObject: (ref) => {

@@ -1,0 +1,135 @@
+/*
+ * The semantic --k-* layer (docs/ux.md §9.2). Components read ONLY these tokens: no hex value,
+ * no raw Tet colour variable, no raw Tet type size and no raw Luft variable anywhere else.
+ * Theme and mode come from <html data-tema data-modus data-flate="skjerm"> (tet-tokens.css).
+ */
+:root {
+  /* surfaces */
+  --k-bg-app:        var(--bakgrunn-2);   /* titlebar, bottom row */
+  --k-bg-pane:       var(--bakgrunn-1);   /* pane body, tables, editor, logs */
+  --k-bg-header:     var(--bakgrunn-2);   /* pane header, column header, tab strip */
+  --k-bg-overlay:    var(--bakgrunn-2);   /* palette, dialog, menu, toast; always with --k-frame */
+  --k-bg-input:      var(--bakgrunn-1);
+  --k-bg-chip:       var(--bakgrunn-3);   /* filter chip */
+  --k-scrim:         color-mix(in srgb, var(--bakgrunn-1) 60%, transparent);
+
+  /* rows */
+  --k-row-hover:      var(--bakgrunn-2);
+  --k-row-marked:     var(--bakgrunn-3);
+  --k-row-focus:      var(--bakgrunn-4);
+  --k-row-focus-idle: var(--bakgrunn-3);
+  --k-cell-delta:     var(--bakgrunn-5);
+  --k-match:          var(--bakgrunn-4);
+  --k-match-current:  var(--bakgrunn-5);
+
+  /* lines */
+  --k-line:     var(--bakgrunn-4);        /* hairlines, decorative */
+  --k-divider:  var(--bakgrunn-6);        /* pane divider */
+  --k-frame:    var(--forgrunn-1);        /* inputs, overlays, key chips, secondary button */
+
+  /* text */
+  --k-text:        var(--tekst-primaer);
+  --k-text-2:      var(--tekst-sekundaer);
+  --k-text-3:      var(--tekst-tertiaer);
+  --k-text-muted:  var(--forgrunn-1);     /* only on b1 and b2 */
+  --k-disabled:    color-mix(in srgb, var(--forgrunn-1) 50%, transparent);
+  --k-emph:        var(--tekst-uthevet-2); /* one italic word in a Concrette heading, nothing else */
+
+  /* accent and focus */
+  --k-accent:     var(--aksent);
+  --k-focus:      var(--aksent);
+  --k-btn-bg:     var(--aksent);
+  --k-btn-hover:  var(--forgrunn-3);
+  --k-btn-fg:     var(--bakgrunn-1);
+  --k-mark:       var(--aksent);          /* the checkbox square in the mark gutter */
+
+  /* nodes: one colour for every node that is not warn or error */
+  --k-node:        var(--node-kontrast);  /* status glyphs, watch glyph, empty state */
+
+  /* editor syntax, theme tokens only */
+  --k-syn-key:      var(--tekst-primaer);
+  --k-syn-string:   var(--tekst-sekundaer);
+  --k-syn-number:   var(--aksent);
+  --k-syn-punct:    var(--tekst-tertiaer);
+  --k-syn-comment:  var(--forgrunn-1);
+  --k-diff-add:     var(--bakgrunn-4);
+  --k-diff-del:     var(--bakgrunn-2);
+
+  /* type: the Tet tokens are step-suffixed, so the step is chosen here and only here */
+  --k-type-ui:       var(--tekst-ui-xs);            /* 10 */
+  --k-type-ui-s:     var(--tekst-ui-s);             /* 12, S exception */
+  --k-type-body:     var(--tekst-brodtekst-xs);     /* 12 */
+  --k-type-body-s:   var(--tekst-brodtekst-s);      /* 14, S exception */
+  --k-type-label:    var(--tekst-etikett-xs);       /* 8 */
+  --k-type-label-s:  var(--tekst-etikett-s);        /* 10, S exception */
+  --k-type-h4:       var(--tekst-overskrift-4-xs);  /* 14 */
+  --k-type-h2:       var(--tekst-overskrift-2-xs);  /* 28 */
+  --k-type-mono:     12px;                          /* [ours] the reference has no mono */
+
+  /* spacing: Luft XS only */
+  --k-luft-05: var(--luft-0-5-xs);  /*  2 */
+  --k-luft-1:  var(--luft-1-xs);    /*  6 */
+  --k-luft-15: var(--luft-1-5-xs);  /*  8 */
+  --k-luft-2:  var(--luft-2-xs);    /* 12 */
+  --k-luft-25: var(--luft-2-5-xs);  /* 14 */
+  --k-luft-3:  var(--luft-3-xs);    /* 16 */
+  --k-luft-35: var(--luft-3-5-xs);  /* 20 */
+  --k-luft-4:  var(--luft-4-xs);    /* 24 */
+  --k-luft-5:  var(--luft-5-xs);    /* 28 */
+  --k-luft-6:  var(--luft-6-xs);    /* 32 */
+  --k-luft-7:  var(--luft-7-xs);    /* 40 */
+  --k-luft-8:  var(--luft-8-xs);    /* 44 */
+  --k-luft-9:  var(--luft-9-xs);    /* 48 */
+  --k-luft-10: var(--luft-10-xs);   /* 56 */
+  --k-luft-11: var(--luft-11-xs);   /* 64 */
+
+  /* sizes */
+  --k-radius:        var(--radius-xs);    /* 2px */
+  --k-h-titlebar:    32px;                /* 16 line box + 8 + 8 */
+  --k-h-bottom:      20px;                /* 16 + 2 + 2 */
+  --k-h-pane-header: 20px;                /* 16 + 2 + 2 */
+  --k-h-col-header:  20px;                /* 16 + 2 + 2 */
+  --k-h-row:         20px;                /* 16 + 2 + 2; 28px (16 + 6 + 6) with :rows 28 */
+  --k-h-line:        16px;                /* logs, YAML, terminal; also the single-line text box */
+  --k-h-tabstrip:    20px;
+  --k-h-chip:        16px;
+  --k-h-control:     32px;                /* buttons, dialog fields, palette input row */
+  --k-glyph:         var(--node-innhold-xs);   /* 8px */
+  --k-glyph-quiet:   var(--node-grid-xs);      /* 4px */
+  --k-ring:          2px;                 /* focus ring, cursor bar, focus line */
+  --k-hair:          1px;                 /* frames and hairlines */
+
+  /* fonts */
+  --k-font-ui:    "Roobert", system-ui, sans-serif;
+  --k-font-head:  "Concrette", serif;
+  --k-font-mono:  "Geist Mono", ui-monospace, "SF Mono", Consolas, monospace;
+}
+
+/* Settings hooks on <html> (src/store/appearance.ts). */
+[data-rows="28"] { --k-h-row: 28px; }
+[data-mono="jetbrains"] { --k-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace; }
+
+/* Status hues: the only hardcoded colours. Same for all themes. Glyphs and words only. */
+[data-modus="mork"] { --k-st-warn: #dfb162; --k-st-error: #ec8a80; }
+[data-modus="lys"]  { --k-st-warn: #734d00; --k-st-error: #a3342d; }
+
+/*
+ * Row-state contract for tables, logs and documents. Feature CSS relies on these class and
+ * attribute names: .row[data-marked] / [data-focus], .cell[data-delta], .line[data-match-current],
+ * .status-word, .muted, .glyph, .level.
+ */
+
+/* Status words lose their hue on marked and focused rows. */
+.row[data-marked] .status-word,
+.row[data-focus]  .status-word { color: var(--k-text); }
+.row[data-focus]  .muted,
+.row[data-marked] .muted       { color: var(--k-text-3); }
+
+/* b5 rule: no status hue at all on a changed cell or the current match. */
+.cell[data-delta] .status-word,
+.cell[data-delta] .glyph,
+.line[data-match-current] .level { color: var(--k-text); }
+
+@media (forced-colors: active) {
+  :root { --k-focus: Highlight; --k-frame: CanvasText; --k-accent: Highlight; }
+}

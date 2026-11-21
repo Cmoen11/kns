@@ -1,0 +1,114 @@
+// Port-forward helpers (pure): container ports from a pod's JSON, input validation, addresses.
+import type { Forward, Json } from "../../ipc/types";
+
+export interface ContainerPort {
+  container: string;
+  port: number;
+  /** the port's name in the spec, e.g. "http" */
+  name?: string;
+  protocol: string;
+}
+
+const isObj = (v: Json | undefined): v is { [k: string]: Json } => typeof v === "object" && v !== null && !Array.isArray(v);
+const arr = (v: Json | undefined): Json[] => (Array.isArray(v) ? v : []);
+
+/**
+ * The forwardable (TCP) ports a pod declares, in spec order: containers first, then init
+ * containers (sidecars). With `container`, only that container's ports. Tolerates any JSON.
+ */
+export function containerPorts(pod: Json, container?: string): ContainerPort[] {
+  const spec = isObj(pod) && isObj(pod.spec) ? pod.spec : null;
+  if (!spec) return [];
+  const out: ContainerPort[] = [];
+  const seen = new Set<string>();
+  for (const c of [...arr(spec.containers), ...arr(spec.initContainers)]) {
+    if (!isObj(c) || typeof c.name !== "string") continue;
+    if (container !== undefined && c.name !== container) continue;
+    for (const p of arr(c.ports)) {
+      if (!isObj(p)) continue;
+      const port = p.containerPort;
+      if (typeof port !== "number" || !validPort(port)) continue;
+      const protocol = typeof p.protocol === "string" ? p.protocol : "TCP";
+      // port-forward is TCP only
+      if (protocol !== "TCP") continue;
+      const key = `${c.name}:${port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ container: c.name, port, protocol, ...(typeof p.name === "string" && p.name ? { name: p.name } : {}) });
+    }
+  }
+  return out;
+}
+
+export const validPort = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 65535;
+
+/** A typed port: digits only, 1..65535. null when it is not one. */
+export function parsePort(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d{1,5}$/.test(t)) return null;
+  const n = Number(t);
+  return validPort(n) ? n : null;
+}
+
+/** The local port field: empty or 0 means "pick a free port" (0). null when invalid. */
+export function parseLocalPort(text: string): number | null {
+  const t = text.trim();
+  if (t === "" || t === "0") return 0;
+  return parsePort(t);
+}
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+/** A bind address: `localhost`, an IPv4 address or an IPv6 address. */
+export function validAddress(text: string): boolean {
+  const t = text.trim();
+  if (t === "localhost") return true;
+  const m = IPV4.exec(t);
+  if (m) return m.slice(1).every((p) => Number(p) <= 255);
+  return t.includes(":") && /^[0-9a-fA-F:]+$/.test(t) && t.length >= 2;
+}
+
+/** What to copy or open for a forward: wildcard and loopback binds are reached through localhost. */
+export function forwardHost(f: Pick<Forward, "address" | "localPort">): string {
+  const a = f.address;
+  const host = a === "" || a === "127.0.0.1" || a === "0.0.0.0" || a === "::" || a === "::1" || a === "localhost" ? "localhost" : a.includes(":") ? `[${a}]` : a;
+  return `${host}:${f.localPort}`;
+}
+
+export const forwardUrl = (f: Pick<Forward, "address" | "localPort">): string => `http://${forwardHost(f)}`;
+
+export function portLabel(p: ContainerPort): string {
+  return `${p.port}${p.name ? ` ${p.name}` : ""} (${p.container})`;
+}
+
+/** Compact age, like kubectl: 12s, 4m, 3h, 2d. */
+export function ageText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+/** True when two listings differ in anything the UI shows. */
+export function forwardsChanged(a: readonly Forward[], b: readonly Forward[]): boolean {
+  if (a.length !== b.length) return true;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id || x.status !== y.status || x.connections !== y.connections || x.localPort !== y.localPort ||
+      x.remotePort !== y.remotePort || x.address !== y.address || x.message !== y.message || x.pod !== y.pod ||
+      x.namespace !== y.namespace || x.context !== y.context
+    ) return true;
+  }
+  return false;
+}
+
+/** Forwards that were active (or unknown) before and report an error now: toast these once. */
+export function newlyBroken(prev: readonly Forward[], next: readonly Forward[]): Forward[] {
+  const before = new Map(prev.map((f) => [f.id, f.status]));
+  return next.filter((f) => f.status === "error" && before.get(f.id) !== "error");
+}
