@@ -63,3 +63,17 @@ Fully keyboard navigable (j/k, Enter = jump, x = stop), stop-all per group, badg
 - **Vim mode in the editors** (CodeMirror), a setting that can be turned on/off (default off).
 - **Alt+h/j/k/l** focus pane left/down/up/right (done, in keymap-data.ts).
 - "Open beside" (done): detail views from a list open in a pane next to it; setting, default on.
+
+## Mouse parity (owner, round 3)
+Keyboard-first stays, but the app must be fully and comfortably usable with the mouse alone. Design the UI for it:
+visible buttons for things, easy navigation without the keyboard.
+- Pane header: back/forward, split right/down, zoom, close; clickable breadcrumbs (resource, namespace = pickers).
+- Tables: click selects, double-click opens, right-click acts on the clicked row; a row action bar / hover actions
+  (logs, describe, YAML, edit, shell, port-forward, scale, restart, delete); clickable sort headers; filter field
+  always reachable by click; checkbox-style marking for bulk actions.
+- Doc/editor: toolbar (edit, review/apply, discard, copy, wrap, format switch describe/YAML/JSON).
+- Logs: toolbar (follow, wrap, timestamps, since/tail, previous, container picker, search). Shell: reconnect, copy mode.
+- Titlebar/bottom row: context and namespace switchers, palette, favourites, help, settings, side-panel toggles as
+  buttons; the hint row items are clickable and run their action.
+- Every button shows its shortcut in the tooltip (teaches the keys); nothing is keyboard-only or pointer-only.
+- Stays compact: icon buttons, hover-revealed where it would clutter, no layout shift.
