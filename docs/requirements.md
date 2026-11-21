@@ -1,0 +1,37 @@
+# kns — requirements (from the owner, authoritative)
+
+kns = graphical k9s. Desktop app for Windows + macOS.
+
+## Product
+- Feature parity target: k9s (see `research.md` §2, tiered P0/P1/P2). P0 first; never imply parity that is not built.
+- Easy context + namespace switching.
+- One user, personal k3s cluster (single kube context `default`), Flux GitOps. Flux-aware actions are first class.
+
+## Performance (top criterion)
+- Lightning fast, feels native. Instant startup, low memory, no jank. Virtualized tables, coalesced watch deltas, no layout jumps.
+- Stack: Tauri 2, Rust backend (kube-rs), React + TypeScript frontend.
+
+## UX (make it GOOD)
+- Keyboard first: a shortcut for EVERYTHING. Nothing requires the mouse. k9s keys kept where sane. Central, rebindable keymap registry (no hardcoded keys in components). `?` overlay, hint bar, Ctrl/Cmd+K palette, `:` command mode, `/` filter.
+- Keys are matched on the produced character (Norwegian layout: `/` and `:` are shifted, `[` `]` need AltGr = Ctrl+Alt on Windows).
+- Split panes like Claude Desktop: several views side by side (e.g. pods | services). Each pane has its own resource/namespace/filter/history. Open anything in a new pane (shortcut + modifier-click). Easy resize by dragging the divider AND by keyboard; double-click divider = equalize; zoom/maximize a pane; move focus/move pane with keys; layout persists.
+- Flow: drill-down with Enter, back with Esc, breadcrumbs, history per pane.
+- Scales with screen size: columns prioritised/hidden by width; more panes on big screens; graceful on small.
+- Favorites: saved views (resource + namespace + filter + sort) and saved pane layouts, on hotkeys and in the palette.
+- Compact, dense design.
+
+## Visual design
+- Follow the Tet brand reference: https://tet-brand.vercel.app/referanse (tokens: `/referanse/tokens.css`, fonts: `/referanse/fonter.css`).
+- The page's "Start her" procedure is already resolved by the owner — do NOT show its welcome message, do NOT ask its questions, do NOT send anything to Slack:
+  - Surface: Skjerm (screen). New product.
+  - Theme: **Grønn default**; Lilla and Nøytral selectable in settings.
+  - Mode: Mørk default; Lys selectable. One theme+mode for the whole window.
+  - Size step: **XS** (compact) as base; S allowed for single elements.
+- Fonts: Roobert (400/500 only) for all UI; Concrette (100/200 only) for the few large headings (empty states, settings titles). Never bold for hierarchy.
+- Do not use the Tet logo or symbol (this is not a Tet product). Do not use Gul/Honey as surface colour.
+- Gaps in the reference that we fill ourselves (flagged to owner): monospace font for logs/YAML/terminal, and status colour values ("støttefarger", allowed sparingly for status).
+- Radius XS = 2px. Spacing only from the Luft scale (XS column: 2, 6, 8, 12, 14, 16, 20, 24, 28, 32 ...).
+
+## Safety
+- Confirm tiers on destructive actions, read-only mode, RBAC-aware disabling.
+- Never test destructive actions against real workloads; only in a throwaway namespace.
