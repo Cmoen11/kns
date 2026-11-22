@@ -1,7 +1,9 @@
 //! IPC contract: Rust mirror of `src/ipc/types.ts`. Change both together.
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::contract::*;
 
 pub type Json = serde_json::Value;
 pub type Result<T> = std::result::Result<T, BackendError>;
@@ -17,7 +19,7 @@ pub fn take_array(value: &mut Json, key: &str) -> Vec<Json> {
 
 // ───────────────────────── errors ─────────────────────────
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BackendError {
     /// HTTP status when the API server answered, else 0
     pub code: u16,
@@ -180,7 +182,7 @@ impl Gvr {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjRef {
     pub context: String,
@@ -366,7 +368,7 @@ pub enum PatchType {
     Json,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventRow {
     #[serde(rename = "type")]
@@ -417,47 +419,7 @@ pub struct NodeMetric {
     pub mem_alloc_bytes: i64,
 }
 
-// ───────────────────────── logs ─────────────────────────
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogTarget {
-    pub namespace: String,
-    pub pod: String,
-    pub container: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogQuery {
-    pub context: String,
-    pub targets: Vec<LogTarget>,
-    pub follow: bool,
-    #[serde(default)]
-    pub tail_lines: Option<i64>,
-    #[serde(default)]
-    pub since_seconds: Option<i64>,
-    #[serde(default)]
-    pub previous: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogLine {
-    pub ts: String,
-    /// Shared by every line of a target.
-    pub pod: Arc<str>,
-    pub container: Arc<str>,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum LogEvent {
-    Lines { lines: Vec<LogLine> },
-    End { pod: String, container: String },
-    Error { pod: String, container: String, message: String },
-}
+// logs: LogQuery, LogLine, LogEvent, LogTarget moved to contract/logs.rs (re-exported above).
 
 // ───────────────────────── exec ─────────────────────────
 

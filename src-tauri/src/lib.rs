@@ -1,3 +1,4 @@
+pub mod contract;
 pub mod discovery;
 pub mod exec;
 pub mod forward;

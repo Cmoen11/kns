@@ -1,5 +1,18 @@
 // In-memory Backend for `pnpm dev` in a plain browser and for tests.
 // Generates a plausible cluster with live churn so tables, logs and shells can be built without Tauri.
+// Feature contracts are mocked in ./mock/<pkg>.ts (one owner each, typed as the full XBackend) and
+// spread in below; ./mock/events.ts is the mock event bus.
+import { agentsMock } from "./mock/agents";
+import { debugMock } from "./mock/debug";
+import { devMock } from "./mock/dev";
+import { installKnsMock } from "./mock/devtools";
+import { diagMock } from "./mock/diag";
+import { diffMock } from "./mock/diff";
+import { eventsMock } from "./mock/events";
+import { fwdMock } from "./mock/fwd";
+import { logsMock } from "./mock/logs";
+import { packMock } from "./mock/pack";
+import { MOCK_CONTEXT_FLAGS, delay, mockForwards as forwards } from "./mock/shared";
 import type {
   ApiResource,
   Backend,
@@ -250,18 +263,11 @@ status:
 `;
 }
 
-const LOG_LINES = [
-  "GET /healthz 200 1ms",
-  "\u001b[32mINFO\u001b[0m  request completed path=/api/items status=200 dur=12ms",
-  "\u001b[33mWARN\u001b[0m  slow query took 812ms table=charge_sessions",
-  "\u001b[31mERROR\u001b[0m failed to connect to kafka:9092: connection refused",
-  '{"level":"info","msg":"consumer lag","topic":"energy.spot-prices","lag":3}',
-  "DEBUG cache hit key=user:42",
-];
-
-const forwards = new Map<string, Forward>();
 const state = new Map<string, Json>();
-const delay = <T>(v: T, ms = 60) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+/** Settings the mock starts with: `staging` is protected, so tier-2 and read-only paths are reachable (§2.11). */
+const SEEDED: Record<string, Json> = { settings: { schema: 1, data: { contexts: MOCK_CONTEXT_FLAGS } } };
+
+installKnsMock();
 
 export const mockBackend: Backend = {
   listContexts: () => delay({ contexts: CONTEXTS, current: "default", files: ["~/.kube/config"] }),
@@ -383,21 +389,6 @@ export const mockBackend: Backend = {
     ),
   nodeMetrics: () => delay([{ name: "vps-0", cpuMilli: 1840, memBytes: 9.2 * 2 ** 30, cpuAllocMilli: 8000, memAllocBytes: 16 * 2 ** 30 }]),
 
-  streamLogs: (query, onEvent) => {
-    const mk = (i: number) => {
-      const t = query.targets[i % query.targets.length];
-      return { ts: new Date().toISOString(), pod: t.pod, container: t.container, text: pick(LOG_LINES) };
-    };
-    const n = Math.min(query.tailLines ?? 200, 2000);
-    const first = setTimeout(() => onEvent({ type: "lines", lines: Array.from({ length: n }, (_, i) => mk(i)) }), 60);
-    let i = 0;
-    const timer = query.follow ? setInterval(() => onEvent({ type: "lines", lines: [mk(i++)] }), 400) : undefined;
-    return () => {
-      clearTimeout(first);
-      if (timer) clearInterval(timer);
-    };
-  },
-
   exec: (query, onEvent): Promise<ExecSession> => {
     const send = (s: string) => onEvent({ type: "data", b64: btoa(s) });
     const prompt = `\r\n\u001b[32m${query.pod}\u001b[0m:/ # `;
@@ -442,9 +433,9 @@ export const mockBackend: Backend = {
   loadState: (key) => {
     try {
       const raw = localStorage.getItem(`kns:${key}`);
-      return delay(raw ? (JSON.parse(raw) as Json) : (state.get(key) ?? null), 0);
+      return delay(raw ? (JSON.parse(raw) as Json) : (state.get(key) ?? SEEDED[key] ?? null), 0);
     } catch {
-      return delay(state.get(key) ?? null, 0);
+      return delay(state.get(key) ?? SEEDED[key] ?? null, 0);
     }
   },
   saveState: (key, value) => {
@@ -456,4 +447,14 @@ export const mockBackend: Backend = {
     }
     return delay(undefined, 0);
   },
+
+  ...fwdMock,
+  ...devMock,
+  ...diagMock,
+  ...diffMock,
+  ...logsMock,
+  ...debugMock,
+  ...packMock,
+  ...agentsMock,
+  ...eventsMock,
 };
