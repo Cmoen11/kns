@@ -195,6 +195,7 @@ const entries: ToolEntry[] = [
     },
     actions: ["settings.open"],
     commands: [],
+    try: { action: "settings.open", needs: "none" },
     builtBy: "flag",
     icon: "settings",
   }),
