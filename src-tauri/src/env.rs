@@ -1010,8 +1010,13 @@ mod tests {
     #[test]
     fn cloud_folders() {
         let home = Path::new("/home/u");
-        let env = |k: &str| (k == "OneDrive").then(|| "C:\\Users\\u\\OneDrive".to_string());
-        assert_eq!(cloud_folder(Path::new("C:\\Users\\u\\OneDrive\\Desktop\\.env"), env, None), Some("OneDrive"));
+        // `Path` only splits on '\\' on Windows, so the env-root case needs a native path per platform
+        #[cfg(windows)]
+        let (root, file) = ("C:\\Users\\u\\OneDrive", "C:\\Users\\u\\OneDrive\\Desktop\\.env");
+        #[cfg(not(windows))]
+        let (root, file) = ("/mnt/sync/u", "/mnt/sync/u/Desktop/.env");
+        let env = |k: &str| (k == "OneDrive").then(|| root.to_string());
+        assert_eq!(cloud_folder(Path::new(file), env, None), Some("OneDrive"));
         assert_eq!(cloud_folder(Path::new("/home/u/Dropbox/x/.env"), |_| None, Some(home)), Some("Dropbox"));
         assert_eq!(cloud_folder(Path::new("/home/u/Library/Mobile Documents/x/.env"), |_| None, Some(home)), Some("iCloud Drive"));
         assert_eq!(cloud_folder(Path::new("/home/u/Library/CloudStorage/GoogleDrive/.env"), |_| None, Some(home)), Some("a cloud storage provider"));

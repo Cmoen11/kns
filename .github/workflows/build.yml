@@ -63,6 +63,8 @@ jobs:
       - run: ls -R dist
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.dmg
-          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        # upload-artifact roots at the common ancestor of its paths, so the files may be nested under dist
+        run: |
+          mapfile -t files < <(find dist -type f \( -name '*.exe' -o -name '*.dmg' \))
+          test "${#files[@]}" -eq 2
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
