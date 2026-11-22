@@ -23,7 +23,8 @@ export interface WorkloadFaults {
 
 /**
  * One namespace with at least one fault. The fault rule is the table's FAULTS filter
- * (src/table/status.ts `isFault`), so the count is what the faults view of that namespace shows.
+ * (src/table/status.ts `isFault`): every row a faults view of that namespace shows is counted (a
+ * table holds one kind, so the badge may also count workloads that the pods view does not list).
  */
 export interface NsHealth {
   namespace: string;

@@ -1,5 +1,6 @@
 // Where a health badge goes: the namespace's table with FAULTS on (the table's own `!` filter, so
-// the rows are exactly what the badge counted). Pods when a pod is faulty, else the workload kind.
+// the same rule the badge counts with). Pods when a pod is faulty, else the workload kind; a table holds
+// one kind, so a badge that also counts a degraded deployment shows one more than the pods view lists.
 import type { Gvr } from "../ipc/types";
 import { openView } from "../store/layout";
 import { tableView } from "../store/workspace";

@@ -27,7 +27,7 @@ import { forwardHost } from "../views/shell/ports";
 import { sessionRefs } from "../views/shell/session-refs";
 import { endSession, stopSession } from "../views/shell/end";
 import { getSession, isLiveStatus, useSessions, type SessionInfo } from "../views/shell/state";
-import { useActionLog } from "../store/actionlog";
+import { recordAction, useActionLog } from "../store/actionlog";
 import { sessionStartedAt, useActivity, type LogStream } from "./activity";
 import { recentRows } from "./recent";
 import { PanelHeader, Rows } from "./Frame";
@@ -138,8 +138,10 @@ async function stopAllForwards(): Promise<void> {
 async function stopDevSet(id: string, name: string): Promise<void> {
   try {
     await backend.devSetDown(id);
+    recordAction({ text: `dev set ${name} down`, state: "info", target: { kind: "devset", id } });
     toast({ kind: "ok", text: `Stopped dev set ${name}` });
   } catch (e) {
+    recordAction({ text: `dev set ${name} down failed`, state: "error", error: errorText(e), target: { kind: "devset", id } });
     toasts.error(`Could not stop dev set ${name}: ${errorText(e)}`);
   }
   void refreshForwards();

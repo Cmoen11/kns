@@ -391,7 +391,7 @@ function rows() {
     a("activity.copyAddress", "side.activity", "c", "copy", { hint: 3 }),
     a("activity.openBrowser", "side.activity", "o", "open in browser", { hint: 4 }),
     a("activity.stopAll", "side.activity", "X", "stop all in group", { hint: 5, opens: "dialog" }),
-    a("activity.clearFinished", "side.activity", "C", "clear finished", { hint: 6 }),
+    a("activity.clearFinished", "side.activity", "C", "clear", { hint: 6 }),
     // status colours (src/status): namespace health in the sidebar, faults views, the action log
     a("health.nsFaults", "side.ctx", "!", "show faults of namespace", { hint: 11, opens: "view" }),
     a("sidebar.problemsFirst", "side.ctx", "s", "problems first", { hint: 12 }),

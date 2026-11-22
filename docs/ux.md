@@ -1116,6 +1116,8 @@ Components reference only `--k-*` tokens. No component contains a hex value, a r
 | `--k-accent` | 6.64 | 5.97 | 5.31 | 4.61 | 3.96 | 3.27 |
 | `--k-st-warn` | 6.23 | 5.32 | 4.47 | 3.72 | 3.08 | 2.54 |
 | `--k-st-error` | 5.63 | 4.81 | 4.04 | 3.36 | 2.78 | 2.29 |
+| `--k-st-ok` (§18 item 39) | 6.02 | 5.14 | 4.33 | 3.59 | 2.98 | — |
+| `--k-st-progress`, `--k-st-info` | 7.00 | 5.98 | 5.03 | 4.18 | 3.46 | — |
 
 Every figure was recomputed from `tokens.css` with the WCAG 2 formula; the earlier table matched to two decimals.
 
@@ -1159,8 +1161,8 @@ The glyph sits inside the STATUS cell, directly before the status word, in an 8�
 
 | State | Shape (px) | Colour | Word colour on b1/b2 | Examples |
 |---|---|---|---|---|
-| ok | square 7×7 | `--k-node` | `--k-text-2` | Running and ready, Bound, Active, Flux Ready=True |
-| progress | horizontal line 8×2 | `--k-node` | `--k-text-2` | ContainerCreating, Init:n/m, rollout, Reconciling |
+| ok | square 7×7 | `--k-st-ok` (Quiet: `--k-node`) | `--k-text-2` | Running and ready, Bound, Active, Flux Ready=True |
+| progress | horizontal line 8×2 | `--k-st-progress` (Quiet: `--k-node`) | `--k-text-2` | ContainerCreating, Init:n/m, rollout, Reconciling |
 | warn | 45° line 8×2 | `--k-st-warn` | `--k-st-warn` | Long Pending, `1/2` ready, restarts 5+, cordoned, Warning events |
 | error | circle Ø8 | `--k-st-error` | `--k-st-error` | CrashLoopBackOff, ImagePullBackOff, OOMKilled, Failed, Ready=False |
 | suspended | vertical line 2×8 | `--k-node` | `--k-text-2` | Flux or CronJob suspended |
@@ -1188,7 +1190,7 @@ The glyph sits inside the STATUS cell, directly before the status word, in an 8�
 
 Sort direction is not a node. A sorted column header shows `↑` or `↓` as a character in the label's own type, plus `aria-sort`.
 
-Not allowed: nodes as bullets, breadcrumb separators, sort indicators or punctuation; inside log lines or document text; as spinners; behind or under text; outlined variants; any colour outside `--k-node` and the two status hues.
+Not allowed: nodes as bullets, breadcrumb separators, sort indicators or punctuation; inside log lines or document text; as spinners; behind or under text; outlined variants; any colour outside `--k-node` and the status hues (`--k-st-ok`, `--k-st-progress`, `--k-st-warn`, `--k-st-error`; §18 item 39).
 
 ## 10. Typography
 

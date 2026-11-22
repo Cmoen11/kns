@@ -172,10 +172,10 @@
 .glyph[data-state="warn"]     { color: var(--k-st-warn); }
 .glyph[data-state="error"]    { color: var(--k-st-error); }
 
-/* Failing-row tint (setting, default on): faint, under the row's own state colours; the cursor
+/* Failing-row tint (setting, default on): faint, under the row's own state colours (status words stay >= 4.93:1 on a tinted b1; hover drops the tint, b2 + tint would be 4.24 in Lys); the cursor
    and marked rows keep their surface (their b3/b4 step is the stronger signal). */
-[data-tint="on"] .row[data-tint="error"]:not([data-focus]):not([data-marked]) { background-image: linear-gradient(var(--k-tint-error), var(--k-tint-error)); }
-[data-tint="on"] .row[data-tint="warn"]:not([data-focus]):not([data-marked]) { background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
+[data-tint="on"] .row[data-tint="error"]:not([data-focus]):not([data-marked]):not(:hover) { background-image: linear-gradient(var(--k-tint-error), var(--k-tint-error)); }
+[data-tint="on"] .row[data-tint="warn"]:not([data-focus]):not([data-marked]):not(:hover) { background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
 
 @media (forced-colors: active) {
   :root { --k-focus: Highlight; --k-frame: CanvasText; --k-accent: Highlight; }

@@ -17,7 +17,8 @@ export const actionLogStore = persistedStore<LogData>({
   sanitize: (data) => sanitizeLog(data),
 });
 
-let seq = 0;
+// ids from the clock: an entry recorded before the persisted log loaded never collides with a loaded one
+let seq = Date.now();
 void actionLogStore.hydrated.then(() => {
   seq = Math.max(seq, maxId(actionLogStore.getState()));
 });

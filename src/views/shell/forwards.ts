@@ -2,7 +2,7 @@
 // Small and eager: the bottom-row indicator reads it. The manager view is a lazy chunk.
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { backend, engine, flash, toast, toasts } from "../../foundation";
+import { backend, engine, flash, recordAction, toast, toasts } from "../../foundation";
 import type { BackendError, Forward, ForwardQuery } from "../../ipc/types";
 import type { ObjectRef, PaneId } from "../../types";
 import { forwardHost, forwardsChanged, forwardUrl, idleWarnings, newlyBroken, portKey, targetName } from "./ports";
@@ -157,7 +157,15 @@ export function watchForwards(): () => void {
 // ── mutations ──
 
 export async function startForward(query: ForwardQuery, info: Omit<ForwardMeta, "at"> = {}): Promise<Forward> {
-  const f = await backend.startForward(query);
+  let f: Forward;
+  try {
+    f = await backend.startForward(query);
+  } catch (e) {
+    // a start that fails before a forward exists (the tracker in sidepanels/activity.ts never sees it)
+    const t = query.target;
+    recordAction({ text: `forward ${t.kind === "pod" ? "pod" : t.kind === "service" ? "svc" : t.gvr.resource}/${t.name}:${query.remotePort} failed to start`, state: "error", error: errorText(e), context: query.context, namespace: t.namespace, target: { kind: "view", view: "portforwards" } });
+    throw e;
+  }
   meta.set(f.id, { at: Date.now(), ...info });
   void refreshForwards();
   return f;

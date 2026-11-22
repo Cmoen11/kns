@@ -856,7 +856,8 @@ export class Controller implements DocController {
       if (this.draft) deleteDraft(this.draft);
       this.exitEdit();
     } catch (e) {
-      recordAction({ text: `apply ${facts.kind.toLowerCase()} ${ref.name} failed`, state: "error", error: errorText(e), write: true, context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
+      // a Secret's apply error may echo a value (mutate.rs does not redact): only the kind of failure then
+      recordAction({ text: `apply ${facts.kind.toLowerCase()} ${ref.name} failed`, state: "error", error: ref.gvr.resource === "secrets" ? "see the review for details" : errorText(e), write: true, context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
       if (token !== this.token || this.disposed) return;
       this.reviewFailed(e);
     }

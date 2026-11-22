@@ -239,7 +239,7 @@ function rowsFor(q: TableQuery): Row[] {
 
 /**
  * Namespace health of the mock cluster (contract/health.ts), derived from the same rows the tables
- * show with the table's own fault rule, so a badge counts what the faults view of that namespace lists.
+ * show with the table's own fault rule, so a badge counts the rows the faults views of that namespace list.
  */
 export function mockNsHealth(context: string): NsHealthSnapshot {
   const by = new Map<string, NsHealth>();

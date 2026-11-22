@@ -39,6 +39,8 @@ export function clearFinished(): void {
 }
 
 const POD = { group: "", version: "v1", resource: "pods" };
+/** forwards that started before this page (they outlived a reload) are not logged as started */
+const BOOT_AT = Date.now() - 2000;
 const forwardTarget = (f: Forward): LogTarget => ({ kind: "forward", id: f.id });
 
 // ── port-forwards: one that leaves the listing has stopped ──
@@ -51,13 +53,17 @@ function trackForwards(): void {
   const before = new Map(forwards.map((f) => [f.id, f]));
   const what = (f: Forward) => `forward ${forwardName(f)} → ${forwardHost(f)}`;
   for (const f of next) {
+    // a dev set's forwards: the set's own entry says it (dev/flows.ts), not one line per forward
+    if (f.devSet) continue;
     const old = before.get(f.id);
+    // forwards outlive a page reload: only one started after this page loaded is "started"
+    if (!old && f.startedAt < BOOT_AT) continue;
     if (!old) recordAction({ text: `${what(f)} started`, state: f.status === "error" ? "error" : "ok", error: f.status === "error" ? f.message : undefined, context: f.context, namespace: f.namespace, target: forwardTarget(f) });
     else if (f.status === "error" && old.status !== "error") recordAction({ text: `${what(f)} failed`, state: "error", error: f.message, context: f.context, namespace: f.namespace, target: forwardTarget(f) });
     else if (old.status === "error" && f.status === "active") recordAction({ text: `${what(f)} reconnected`, state: "ok", context: f.context, namespace: f.namespace, target: forwardTarget(f) });
   }
   for (const f of forwards) {
-    if (!ids.has(f.id)) recordAction({ text: `${what(f)} stopped`, state: "info", context: f.context, namespace: f.namespace, target: { kind: "view", view: "portforwards" } });
+    if (!ids.has(f.id) && !f.devSet) recordAction({ text: `${what(f)} stopped`, state: "info", context: f.context, namespace: f.namespace, target: { kind: "view", view: "portforwards" } });
   }
   forwards = next;
 }

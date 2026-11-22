@@ -9,7 +9,8 @@
 //!
 //! The fault rule is a port of `src/table/status.ts` (`deriveStatus` + `isFault`, the table's
 //! FAULTS filter), pinned by the shared vectors in `src/table/__fixtures__/fault-vectors.json`, so a
-//! badge counts exactly what the faults view of that namespace shows. The rule depends on age
+//! badge counts the rows the faults views of that namespace show (pods plus the workload kinds; a
+//! table holds one kind, so the click opens pods, or the faulty workload kind). The rule depends on age
 //! (a transient state turns warn after 60s), so the counts are re-derived every 15s even when no
 //! watch event arrives.
 //!

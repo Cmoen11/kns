@@ -163,7 +163,7 @@ const entries: ToolEntry[] = [
     id: "ns-health", title: "Namespace health", group: "Basics",
     summary: "Failing pods and degraded workloads per namespace, at a glance",
     help: {
-      answers: "Each namespace in the context sidebar shows a badge with the number of faulty pods and workloads, the titlebar the total. A click on a badge (or `!` on the row) opens that namespace with FAULTS on, so you see exactly what was counted.",
+      answers: "Each namespace in the context sidebar shows a badge with the number of faulty pods and workloads, the titlebar the total. A click on a badge (or `!` on the row) opens that namespace with FAULTS on: pods, or the faulty workload kind when only workloads are wrong.",
       notFor: "Application errors that leave Kubernetes healthy; Warning events are not counted.",
       example: "Badge `3` on `kns-spike`: `!` shows crashy, oomy and pullfail.",
     },
