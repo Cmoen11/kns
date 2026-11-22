@@ -93,6 +93,8 @@ export interface Display {
   cursor: string | null;
   cursorIndex: number;
   ctx: CellContext;
+  /** faulty rows in scope (filters ignored): the pane header and tab show a hint */
+  faults: { error: number; warn: number };
 }
 
 export type SortTarget = "name" | "age" | "status" | "namespace" | "selected" | { column: string };
@@ -154,7 +156,8 @@ export class TableModel {
     filterToken?: unknown[];
     orderKey?: string; orderVisible?: string[]; order: OrderState;
     youngest: number | null;
-  } = { fitCount: -1, total: 0, held: null, order: EMPTY_ORDER, youngest: null };
+    faults: { error: number; warn: number };
+  } = { fitCount: -1, total: 0, held: null, order: EMPTY_ORDER, youngest: null, faults: { error: 0, warn: 0 } };
   display: Display | null = null;
   private nowMs = Date.now();
   private publishedMarks = -1;
@@ -265,10 +268,16 @@ export class TableModel {
       let total = 0;
       let held: string | null = null;
       let youngest: number | null = null;
+      let error = 0;
+      let warn = 0;
       const statusOf = m.statusOf!;
       for (const r of src.rows) {
         if (src.scopeTest && !src.scopeTest(r)) continue;
         total++;
+        // statusOf is cached per row object: a frame re-derives only the rows that changed
+        const st = r.deleting ? null : statusOf(r)?.state;
+        if (st === "error") error++;
+        else if (st === "warn") warn++;
         const pass = (matcher.empty || matcher.test(searchTexts(r), r.name)) && (!src.faultsOnly || isFault(statusOf(r)));
         if (pass) {
           visible.push(r.uid);
@@ -283,6 +292,7 @@ export class TableModel {
       m.total = total;
       m.held = held;
       m.youngest = youngest;
+      if (m.faults.error !== error || m.faults.warn !== warn) m.faults = { error, warn };
     }
     const visible = m.visible!;
 
@@ -332,7 +342,7 @@ export class TableModel {
 
     return (this.display = {
       specs: ordered, fit, order, rows, unsorted: m.order.unsorted, total: m.total, held: m.held, matcher, sort,
-      cursor: idx >= 0 ? this.cursorUid : null, cursorIndex: idx >= 0 ? idx : -1, ctx,
+      cursor: idx >= 0 ? this.cursorUid : null, cursorIndex: idx >= 0 ? idx : -1, ctx, faults: m.faults,
     });
   }
 

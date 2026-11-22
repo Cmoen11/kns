@@ -1679,6 +1679,7 @@ There is none. The reference says animation is "ikke bestemt ennå", so the simp
 36. **Terminal copy mode, MOVE mode and the three-way rebase** are new designs with no k9s precedent. They exist so nothing needs the mouse.
 37. **`res.warp`, attach, set image, rollback, used-by, node actions, transfer, sanitize, Flux trace and save-to-file are not P0.** They are specified but hidden until built.
 38. **Menu accelerators on macOS** run before the webview. Live enable state for menu items from Tauri is [verify].
+39. **More status colour (owner, status-colors round).** Items 27 and §9.5 kept colour to warn and error. The owner asked for "a bit more colour": the palette now has `--k-st-ok` (green, h150) and `--k-st-progress` (blue, h245; `--k-st-info` shares it), each ≥ 4.5:1 on b1–b2 and ≥ 3:1 on b3–b4 in all six blocks (worst: ok in Lys, 5.14 on b2, 4.33 on b3), clear of the warn (78) and error (27) hues. Only the 8px glyph takes the ok / progress hue; their words stay `--k-text-2`, so a healthy table is calm. Setting "Status colours: Quiet" restores the old rule. New uses of the hues: READY / RESTARTS cells that explain a fault, a faint tint behind failing rows (setting "Row tint", 9% error / 6% warn mixed into the row; never on the cursor or marked rows), namespace badges, the titlebar health summary, pane watch and connection glyphs in trouble, a 2px edge on toasts and on failed Recent entries. Colour is still never alone: shape and word carry every state.
 
 **Decisions I need from you**
 

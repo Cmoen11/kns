@@ -4,7 +4,7 @@
 import { memo } from "react";
 import { keepFocus } from "./action-state";
 import type { ActionId } from "../actions/registry";
-import { Icon } from "./Glyph";
+import { Glyph, Icon } from "./Glyph";
 import { actionTip, clipTip, tip } from "./Tooltip";
 
 export interface TabItem {
@@ -13,6 +13,10 @@ export interface TabItem {
   index?: number;
   /** untrusted text, rendered as text */
   label: string;
+  /** a status hint: the pane shows failing rows (glyph in the tab, the label keeps its colour) */
+  state?: "warn" | "error";
+  /** what the hint means (tooltip reason) */
+  stateText?: string;
 }
 
 export interface TabsProps {
@@ -39,13 +43,14 @@ export const Tabs = memo(function Tabs({ items, active, onSelect, onClose, close
             role="tab"
             className="k-tab t-ui"
             aria-selected={it.id === active}
-            {...clipTip(it.label)}
+            {...(it.stateText ? tip(it.label, { plain: true, reason: it.stateText }) : clipTip(it.label))}
             // one tab stop for the strip; pane focus moves with the registry's keys
             tabIndex={-1}
             onMouseDown={keepFocus}
             onClick={() => onSelect(it.id)}
           >
             {it.index !== undefined && <span>{it.index}</span>}
+            {it.state && <Glyph state={it.state} />}
             <span className="k-tab-label">{it.label}</span>
           </button>
           {onClose && (

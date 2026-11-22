@@ -133,7 +133,7 @@ export const TableRow = memo(function TableRow(p: RowProps) {
             key={s.id}
             style={{ width: c.width }}
             data-delta={changed || undefined}
-            data-heat={s.role === "name" ? undefined : cellHeat(s.id, text, status)}
+            data-heat={s.role === "name" || muted ? undefined : cellHeat(s.id, text, status)}
             // the whole name, only while the cell cuts it
             {...(s.role === "name" ? clipTip(text) : undefined)}
           >

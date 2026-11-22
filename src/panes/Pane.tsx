@@ -4,10 +4,10 @@ import { Component, Fragment, memo, Suspense, useEffect, useMemo, useRef, useSta
 import { useEngineValue } from "../keys";
 import { focusPane, navEpoch, usePaneView, useWorkspace } from "../store/layout";
 import { leafIds } from "../store/layout-tree";
-import { usePaneStatus, type PaneWatch } from "../store/pane-status";
+import { faultsText, usePaneFaults, usePaneStatus, type PaneWatch } from "../store/pane-status";
 import type { PaneId, ViewState } from "../types";
 import {
-  ActionButton, actionTip, EmptyState, Icon, keepFocus, menuAnchor, Nodelinje, openMenu, PaneContext, runAction, tip, Toolbar, useActionState,
+  ActionButton, actionTip, EmptyState, Glyph, Icon, keepFocus, menuAnchor, Nodelinje, openMenu, PaneContext, runAction, tip, Toolbar, useActionState,
   type MenuEntry, type NodelinjeState,
 } from "../ui";
 import { crumbsOf, subscribeViews, toolbarOf, viewComponent, viewRegistryVersion, type Crumb } from "../views/registry";
@@ -91,6 +91,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
   const link = useWorkspace((ws) => ws?.panes[id]?.link);
   const sourceIndex = useWorkspace((ws) => (ws && link?.source ? leafIds(ws.root).indexOf(link.source) + 1 : 0));
   const status = usePaneStatus(id);
+  const faults = usePaneFaults(id);
   // a pane opened by an agent's show_in_kns, and an agent's draft in EDIT (plan-features §2.8, §2.10a)
   const agent = useWorkspace((ws) => ws?.panes[id]?.agent);
   const draft = useDraftLabel(id, view);
@@ -154,6 +155,14 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
       )}
       <span className="pane-slot pane-labels t-label" ref={setLabels} />
       <span className="pane-slot pane-count t-ui" ref={setCount} />
+      {faults && (
+        // faulty rows in this table: glyph + count in the status hue; `!` (FAULTS) shows only them
+        <span className="pane-faults t-ui num" data-state={faults.error > 0 ? "error" : "warn"} {...tip(faultsText(faults), { reason: "! shows only these rows" })}>
+          <Glyph state={faults.error > 0 ? "error" : "warn"} />
+          {faults.error + faults.warn}
+          <span className="sr-only">{faultsText(faults)}</span>
+        </span>
+      )}
       {watch && (
         <span className="pane-watch" data-watch={status.watch ?? undefined} {...tip(watch.word, { reason: status.message })}>
           <Nodelinje state={watch.glyph} />

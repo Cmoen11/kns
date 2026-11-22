@@ -141,7 +141,8 @@ let popLayer: (() => void) | null = null;
 let returnTo: HTMLElement | null = null;
 
 const inPanel = (el: Element | null): boolean => !!el && el.closest(".side-panel") !== null;
-const inDialog = (el: Element | null): boolean => !!el && el.closest('[role="dialog"], [role="alertdialog"]') !== null;
+// a context menu opened from a row (right-click in Recent) counts as a dialog: the panel stays
+const inDialog = (el: Element | null): boolean => !!el && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
 
 /** Remembers the element to go back to. Call before focus moves into a panel. */
 export function noteReturn(): void {

@@ -15,6 +15,7 @@ import "./actions";
 import { initStatusAppearance } from "./appearance";
 import { getHealth, initHealth, useHealth } from "./health";
 import { HealthSummary } from "./HealthSummary";
+import { registerAttentionHome } from "./home";
 import "./status.css";
 
 let hooked = false;
@@ -40,6 +41,7 @@ export function register(): void {
   initLogHooks();
   // right group of the titlebar, before the tools button (90) and the activity toggle (100)
   registerShellItem({ id: "health", area: "titlebar", order: 80, component: HealthSummary });
+  registerAttentionHome();
   setToolBuilt("status-colors");
   registerToolStatus("ns-health", () => {
     const t = useHealth((s) => s.totals);

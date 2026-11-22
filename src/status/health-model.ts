@@ -109,3 +109,9 @@ export function shareEntries(prev: ReadonlyMap<string, NsHealth>, next: readonly
   }
   return out;
 }
+
+/** The worst namespaces, errors first, then by count (home's "Needs attention"). */
+export function worst(byNs: ReadonlyMap<string, NsHealth>, limit = 8): NsHealth[] {
+  const names = problemsFirst([...byNs.keys()].sort(), byNs);
+  return names.slice(0, limit).map((n) => byNs.get(n)!).filter((h) => nsCount(h) > 0);
+}

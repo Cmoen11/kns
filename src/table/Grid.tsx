@@ -4,6 +4,7 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { engine, openMenu, PaneSlot, PaneToolbar, runAction, setSelection, zoomFactor } from "../foundation";
+import { setPaneFaults } from "../store/pane-status";
 import { useSettings } from "../store/settings";
 import { ActionHint, EmptyState, FilterChip, Toolbar } from "../ui";
 import { ColumnMenu } from "./ColumnMenu";
@@ -48,6 +49,9 @@ export function Grid({ model, source, focused, visible }: GridProps) {
   model.viewH = fullRows >= 1 ? fullRows * rowH : Math.max(0, size.h - HEADER_H - size.bar);
   const d = model.derive(source, prefs, size.w, now);
   const { order, fit } = d;
+  // the pane header and tab hint: faulty rows in this table (status colours)
+  useEffect(() => setPaneFaults(source.pane, d.faults), [source.pane, d.faults]);
+  useEffect(() => () => setPaneFaults(source.pane, null), [source.pane]);
 
   // one ResizeObserver per pane, coalesced per frame (§12.1)
   useLayoutEffect(() => {

@@ -9,9 +9,9 @@ import { zoomFactor } from "../store/appearance";
 import { flash } from "../store/status";
 import { NsBadge } from "../status/NsBadge";
 import { actionTip, Glyph, Icon, keepFocus, Keys, openMenu, tip, type IconName } from "../ui";
-import { ageText, clampWidth, DEFAULT_WIDTH, type PanelRow, type Side } from "./model";
+import { ageText, clampWidth, DEFAULT_WIDTH, headerKey, type PanelRow, type Side } from "./model";
 import {
-  activateRow, hidePanel, noteReturn, panelFocusIn, panelFocusOut, runtimeStore, setCursor, setPanelRows, setWidth, usePrefs, useRuntime,
+  activateRow, hidePanel, noteReturn, panelFocusIn, panelFocusOut, panelRows, runtimeStore, setCursor, setPanelRows, setWidth, usePrefs, useRuntime,
   useShown, watchNarrow,
 } from "./store";
 
@@ -231,10 +231,21 @@ function RowButton({ action, arg, icon }: { action: RowAction; arg: string; icon
  * Right-click on an activity row: the cursor moves to it, then a menu of what the row can do
  * (open = go to where it happened, copy, stop, clear the group). The same actions as the keys.
  */
-function rowMenu(e: ReactMouseEvent, side: Side, index: number): void {
+function rowMenu(e: ReactMouseEvent, side: Side, index: number, row: PanelRow): void {
   e.preventDefault();
   setCursor(side, index);
-  openMenu({ at: { x: e.clientX, y: e.clientY }, items: ["side.activate", "activity.copyAddress", "activity.openBrowser", "activity.stop", "|", "activity.stopAll", "activity.clearFinished"] });
+  // only what this row can do (the keys stay the same for every row)
+  const head = panelRows(side).find((r) => r.key === headerKey(row.section));
+  const items: ActionId[] = [];
+  if (row.activate) items.push("side.activate");
+  if (row.copy) items.push("activity.copyAddress");
+  if (row.open) items.push("activity.openBrowser");
+  if (row.stop) items.push("activity.stop");
+  const group: ActionId[] = [];
+  if (head?.stopAll) group.push("activity.stopAll");
+  if (head?.clearable) group.push("activity.clearFinished");
+  if (items.length + group.length === 0) return;
+  openMenu({ at: { x: e.clientX, y: e.clientY }, items: [...items, ...(items.length && group.length ? ["|" as const] : []), ...group] });
 }
 
 const Row = memo(function Row({ side, row, index, focus }: RowProps) {
@@ -276,7 +287,7 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
       data-tone={row.tone}
       onMouseDown={() => setCursor(side, index)}
       onClick={click}
-      onContextMenu={side === "right" ? (e) => rowMenu(e, side, index) : undefined}
+      onContextMenu={side === "right" ? (e) => rowMenu(e, side, index, row) : undefined}
     >
       <span className="side-gutter" data-current={row.current || undefined}>
         {row.glyph && <Glyph state={row.glyph} />}

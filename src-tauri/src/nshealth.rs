@@ -51,6 +51,7 @@ pub enum St {
     Unknown,
 }
 
+#[cfg(test)]
 impl St {
     fn name(self) -> &'static str {
         match self {

@@ -155,3 +155,8 @@ button.pane-crumb-pick:hover { text-decoration: none; }
 .pane-watch[data-watch="reconnecting"] .k-nodelinje, .pane-watch[data-watch="forbidden"] .k-nodelinje { color: var(--k-st-warn); }
 .pane-watch[data-watch="syncing"] .k-nodelinje { color: var(--k-st-progress); }
 .pane-watch[data-watch="error"] .k-nodelinje { color: var(--k-st-error); }
+/* faulty rows in the pane's table (status colours): glyph + count; hue only while the header is b2 */
+.pane-faults { display: inline-flex; align-items: center; gap: var(--k-luft-05); flex: none; }
+.pane-faults[data-state="error"] { color: var(--k-st-error); }
+.pane-faults[data-state="warn"] { color: var(--k-st-warn); }
+.k-tab .glyph { flex: none; }

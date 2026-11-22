@@ -22,6 +22,7 @@ import { zoomFactor } from "../store/appearance";
 import { flash } from "../store/status";
 import { currentView } from "../store/workspace";
 import type { PaneId, PaneState, Workspace } from "../types";
+import { faultsText, usePaneFaultsAll } from "../store/pane-status";
 import { runAction, Tabs, tip, type TabItem } from "../ui";
 import { titleOf } from "../views/registry";
 import { usePaneModes } from "./modes";
@@ -165,11 +166,17 @@ const PaneFrame = memo(function PaneFrame({ id, index, focused, zoomed, visible,
 });
 
 function Strip({ strip, order, panes }: { strip: StripGeom; order: readonly PaneId[]; panes: Record<PaneId, PaneState> }) {
-  const items: TabItem[] = strip.panes.map((id) => ({
-    id,
-    index: order.indexOf(id) + 1,
-    label: panes[id] ? titleOf(currentView(panes[id])) : "",
-  }));
+  const faults = usePaneFaultsAll();
+  const items: TabItem[] = strip.panes.map((id) => {
+    const f = faults[id];
+    return {
+      id,
+      index: order.indexOf(id) + 1,
+      label: panes[id] ? titleOf(currentView(panes[id])) : "",
+      state: f ? (f.error > 0 ? "error" : "warn") : undefined,
+      stateText: f ? faultsText(f) : undefined,
+    };
+  });
   const r = strip.rect;
   return (
     <div className="pane-strip" style={{ left: r.x, top: r.y, width: r.w, height: r.h }}>

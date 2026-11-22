@@ -156,7 +156,7 @@ export default function ContextSidebar() {
     const nsItems = ["*", ...ordered].filter((ns) => matches(filter, ns === "*" ? "all namespaces" : ns)).map(nsRow);
     section("namespaces", "Namespaces", nsItems, {
       count: names.length,
-      trailing: forbidden ? "forbidden" : !synced ? "syncing" : healthOn && (healthState === "forbidden" || healthState === "error") ? "health unknown" : sortByHealth ? "problems first" : undefined,
+      trailing: forbidden ? "forbidden" : !synced ? "syncing" : healthOn && (healthState === "forbidden" || healthState === "error") ? "health unknown" : undefined,
       trailingTip: healthOn && (healthState === "forbidden" || healthState === "error") ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}` : undefined,
     });
 
