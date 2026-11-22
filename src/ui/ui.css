@@ -154,11 +154,11 @@
 .k-empty-actions { display: flex; gap: var(--k-luft-2); margin-top: var(--k-luft-3); }
 
 /* ── action buttons and toolbars (mouse parity, docs/frontend.md §17) ── */
-.k-icon { width: 12px; height: 12px; }
+.k-icon { width: 13px; height: 13px; }
 .k-abtn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--k-luft-05);
-  height: var(--k-h-chip); min-width: var(--k-h-chip); padding-inline: var(--k-luft-05);
-  border-radius: var(--k-radius); color: var(--k-text-3); white-space: nowrap; flex: none;
+  height: 18px; min-width: 20px; padding-inline: var(--k-luft-05);
+  border-radius: var(--k-radius); color: var(--k-text-2); white-space: nowrap; flex: none;
 }
 .k-abtn:hover { color: var(--k-text); background: var(--k-row-marked); }
 .k-abtn[aria-pressed="true"] { color: var(--k-text); background: var(--k-bg-chip); }

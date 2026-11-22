@@ -49,7 +49,7 @@ Nothing here is tested on hardware. Contrast figures are WCAG ratios recomputed 
 | Match highlight | Background step + underline | `--tekst-uthevet-1` is honey in Mørk |
 | Overlay surface | b2 + 1px `--forgrunn-1` frame + scrim | Frame ≥ 4.94:1 in all six combinations; muted text stays legible |
 | Key chip | Roobert UI XS, 16px high, 1px frame, case preserved | Never Etikett, because `g` and `G` differ |
-| Size zoom | Webview zoom 100/110/125/150%; Tet step stays XS | A global step S would swap the Luft column, which the brief forbids |
+| Size zoom | Zoom 85/100/110/125/150% on top of a 1.2x base scale (100% = 12px UI text, 24px rows; 85% is about the raw XS step); Tet step stays XS | A global step S would swap the Luft column, which the brief forbids |
 | Motion | None; delta is a static 1s state | Reference: "ikke bestemt ennå", so simplest |
 | Mono | Geist Mono 12/16 default; compare with JetBrains Mono in M1 | Both OFL 1.1 |
 | Pin | Dropped as a separate feature; "pinned" means follow is off | Nothing is replaced silently, so it duplicates the follow toggle |

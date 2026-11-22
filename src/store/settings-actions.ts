@@ -33,7 +33,7 @@ export const unregisterSettingsActions = registerActions({
   "ui.zoomOut": () => stepZoom(-1),
   "ui.zoomReset": () => stepZoom(0),
   "ui.zoom": (ctx) => {
-    const zoom = pick<Zoom>(ctx, ZOOM_STEPS, getSettings().zoom, ":ui 100|110|125|150");
+    const zoom = pick<Zoom>(ctx, ZOOM_STEPS, getSettings().zoom, ":ui 85|100|110|125|150");
     if (zoom !== null) setSettings({ zoom });
   },
   "app.theme": (ctx) => {

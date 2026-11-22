@@ -79,7 +79,7 @@ function rows() {
     a("ui.zoomIn", "global", "Mod++", "zoom in"),
     a("ui.zoomOut", "global", "Mod+-", "zoom out"),
     a("ui.zoomReset", "global", "Mod+0", "reset zoom"),
-    a("ui.zoom", "global", "", "zoom 100|110|125|150", { command: "ui" }),
+    a("ui.zoom", "global", "", "zoom 85|100|110|125|150", { command: "ui" }),
     a("undo.lastAction", "pane", "Mod+Z", "undo", { when: "an undo toast is live" }),
     a("toast.dismiss", "global", "Mod+Shift+X", "dismiss messages"),
     a("window.fullscreen", "global", "F11", "fullscreen", { mac: "Ctrl+Cmd+F" }),

@@ -6,7 +6,7 @@ import type { ContextFlags, KeymapOverride, Settings, Zoom } from "../types";
 import { applyAppearance, onSystemModeChange } from "./appearance";
 import { PERSIST_KEYS, persistedStore, type PersistedSlice } from "./persist";
 
-export const ZOOM_STEPS: readonly Zoom[] = [100, 110, 125, 150];
+export const ZOOM_STEPS: readonly Zoom[] = [85, 100, 110, 125, 150];
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "gronn",
@@ -84,7 +84,7 @@ export function setContextFlags(context: string, patch: Partial<ContextFlags>): 
 export const contextFlags = (context: string): ContextFlags =>
   settingsStore.getState().contexts[context] ?? { protected: false, readOnly: false };
 
-/** Steps the zoom through 100/110/125/150 (+1, -1) or resets it (0). */
+/** Steps the zoom through 85/100/110/125/150 (+1, -1) or resets it (0). */
 export function stepZoom(dir: 1 | -1 | 0): void {
   settingsStore.setState((s) => {
     const i = ZOOM_STEPS.indexOf(s.zoom);

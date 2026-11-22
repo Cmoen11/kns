@@ -182,7 +182,7 @@ export interface Action {
 
 export type Theme = "gronn" | "lilla" | "noytral";
 export type Mode = "system" | "lys" | "mork";
-export type Zoom = 100 | 110 | 125 | 150;
+export type Zoom = 85 | 100 | 110 | 125 | 150;
 
 export interface ContextFlags {
   protected: boolean;

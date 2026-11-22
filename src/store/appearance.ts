@@ -7,7 +7,9 @@ export type Appearance = Pick<Settings, "theme" | "mode" | "zoom" | "mono" | "ro
 const BOOT_KEY = "kns:boot";
 const THEMES: readonly Theme[] = ["gronn", "lilla", "noytral"];
 const MODES: readonly Mode[] = ["system", "lys", "mork"];
-const ZOOMS: readonly Zoom[] = [100, 110, 125, 150];
+const ZOOMS: readonly Zoom[] = [85, 100, 110, 125, 150];
+/** 100% is 1.2x the Tet XS step: 12px UI text, 24px rows, 14px icons. 85% is close to the raw XS step. */
+export const BASE_SCALE = 1.2;
 
 export const DEFAULT_APPEARANCE: Appearance = { theme: "gronn", mode: "system", zoom: 100, mono: "geist", rowHeight: 20 };
 
@@ -42,7 +44,7 @@ function cssZoom(factor: number) {
  * back to CSS `zoom` on <html>. Use zoomFactor() when converting pointer or rect coordinates.
  */
 export function applyZoom(zoom: Zoom): void {
-  const factor = zoom / 100;
+  const factor = (zoom / 100) * BASE_SCALE;
   const seq = ++zoomSeq;
   if (typeof window === "undefined") return;
   if (!("__TAURI_INTERNALS__" in window)) {
