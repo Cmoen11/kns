@@ -6,6 +6,7 @@ import { engine, newPanePrefixHandlers } from "../keys";
 import { reconnect } from "../store/cluster";
 import { RESIZE_FINE, RESIZE_STEP } from "../store/geometry";
 import * as L from "../store/layout";
+import { animateLayout } from "./animate";
 import type { Edge } from "../store/layout-tree";
 import { flash } from "../store/status";
 import { confirm } from "../ui/confirm";
@@ -94,7 +95,7 @@ export const unregisterPaneActions = registerActions({
       if (Number.isInteger(n)) L.focusPaneIndex(n);
     },
   },
-  ...byEdge("pane.move", (edge) => ({ enabled: many, run: () => void L.movePane(edge) })),
+  ...byEdge("pane.move", (edge) => ({ enabled: many, run: () => void animateLayout(() => L.movePane(edge)) })),
   "pane.moveMode": { enabled: many, run: M.startMove },
   ...byEdge("move.target", (edge) => () => M.moveTarget(edge)),
   ...byEdge("move.insert", (edge) => () => M.moveInsert(edge)),
@@ -108,7 +109,7 @@ export const unregisterPaneActions = registerActions({
   "pane.zoom": { enabled: many, run: () => void L.toggleZoom() },
   "pane.equalize": { enabled: many, run: () => void L.equalizePanes() },
   "pane.equalizeAll": { enabled: many, run: () => void L.equalizeAllPanes() },
-  "pane.flipSplit": { enabled: many, run: () => void L.flipSplit() },
+  "pane.flipSplit": { enabled: many, run: () => void animateLayout(() => L.flipSplit()) },
   "pane.followToggle": {
     when: () => {
       const k = L.paneView()?.kind;

@@ -17,6 +17,7 @@ import { useDraftLabel } from "../views/doc/open-draft";
 import { cleanUntrusted } from "../ui/untrusted";
 import { goToCrumb } from "./crumbs";
 import { PaneSlotContext, type PaneSlots } from "./slots";
+import { startHeaderDrag } from "./drag";
 
 /** The pane menu: the "more" button of the header, and a right-click on the header. */
 const PANE_MENU: readonly MenuEntry[] = [
@@ -148,7 +149,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
   };
   const watch = status.watch ? WATCH[status.watch] : null;
   return (
-    <header className="pane-header" onContextMenu={onContextMenu}>
+    <header className="pane-header" onContextMenu={onContextMenu} onPointerDown={(e) => startHeaderDrag(e.nativeEvent, id, e.currentTarget)}>
       {leader && <span className="pane-index t-ui">{index}</span>}
       <span className="pane-nav pane-reveal">
         <ActionButton action="history.back" keep />

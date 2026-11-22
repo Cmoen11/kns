@@ -1621,6 +1621,8 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 
 There is none. The reference says animation is "ikke bestemt ennå", so the simplest option applies.
 
+**One exception, by owner request:** rearranging panes (drag drop, swap, MOVE mode insert and dock, leader `H J K L`, flip) glides the panes, dividers and tab strips to their new places in 180ms (`--k-pane-move`, ease-out). The drop preview slides between zones in 120ms. Only these operations set `data-animate` on the pane area (`src/panes/animate.ts`); split, close, zoom, fold, divider drag and window resize stay in the same frame. Under `prefers-reduced-motion: reduce` nothing animates.
+
 | Element | Behaviour |
 |---|---|
 | Row focus, hover, pane focus, zoom, split, fold, sort, column changes, theme and mode switch | Same frame |
@@ -1662,7 +1664,7 @@ There is none. The reference says animation is "ikke bestemt ennå", so the simp
 8. **Nodes in a UI grid.** Glyphs sit inside the status cell, not in a Tet node grid with cell margins.
 9. **Button visuals [verify].** The reference's button examples could not be read from the page text. The fills and frames in §11.8 are a best guess.
 10. **Key chip + label** is not a Tet button. Confirm it does not count as an own variant.
-11. **No motion**, including no sliding marker on tabs, which the reference describes for Faner.
+11. **No motion** except rearranging panes (§16), including no sliding marker on tabs, which the reference describes for Faner.
 12. **`--k-scrim` and `--k-disabled`** use `color-mix` at 60% and 50%. These are the only derived tints.
 13. **Nøytral is nearly flat.** The pane divider (`--bakgrunn-6`) is only 1.40–1.59:1 against b1 there. Pane edges are also carried by the header row and the focus line. Mapping `--k-divider` to `--forgrunn-1` is the fix if it is too faint.
 14. **Syntax highlighting** uses five hues that are not in the reference (`--k-syn-*`, §9.2, §13.1), by owner request: text levels and the accent alone could not tell keys, strings, numbers and constants apart.

@@ -14,7 +14,7 @@ An action that is not built has no handler: it is absent from hints, palette, he
 
 ## Built (P0)
 
-- **Panes:** split, focus, move, resize (keys, MOVE and RESIZE modes, divider drag), zoom, equalize, flip, fold to tabs, close and reopen, history per pane, follow links, persisted workspace per context.
+- **Panes:** split, focus, move (keys, MOVE mode, header drag), resize (keys, RESIZE mode, divider drag), zoom, equalize, flip, fold to tabs, close and reopen, history per pane, follow links, persisted workspace per context.
 - **Keys:** one registry with rebindable defaults, scopes and layers, leader with which-key panel, `+` new-pane prefix, hint row, `?` help, context menu (`Shift+F10`, right-click), k9s-mode preset, keymap editor in settings.
 - **Tables:** virtualized rows, server columns with width tiers, wide toggle, sort, `/` filter (regex, inverse, label, fuzzy, chips), faults-only, marks, copy, column menu, drill-down, containers view, pod CPU/MEM.
 - **Palette and commands:** `Ctrl/⌘+K` palette, `:` command bar with completion, namespace and context pickers, namespace slots `0`–`9`, protected and read-only contexts.
@@ -79,7 +79,7 @@ Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test` (the stdio
 
 - Clipboard actions (copy name/cell, log and doc copy, terminal copy/paste) are untested in the webview.
 - Forbidden, error and reconnect states were not exercised: the mock backend cannot produce them.
-- No drag to move panes. macOS has no Alt+h/j/k/l pane focus.
+- macOS has no Alt+h/j/k/l pane focus.
 - Opening a forward in the browser (`o` in `:pf`) goes through the Rust opener; the webview has no opener permission. Not yet checked in the app.
 - More detail per feature: `docs/frontend.md` §16.
 
