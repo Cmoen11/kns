@@ -1,99 +1,145 @@
 # kns
 
-A graphical k9s: a keyboard-first Kubernetes desktop app for Windows and macOS.
-Tauri 2, Rust backend (kube-rs), React 19 + TypeScript frontend.
+kns is a graphical k9s: a keyboard-first Kubernetes desktop app for Windows and macOS. It keeps the k9s idea of driving everything from the keyboard, and adds what a terminal makes hard: split panes, virtualized tables, a real YAML editor with server dry run, a diagnosis view that explains why something is broken, tools for running a service locally against the cluster (port-forwards plus a rewritten `.env`), and a local MCP server so a coding agent can look at the cluster and ask for changes that you approve in the kns window. It is built with Tauri 2 (Rust, kube-rs) and React 19 / TypeScript, starts fast and stays small.
 
-- Requirements: `docs/requirements.md`
-- UX and visual spec: `docs/ux.md`
-- Architecture: `docs/architecture.md`
-- Frontend extension contract and integration status: `docs/frontend.md`
+![Split panes: pods, deployments and services side by side](docs/img/panes.png)
 
-## Develop
+## Features
+
+Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `⌘` on macOS; `leader` is `Mod+.` followed by one key. Every feature, with its keys, mouse paths and an example, is in [docs/tools.md](docs/tools.md), and in the app in the Tools hub (`Mod+Shift+H`, `leader g` or `:tools`).
+
+### Navigate
+
+- `Mod+K` palette for resources, actions and objects; `:` command bar with completion (`:pods shop`, `:deploy`, `:svc payments`).
+- Context and namespace pickers (`Mod+Shift+K`, `Mod+N`), namespace slots `0`–`9` in a table.
+- Tables with server columns, sort, `/` filter (regex, inverse, label, fuzzy), `!` faults only, `Space` to mark rows, live CPU/memory for pods.
+- `d` describe, `y` YAML, `e` edit with a diff gutter, then review against a server dry run, three-way rebase on conflict, apply.
+- Panes: `+` opens the next view beside the current one, `leader r` / `leader d` split, `Alt+h/j/k/l` or `Alt+arrows` move focus (`Alt+⌘+arrows` on macOS), `leader z` zoom, `leader x` close. Workspace per context is restored on start.
+- Favourites: `Mod+Shift+S` saves a view, `Mod+1..9` recalls it; `Mod+Shift+L` saves a layout, `Alt+1..9` recalls it; `'` opens the picker.
+- Namespace health: a badge per namespace in the context sidebar (`Mod+B`), `!` on a namespace row opens its faults, `:faults` for all of them. Recent actions in the activity panel (`Mod+J`).
+
+### Debug
+
+![:why on a crash-looping pod, opened beside the pod list](docs/img/why.png)
+
+- `W` (`:why`) on a pod, workload, Service, Ingress, Job, CronJob or Flux object: deterministic findings with the evidence (status fields, events, log lines) you can follow.
+- `l` logs (follow, previous, search, merged logs of marked rows), `J` structured logs with field chips, `P` log patterns; `s` shell; `F` port-forward.
+- `H` timeline of events, restarts and rollouts; `:journal on` keeps events past the API server's TTL; `:trap` saves a redacted incident bundle when a pod dies.
+- `:reach web:80` checks Service, endpoints, ports, NetworkPolicies and DNS, then optionally probes from inside the pod; `:relations` shows owners up to the Flux source, traffic and what an object uses.
+- `D` diffs two marked rows; `:diff prev` and `:diff applied`; `O` field owners and `:drift` in YAML (fields a Flux reconcile will fight over).
+- `B` debug container, `:x` exec snippets, `:kubectl` copies the equivalent kubectl command.
+- Flux: `R` reconcile, `T` suspend/resume, `Mod+Shift+R` reconcile with source.
+
+### Local development
+
+![Env view of a Deployment: secret values masked, in-cluster addresses rewritten to local forwards, side effects flagged](docs/img/env.png)
+
+- Forwards to pods, Services and workloads on a stable local port with failover across a rollout; `:pf` lists them (`o` open in browser, `C` connection string).
+- `E` on a workload opens its env: every key with its source (literal, ConfigMap, Secret), in-cluster addresses rewritten to local forwards, Kafka listener awareness, and side effects of running it locally (consumer groups, migrations) with suggested overrides. `Mod+S` exports a `.env`, `s` saves the whole thing as a dev set.
+- Dev sets (`leader e`, `:dev`): named groups of forwards plus an env export config; `u` starts one, `x` stops it.
+- `:dev names on` serves `http://<service>.<namespace>.localhost:7080` on one port; on Windows a forward can get its own loopback address (`127.0.1.x`) and keep its port.
+- `:mirrord` copies a mirrord command for the workload.
+
+### Agents (MCP)
+
+![An agent asks to start a dev set; the request waits for approval in kns](docs/img/agent-approval.png)
+
+- A local MCP server on `127.0.0.1` (`:mcp setup`) with 18 read tools (status, selection, objects, events, logs, `explain_why`, timeline, dependencies, packs …) and 13 tools that draft dev sets or ask for changes.
+- An agent never changes anything itself: forwards, env exports, scale, restart, delete, reconcile and apply arrive as requests you review with `leader y`.
+- `leader c` (`:pack`) copies a redacted markdown bundle of the marked objects for pasting into any agent.
+
+### Keyboard and mouse
+
+![Tools hub: every tool with its keys, live status and "Try it"](docs/img/tools-hub.png)
+
+- One keymap: hint row at the bottom, `?` help, which-key panel after the leader, keymap editor in settings (`Mod+,`), a k9s-mode preset and an optional vim mode for editors.
+- Every keyboard action also has a pointer path: pane header buttons, view toolbars, a hover bar on rows, right-click menus (`Shift+F10` from the keyboard), click to sort, divider drag.
+
+## Install and build
+
+There is no signed release. CI (`.github/workflows/build.yml`) builds an unsigned Windows installer (NSIS `.exe`) and a universal macOS `.dmg` on every push to `main`, and attaches them to a GitHub Release for `v*` tags. Unsigned means Windows SmartScreen and macOS Gatekeeper will warn before the first start.
+
+Platforms: **Windows** is used and verified. **macOS** is built in CI but has never been run by hand. Linux is not a target.
+
+Prerequisites for building from source:
+
+- Node.js 22 and pnpm (CI uses pnpm 11)
+- Rust stable (edition 2024) with clippy
+- The [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/): on Windows the MSVC build tools and WebView2, on macOS the Xcode command line tools
 
 ```sh
 pnpm install
-pnpm dev          # frontend only, in a browser, against the in-memory mock backend (port 1420)
-pnpm tauri dev    # the desktop app against a real cluster
-pnpm typecheck && pnpm test && pnpm build
+pnpm dev          # the UI in a browser against an in-memory mock cluster: http://localhost:1420
+pnpm tauri dev    # the desktop app against your kubeconfig (KUBECONFIG or ~/.kube/config)
+pnpm tauri build  # release build and installer for the current platform
 ```
+
+The mock backend needs no cluster and is what the screenshots show. In the browser dev build, `:mcp demo` plays an agent through the dev-set flow against the mock.
+
+## Connect an agent
+
+1. In kns, `:mcp setup`. The wizard names the agent, creates a token for it and copies the command that registers kns with the agent (for Claude Code, an HTTP MCP server at `http://127.0.0.1:7099/mcp`). Paste it in a terminal.
+2. Allow the agent to see a context: `:mcp policy read` (look only) or `:mcp policy propose` (look and ask for changes), optionally with a namespace allowlist: `:mcp policy propose default shop,payments`. Every context is `off` until you set it.
+3. Ask the agent something ("why is this pod broken", "set up a dev config against orders"). Requests show as a toast and an `agent 1` segment in the bottom row; `leader y` opens the oldest one.
+
+What an agent can do: read what kns shows you, redacted, in contexts you connected in this session and allowed; point at things (`show_in_kns` opens a view beside yours without taking focus); save its own dev sets (inert until started); and propose forwards, dev-set starts, env exports, scale, restart, delete, Flux reconcile and a single-document apply.
+
+What it cannot do: exec or attach, start debug containers, decode Secrets or read env values, kill pods, switch contexts or log in to one, run kubectl or raw API calls, pick arbitrary files or URLs, change policies or tokens.
+
+Approval model: every request opens the manual action's dialog (never by itself, no batch approve, no "always allow"; the primary button ignores input for half a second). Secret keys of an env export start unticked and ticking one means typing the workload name; a protected context means typing its name; a read-only context only offers Reject. Rust checks the choices again before anything runs.
+
+Tokens: one per agent, 32 random bytes, stored only as a SHA-256 hash, revocable from `:agents` (`x`), which also cancels its open requests and stops forwards it owns. The server is off by default, listens on `127.0.0.1` only, rejects any request with an `Origin` header and checks `Host`. Every call is written to an audit log shown in `:agents`. Clients that only speak stdio use the bundled `kns-mcp` shim with the token in `KNS_MCP_TOKEN`; it adds no access of its own.
+
+Details: [docs/tools.md](docs/tools.md#agents) and the design in [docs/plan-features.md](docs/plan-features.md) §5.
+
+## Security model
+
+- **Credentials stay in Rust.** The webview never sees kubeconfigs or tokens; all cluster access goes through Rust commands (kube-rs). Cluster text is treated as untrusted and never rendered as HTML; the production build has a strict CSP.
+- **Redaction.** Secret values are masked in Rust before text reaches an agent, a pack, a trap bundle or a Secret diff. It is best effort: an unknown resource can keep a secret under an innocent-looking key, so kns reports how many values it masked and never claims the text is safe.
+- **Proposals, not writes.** Agents only propose; the human approves each request in a dialog. Agent-authored text (its "reason") is shown quoted and marked unverified.
+- **Protected and read-only contexts.** `:protect on` marks a context so every cluster write needs its name typed; `:ro on` makes a context read-only, which disables write keys and caps agents at `read`. Pod kill sits behind a separate kill switch (`:kill`).
+- **Limits of the token.** It keeps other programs from calling the MCP server. It does not protect against malware running as your user, which can read the agent's config, your shell history and any `.env` you exported.
 
 ## Status
 
-Checked with `pnpm typecheck`, `pnpm test` and `pnpm build`, by walking the journeys of `docs/ux.md` §19 in a browser against the mock backend, and in the Windows release build (WebView2) against a real k3s cluster.
+Checked with the test suites, by walking the UX journeys in a browser against the mock backend, and partly in the Windows release build against a real k3s cluster.
 
-- **Verified in the Windows app against a real cluster:** tables with metrics, sort, filter, describe, YAML, logs, shell, palette, port-forward, both side panels, row buttons and right-click menus, scale, restart, edit → review (server dry run) → conflict → rebase → apply, delete with confirm, strict CSP.
-- **Verified against the mock only:** open beside, palette object search, vim mode, most side-panel and pointer interactions.
-- **Not verified:** macOS (built unsigned in CI, never run by hand), clipboard, forbidden / reconnect states.
+- **Verified in the Windows app against a real cluster:** tables with metrics, sort, filter, describe, YAML, logs, shell, palette, port-forward, side panels, row buttons and right-click menus, scale, restart, edit → review (server dry run) → conflict → rebase → apply, delete with confirm, strict CSP. From the first feature wave: the Tools hub, `W` on a crash-looping pod, a Service forward surviving a rollout restart, the env view of a Deployment, and the MCP server (401 without token, 403 with `Origin`, `get_status`, `explain_why`, a masked Secret from `get_object`).
+- **Verified against the mock only:** open beside, palette object search, vim mode, most pointer interactions, and everything from feature waves 2 and 3 (timeline, journal, traps, debug containers, names on one port, connection strings, packs, agent proposals, `:reach`, `:relations`, the stdio shim) plus namespace health, status colours and the action log.
+- **Not verified:** macOS at all; clipboard actions in the webview; forbidden, error and reconnect states (the mock cannot produce them); opening a forward in the browser from the app.
+- **Not built:** parked workspaces and `Alt+0`; `:flux` / `:flux!`; dry run and uid precondition on delete; keyboard scrolling in review; set image, rollback, drain, file transfer, Flux trace, used-by and a few other P1 items; drag to move panes.
 
-An action that is not built has no handler: it is absent from hints, palette, help and menus, and its key does nothing.
+The per-wave log is in [docs/status.md](docs/status.md).
 
-### Built (P0)
+## Documentation
 
-- **Panes:** split, focus, move, resize (keys, MOVE and RESIZE modes, divider drag), zoom, equalize, flip, fold to tabs, close and reopen, history per pane, follow links, persisted workspace per context.
-- **Keys:** one registry with rebindable defaults, scopes and layers, leader with which-key panel, `+` new-pane prefix, hint row, `?` help, context menu (`Shift+F10`, right-click), k9s-mode preset, keymap editor in settings.
-- **Tables:** virtualized rows, server columns with width tiers, wide toggle, sort, `/` filter (regex, inverse, label, fuzzy, chips), faults-only, marks, copy, column menu, drill-down, containers view, pod CPU/MEM.
-- **Palette and commands:** `Ctrl/⌘+K` palette, `:` command bar with completion, namespace and context pickers, namespace slots `0`–`9`, protected and read-only contexts.
-- **Favourites:** saved views on `Ctrl/⌘+1..9`, saved layouts on `Alt+1..9`, the `'` picker with rename, delete and slot move.
-- **Documents:** describe, YAML, JSON and secrets in CodeMirror; search, line and character selection, folding; edit with diff gutter and multi-cursor; review with server dry run, apply, three-way rebase; drafts.
-- **Logs:** follow, pause, wrap, timestamps, since/tail/head, previous, all containers or one, search and filter-lines, marks, copy, reconnect with gap marker.
-- **Shell and port-forwards:** xterm shell with container picker, copy mode, search, reconnect; port-forward dialog and manager.
-- **Operations:** delete with confirm tiers, kill (behind the kill switch), scale, restart, CronJob trigger and suspend, Flux reconcile (with source) and suspend/resume, undo toasts, RBAC-aware disabling, owner / node / replicasets jumps.
-- **Tool views:** home, settings, aliases, messages.
-- **Side panels:** context sidebar (contexts, namespaces, favourites) and activity panel (port-forwards, shells, log streams, operations, connection).
-- **Mouse:** pane header buttons, view toolbars, row hover bar, right-click menus, click-to-sort, mark checkboxes, clickable titlebar and hint row.
-- **Editor:** optional vim mode. **Detail views** open in a pane beside the list by default. UI zoom 85–150 % on a 1.2x base scale.
+- [docs/requirements.md](docs/requirements.md): the product requirements
+- [docs/ux.md](docs/ux.md): flows, layout, keymap and visual spec
+- [docs/architecture.md](docs/architecture.md): process model, Rust modules, IPC
+- [docs/frontend.md](docs/frontend.md): frontend extension contract, mouse parity, integration status
+- [docs/tools.md](docs/tools.md): every tool, its keys and mouse paths, and the MCP tool reference
+- [docs/plan-features.md](docs/plan-features.md): the feature plan, MCP design and threat model, real-cluster test scripts
+- [docs/status.md](docs/status.md): detailed status per feature wave
+- [docs/research.md](docs/research.md), [docs/prior-art.md](docs/prior-art.md), [docs/ideas.md](docs/ideas.md): background research and ideas
 
-### Feature wave 1 (`docs/plan-features.md`, integrated 2026-11-22)
+## Contributing
 
-Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, and by clicking through the mock in a browser. In the Windows release build against a real cluster (namespace `kns-spike`) only this was run: Tools hub, `W` on a crash-looping pod, a Service forward surviving a rollout restart, the env view of a Deployment, and the MCP server (401 without token, 403 with `Origin`, `get_status`, `explain_why`, masked Secret from `get_object`). The rest of the script in plan-features §6.5 is still open.
+Run these before sending a change; CI runs the same on Windows and macOS:
 
-- **Tools hub** (`Ctrl/⌘+Shift+H`, `leader g`, `:tools`, titlebar button) with every tool, its keys, mouse paths, live status, "Try it" and `docs/tools.md`.
-- **Debug:** `:why` (`W`) for pods, workloads and Services (Ingress, Job, CronJob and Flux since wave 3) with evidence you can follow; crash card columns in the containers view.
-- **Diff:** two marked rows (`D`), `:diff prev`, `:diff applied`; field owners (`O`) and `:drift` in YAML.
-- **Logs:** merged logs of marked rows, structured mode (`J`) with field chips, patterns (`P`) in a worker, go to pod (`O`).
-- **Local dev:** forwards to Services and workloads with failover on a stable port, open in browser; env view (`E`) with rewrites and side-effect overrides, `.env` export (file or clipboard), dev sets (`leader e`, `:dev`).
-- **Agents:** local MCP server (`:mcp setup`, `:agents`) on `127.0.0.1` with bearer tokens, Origin/Host checks, per-context policy, audit; 17 read tools.
+```sh
+pnpm typecheck && pnpm test && pnpm build
+cd src-tauri
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
-Fixed after the real-cluster run (in wave-2 integration): `:pods`/`:svc`/`:deploy` from a hub, why, env, logs or shell pane keep the pane's namespace; env view headers line up; `:why` never shows the kubelet's "unable to retrieve container logs" text as evidence; a dev set that fails to start by itself shows a toast and an Activity row; Secret diffs are masked in Rust; the env export typed confirm is checked in Rust.
+Notes:
 
-### Feature wave 2 (`docs/plan-features.md` §6.6, integrated 2026-11-22, mock only)
+- The IPC contract is `src/ipc/types.ts`; `src/ipc/mock.ts` implements it in memory, so most UI work needs no cluster.
+- Rust contract types write fixtures to `src/ipc/contract/__fixtures__/` that `pnpm typecheck` checks; after changing a contract run `UPDATE_FIXTURES=1 cargo test`. The MCP tool table in `docs/tools.md` is generated from `src-tauri/src/mcp/describe.rs` (`UPDATE_GOLDEN=1 cargo test mcp::describe`).
+- Every default key lives in `src/actions/keymap-data.ts`; an action without a handler is hidden everywhere.
+- `scripts/kns-spike/` holds manifests for checking features against a real cluster in a throwaway namespace.
 
-Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, the MCP gate over in-process HTTP, and by clicking through the mock in a browser. Nothing of wave 2 has run against a real cluster or in the release build yet: the script is in plan-features §6.6.
+## License
 
-- **Debug:** timeline (`H`, `:timeline`), event journal (`:journal on`), traps with redacted incident bundles (`:trap`, `:traps`), memory sparklines in the wide pods view; debug container (`B`) and debug copy (`:debug copy`), exec snippets (`:x`), copy as kubectl (`:kubectl`), mirrord command (`:mirrord`).
-- **Local dev:** names on one port (`:dev names on`, `http://<name>.<ns>.localhost:7080`), own loopback address per Service on Windows, connection strings (`C` in `:pf`, Rust writes the clipboard), `k9scli.io/port-forwards` annotations, mounted ConfigMap/Secret files export.
-- **Agents:** context packs (`leader c`, MCP `make_pack`) with a redaction legend; proposals for dev-set start, forward, env export, scale, restart, delete, reconcile and apply, approved in kns (Agent requests group, `leader y`); `draft_dev_set_from_workload` / `save_dev_set`, `show_in_kns`, `kns://` resources and the `dev_config` prompt.
-- **Left out:** snippet output into a shell pane; cleanup offer on quit; timeline follow and in-view window change; packing selected text.
-
-### Feature wave 3 (`docs/plan-features.md` §6.7, integrated 2026-11-22, mock only)
-
-Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test` (the stdio shim end to end against the in-process server), and by clicking through the mock in a browser. Nothing of wave 3 has run against a real cluster, in the release build or on macOS: the consolidated script for waves 1–3 is in plan-features §6.7.
-
-- **Debug:** can it reach (`:reach web:80`, row menu): Service → port → endpoints → container port → NetworkPolicies of both ends → DNS, then an optional probe from inside the pod (asks first; offers a debug container when it cannot run). Relations (`:relations`): owners up to the Flux Kustomization/HelmRelease and its source, owned objects, traffic, ConfigMaps/Secrets/PVCs used (Secrets by name only). Rollout watch in the activity panel after restart, scale or reconcile. `:why` for Ingresses, Jobs, CronJobs and Flux objects.
-- **Agents:** stdio shim `kns-mcp` (token from `KNS_MCP_TOKEN`, loopback only, `--check`); dev-set, bundle and pack ids no longer tell an agent whether they exist; a request left `executing` by a reload ends with a reason.
-- **Tools hub:** "Start here" guides (local development against a service; connect an agent) and help buttons on every tool view.
-- **Hardened at integration:** the protected-context typed confirm of env and mounted-file exports is checked in Rust; `explain_why` and agent packs drop findings about objects in namespaces outside the agent's allowlist; `:reach` refuses two contexts; unit tests can no longer build a cluster session.
-
-### Built (P1)
-
-`pod.attach`, `node.cordon`, `node.uncordon`.
-
-### Not built
-
-| What | Tier |
-|---|---|
-| Parked workspaces and `Alt+0` (previous layout): a layout recall replaces the workspace | P0 |
-| `:flux` and `:flux!` (all Flux kinds / everything not ready in one table) | P0 |
-| `FAV n` label in the pane header; Layouts section on home | P0 |
-| Dry run and uid precondition on delete (needs an IPC contract change) | P0 |
-| Keyboard scrolling in REVIEW | P0 |
-| Save to file (outside text views), fit pane to table, editor replace, set image, rollback, drain, transfer, sanitize, Flux trace, used-by, layout mini-map | P1 |
-| Warp | P2 |
-
-### Known gaps
-
-- Clipboard actions (copy name/cell, log and doc copy, terminal copy/paste) are untested in the webview.
-- Forbidden, error and reconnect states were not exercised: the mock backend cannot produce them.
-- No drag to move panes. macOS has no Alt+h/j/k/l pane focus.
-- Opening a forward in the browser (`o` in `:pf`) goes through the Rust opener; the webview has no opener permission. Not yet checked in the app.
-- More detail per feature: `docs/frontend.md` §16.
+Not chosen yet.

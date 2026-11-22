@@ -14,7 +14,7 @@ Inputs: `docs/ideas.md` (all ideas approved by the owner; "Ruled out" stays out)
 ## 0. Standing rules (paste into every package prompt)
 
 - **Repo.** the kns checkout (repo root). Tauri 2 + Rust (kube-rs) backend in `src-tauri/`, React 19 frontend in `src/`. pnpm. Read `docs/architecture.md`, `docs/ux.md`, `docs/frontend.md` (§17 mouse parity, extension contract) before coding.
-- **Ownership.** Edit only what your package owns or "may touch". Never edit another package's contract file (`src/ipc/contract/*.ts`, `src-tauri/src/contract/*.rs`); ask the integrator. Never edit `README.md` Status or `frontend.md` §16 (integrator does).
+- **Ownership.** Edit only what your package owns or "may touch". Never edit another package's contract file (`src/ipc/contract/*.ts`, `src-tauri/src/contract/*.rs`); ask the integrator. Never edit `docs/status.md` (formerly the README Status) or `frontend.md` §16 (integrator does).
 - **Work in your own git worktree and branch `feat/<pkg>`.** Do not merge; the integrator merges after each wave.
 - **Fast and compact.** No timers while idle. Heavy code is lazy (`registerView` component, `import()` inside `run`).
 - **Keyboard for everything; mouse parity through the action engine.** Every pointer control runs an action id (`frontend.md` §17). No `keydown` listeners in components. New rows in `keymap-data.ts` are added by A2 only, as `built: false`; your package flips `built` by emptying its own array in `src/features.pending.ts`.
@@ -882,7 +882,7 @@ Header per package: **Wave · Depends on · Paste with · Owns · May touch (exa
 | 3 | **C3**, **H3**, **I (final)** | wave 2 merged | I edits `docs/tools.md` and the catalog only |
 
 - Optional acceleration: Rust-only parts of B-dev, C1, D, E, H1 may start right after A1 (they touch no polish file); their TS waits for A2.
-- The integrator merges each wave in the order listed, runs the standing checks, adds unforeseen `lib.rs`/tauri mappings, updates `README.md` Status and `frontend.md` §16, and runs a **release-build smoke** (`pnpm tauri build --debug`; open every new view, start a patterns worker, receive one `kns://event`, open "Learn more").
+- The integrator merges each wave in the order listed, runs the standing checks, adds unforeseen `lib.rs`/tauri mappings, updates `docs/status.md` and `frontend.md` §16, and runs a **release-build smoke** (`pnpm tauri build --debug`; open every new view, start a patterns worker, receive one `kns://event`, open "Learn more").
 - CI (`build.yml`, push to main) runs typecheck, Vitest, clippy, `cargo test` and the release build on `windows-latest` and `macos-latest`, which compiles the unix-only paths.
 - Real-cluster acceptance runs after each wave's integration, by the owner or an agent the owner explicitly starts, in `kns-spike` only.
 
@@ -1330,7 +1330,7 @@ Three packages (C3, H3, I) edited one shared checkout, then the integrator; noth
 - `mcp/describe.rs`: `explain_why` lists Ingresses, Jobs, CronJobs and Flux objects; the generated block in `docs/tools.md` regenerated (`UPDATE_GOLDEN=1`). `src/hub/catalog.ts` `why` summary and help likewise.
 - `hub.help` on the shell, describe/YAML/JSON, text and table (containers) toolbars; it renders only where a tool applies (a plain pods table has none).
 - `src/agents/index.ts`: Agent requests summary shortened to 73 characters; `LONG_SUMMARY_OVERRIDES` dropped from `effective.test.ts`.
-- `frontend.md` §9 (`src/diag` kinds and actions) and §16; README Status.
+- `frontend.md` §9 (`src/diag` kinds and actions) and §16; `docs/status.md`.
 
 **Security: fixed at integration**
 
@@ -1361,7 +1361,7 @@ Three packages (C3, H3, I) edited one shared checkout, then the integrator; noth
 
 **Not verified:** anything in the Tauri app, the release build or macOS for waves 2–3; `:` bar and leader chords by key (synthetic keys do not reach them; the same actions ran through `runCommand` / `engine.run`); real Claude Code over HTTP or stdio; rollout watch completing.
 
-**Consolidated real-cluster script (waves 1–3, supervised, namespace `kns-spike` only).** ✔ = already run by the owner session in the Windows release build (README, wave 1); everything else is open.
+**Consolidated real-cluster script (waves 1–3, supervised, namespace `kns-spike` only).** ✔ = already run by the owner session in the Windows release build (`docs/status.md`, wave 1); everything else is open.
 
 1. Setup: `kubectl apply -k scripts/kns-spike`; wait for `crashy` restarts, `oomy` OOMKilled, `pullfail` ImagePullBackOff.
 2. Hub: ✔ `Ctrl+Shift+H` opens it. Follow "Local development against a service" and "Connect an agent" from Start here; the step ticks appear.
