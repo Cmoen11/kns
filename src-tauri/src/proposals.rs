@@ -548,7 +548,7 @@ pub fn list(state: &AppState) -> Vec<Proposal> {
 pub fn cancel(state: &AppState, id: &str, client: &str) -> Result<Proposal> {
     let p = with_store(state, |s| s.cancel(id, client, now_ms()));
     changed(state);
-    p
+    audited(state, p)
 }
 
 /// The gate every proposal-executing command calls when it got a `proposalId`.
@@ -568,6 +568,14 @@ pub fn gate(state: &AppState, id: &str, step: &str) -> Result<GateTicket> {
 pub fn finish_step(state: &AppState, ticket: &GateTicket, outcome: Result<Json>) -> Result<Proposal> {
     let p = with_store(state, |s| s.finish_step(ticket, outcome, now_ms()));
     changed(state);
+    audited(state, p)
+}
+
+/// Writes the state change of `p` to the MCP audit file (H2) and passes it through.
+fn audited(state: &AppState, p: Result<Proposal>) -> Result<Proposal> {
+    if let Ok(p) = &p {
+        crate::mcp::audit_proposal(state, p);
+    }
     p
 }
 
@@ -637,7 +645,7 @@ async fn approve_check(state: &AppState, p: &Proposal) -> Result<ApproveCheck> {
 }
 
 pub mod cmd {
-    use super::{AppState, approve_check, changed, now_ms, with_store};
+    use super::{AppState, approve_check, audited, changed, now_ms, with_store};
     use crate::ipc::{ApprovalChoices, Proposal, ProposalResolution, Result};
 
     #[tauri::command]
@@ -649,14 +657,14 @@ pub mod cmd {
     pub fn proposal_claim(state: tauri::State<'_, AppState>, id: String) -> Result<Proposal> {
         let p = with_store(&state, |s| s.claim(&id, now_ms()));
         changed(&state);
-        p
+        audited(&state, p)
     }
 
     #[tauri::command]
     pub fn proposal_unclaim(state: tauri::State<'_, AppState>, id: String) -> Result<Proposal> {
         let p = with_store(&state, |s| s.unclaim(&id, now_ms()));
         changed(&state);
-        p
+        audited(&state, p)
     }
 
     #[tauri::command]
@@ -665,14 +673,14 @@ pub mod cmd {
         let check = approve_check(&state, &p).await?;
         let p = with_store(&state, |s| s.approve(&id, choices, &check, now_ms()));
         changed(&state);
-        p
+        audited(&state, p)
     }
 
     #[tauri::command]
     pub fn proposal_resolve(state: tauri::State<'_, AppState>, id: String, resolution: ProposalResolution) -> Result<Proposal> {
         let p = with_store(&state, |s| s.resolve(&id, resolution, now_ms()));
         changed(&state);
-        p
+        audited(&state, p)
     }
 }
 

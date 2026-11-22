@@ -89,6 +89,18 @@ export interface ServiceInfo {
   endpoints: { ready: number; notReady: number; pods: string[] };
   kind: ServiceKind;
   kafkaListeners?: KafkaListener[];
+  /** ports a backing pod's `k9scli.io/*` annotations ask for, mapped to Service ports (B2) */
+  hints?: PortHint[];
+}
+
+/** A port a `k9scli.io/auto-port-forwards` / `k9scli.io/port-forwards` annotation asks for (B2). Never an address. */
+export interface PortHint {
+  container?: string;
+  /** a container port (number or name); on a Service target the Service port it maps to */
+  remotePort: PortRef;
+  localPort?: number;
+  /** from `auto-port-forwards` (k9s starts it without asking; kns only preselects it) */
+  auto: boolean;
 }
 
 /** How a target resolves right now (pod, port), for the `F` dialog. */
@@ -98,6 +110,8 @@ export interface ForwardTargetInfo {
   ports: { name?: string; port: number; protocol: string }[];
   ready: boolean;
   message?: string;
+  /** ports the target's `k9scli.io/*` annotations ask for; the first is the dialog's preselection (B2) */
+  hints?: PortHint[];
 }
 
 /** The `*.localhost` name proxy (B2, proxy.rs). */
@@ -106,6 +120,8 @@ export interface NameProxyStatus {
   port: number;
   /** `http://<host>:<port>/` routes to the forward */
   names: { host: string; forward: string }[];
+  /** why it is off although it was left on (the port was taken at start) */
+  error?: string;
 }
 
 export interface FwdBackend {

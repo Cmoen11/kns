@@ -2,8 +2,8 @@
 // (docs/plan-features.md §2.11). The mock backend ships in the production bundle (it is picked at
 // runtime in src/ipc/index.ts), so this is installed only when `import.meta.env.DEV && !isTauri`.
 import type { DevSetDraft, Proposal, ProposalPayload, BackendError } from "../types";
-import { mockMcpCall, mockPropose } from "./agents";
-import { mockSaveDevSet } from "./dev";
+import { mockMcpCallAsync, mockPropose } from "./agents";
+import { mockAutostart, mockSaveDevSet } from "./dev";
 import { setNextSaveDialog } from "./dialog";
 import { emitMock } from "./events";
 
@@ -17,7 +17,9 @@ export interface KnsMock {
     call(tool: string, args?: unknown, client?: string): Promise<unknown>;
   };
   /** the next mock save dialog answers this, once */
-  saveDialog(answer: "save" | "cancel"): void;
+  saveDialog(answer: "save" | "cancel" | "repo"): void;
+  /** plays Rust's autoStart of one dev set after connect (a failure shows as a toast and in Activity) */
+  autostart(devSetId: string): Promise<void>;
   emit: typeof emitMock;
 }
 
@@ -30,12 +32,14 @@ export function createKnsMock(): KnsMock {
     agent: {
       propose: (payload, reason, client = "claude-code") => mockPropose(client, payload, reason),
       saveDevSet: (draft, client = "claude-code") => mockSaveDevSet(draft, { by: "agent", client, at: new Date().toISOString() }),
-      call: (tool, args, client = "claude-code") => {
-        const r = mockMcpCall(client, tool, (args ?? {}) as Record<string, unknown>);
-        return r.ok ? Promise.resolve(r.data) : Promise.reject({ code: 0, reason: r.error.code, message: r.error.message } satisfies BackendError);
-      },
+      // every tool of the table, incl. H2's dev-set and proposal tools (some wait: async)
+      call: (tool, args, client = "claude-code") =>
+        mockMcpCallAsync(client, tool, (args ?? {}) as Record<string, unknown>).then((r) =>
+          r.ok ? r.data : Promise.reject({ code: 0, reason: r.error.code, message: r.error.message } satisfies BackendError),
+        ),
     },
     saveDialog: setNextSaveDialog,
+    autostart: mockAutostart,
     emit: emitMock,
   };
 }

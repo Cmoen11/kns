@@ -2,13 +2,18 @@
 // workload the target is the object itself by default: Rust picks a ready pod per connection and
 // moves on when it goes away (failover; `waiting` while none is ready). "One pod" pins a pod.
 // Ports by number or name, local port (default = remote), pin, label, loopback address. Enter starts.
+// B2: ports a `k9scli.io/*` annotation asks for are preselected; on Windows "own address" gives the
+// service a stable 127.0.1.x so it keeps its own port.
 import { useEffect, useRef, useState } from "react";
 import { backend, CORE_PODS, currentContext, kindName, toast, toObjRef, type OverlayProps } from "../../foundation";
-import type { BackendError, ForwardTarget, ForwardTargetInfo, PodRef } from "../../ipc/types";
+import type { BackendError, ForwardTarget, ForwardTargetInfo, PodRef, PortHint } from "../../ipc/types";
+import { platform } from "../../keys";
 import { Checkbox, Dialog, Facts, Field, objectFacts, RadioGroup } from "../../ui";
-import { forwardName, startForward } from "./forwards";
+import { forwardName, getForwards, startForward } from "./forwards";
 import type { PfStartProps } from "./open";
-import { containerPorts, forwardHost, parseLocalPort, parseRemotePort, portLabel, targetText, validAddress, type ContainerPort } from "./ports";
+import {
+  containerPorts, forwardHost, hintPort, k9sHints, parseLocalPort, parseRemotePort, portLabel, serviceAddress, targetText, validAddress, type ContainerPort,
+} from "./ports";
 
 import "./pf.css";
 
@@ -52,6 +57,9 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
   const [pin, setPin] = useState(false);
   const [label, setLabel] = useState("");
   const [address, setAddress] = useState("127.0.0.1");
+  const [ownAddress, setOwnAddress] = useState(false);
+  /** the annotation port that was preselected, for the line under the ports */
+  const [hint, setHint] = useState<{ remote: number; local?: number; auto: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // the local port follows the remote one until the user edits it
@@ -63,6 +71,19 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
     if (remoteTouched.current) return;
     setRemote(value);
     if (!localTouched.current) setLocal(value);
+  };
+  /** a k9scli.io hint wins over the first port; its local port fills the local field */
+  const prefillHint = (hints: readonly PortHint[] | undefined, ports: readonly ContainerPort[]): boolean => {
+    for (const h of hints ?? []) {
+      const remotePort = hintPort(h, ports);
+      if (remotePort === null) continue;
+      if (remoteTouched.current) return true;
+      setRemote(String(remotePort));
+      if (!localTouched.current) setLocal(String(h.localPort ?? remotePort));
+      setHint({ remote: remotePort, local: h.localPort, auto: h.auto });
+      return true;
+    }
+    return false;
   };
 
   // the port arrives after the dialog took focus: select the prefill then too
@@ -81,7 +102,9 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
         if (!alive) return;
         setInfo(i);
         const first = i.ports[0];
-        if (first) prefill(String(first.port));
+        // a workload's hints name container ports, by number or name: resolve names through its ports
+        const named = i.ports.map((p) => ({ container: "", port: p.port, name: p.name, protocol: p.protocol }));
+        if (!prefillHint(i.hints, named) && first) prefill(String(first.port));
       },
       (e: unknown) => alive && setError(errorText(e)),
     );
@@ -122,7 +145,7 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
         const own = container ? containerPorts(json, container) : [];
         const found = own.length > 0 ? own : containerPorts(json);
         setPorts(found);
-        if (found.length > 0) prefill(String(found[0].port));
+        if (!prefillHint(k9sHints(json), found) && found.length > 0) prefill(String(found[0].port));
       },
       // ports are a convenience: the remote port can still be typed
       () => alive && setPorts([]),
@@ -135,6 +158,19 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
   const changeRemote = (text: string) => {
     setRemote(text);
     if (!localTouched.current && /^\d+$/.test(text.trim())) setLocal(text);
+  };
+
+  // Windows "address per service": a stable 127.0.1.x, so the forward keeps the remote port
+  const canOwnAddress = platform !== "mac" && ref.namespace !== undefined;
+  const toggleOwnAddress = (on: boolean) => {
+    setOwnAddress(on);
+    if (!on) return setAddress("127.0.0.1");
+    const used = getForwards().map((f) => f.address);
+    setAddress(serviceAddress(`${ref.namespace}/${ref.name}`, used) ?? "127.0.0.1");
+    if (/^\d+$/.test(remote.trim())) {
+      localTouched.current = true;
+      setLocal(remote.trim());
+    }
   };
 
   const remotePort = parseRemotePort(remote);
@@ -255,7 +291,17 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
           error={localPort === null ? "1-65535, or empty for any free port" : undefined}
         />
       </div>
+      {hint && (
+        <p className="t-ui-multi pf-resolved" role="status">
+          k9scli.io annotation: remote {hint.remote}
+          {hint.local !== undefined ? ` → local ${hint.local}` : ""}
+          {hint.auto ? " (auto-port-forward)" : ""}
+        </p>
+      )}
       <Checkbox label="Pin the local port (fail when it is busy)" checked={pin} onChange={(e) => setPin(e.target.checked)} />
+      {canOwnAddress && (
+        <Checkbox label="Own address 127.0.1.x (keeps the remote port as local port)" checked={ownAddress} onChange={(e) => toggleOwnAddress(e.target.checked)} />
+      )}
       <div className="pf-ports">
         <Field label="Label" placeholder="optional" value={label} onChange={(e) => setLabel(e.target.value)} error={labelOk ? undefined : "A-Z a-z 0-9 space . _ -"} />
         <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} error={addressOk ? undefined : "127.0.0.1 or ::1"} />

@@ -10,6 +10,7 @@ import { selectionTarget } from "../views/shell/open";
 import { deleteSet, editSet, openExport, OVERLAY, saveDraft, saveRunning, startSet, stopSet, type SaveSetProps } from "./flows";
 import { draftFromReport, draftUpdate, parseDevCommand, specOf, suggestName, validSetName } from "./model";
 import { envCount, envCursor, envPane, loadEnv, setEnvCursor, setRevealed, setSetsCursor, setsPane, toggleKey } from "./state";
+import { setNames } from "./names";
 import { devSetById, devSetByName, errorText, getDevSets, refreshDevSets, runningSetIds } from "./store";
 
 /** Kinds whose env `E` reads (a pod template). */
@@ -88,7 +89,7 @@ registerActions({
       case "error":
         return flash(cmd.message, "warn");
       case "names":
-        return flash("names on one port arrive with the name proxy (not built yet)", "warn");
+        return setNames(cmd.on, cmd.port);
       case "save":
         return saveRunning(cmd.name);
       case "up": {

@@ -21,8 +21,9 @@ use sha2::{Digest, Sha256};
 use crate::{
     events, forward,
     ipc::{
-        BackendError, BackendEvent, DevForward, DevSet, DevSetDraft, DevSetOrigin, DevSetSaved, EnvSpec, Forward, ForwardOwner, ForwardQuery,
-        ForwardTarget, Gvr, Json, ObjRef, ProposalPayload, ProposalState, Result,
+        BackendError, BackendEvent, ConnCopyRequest, ConnCopyResult, ConnInfo, ConnMemory, ConnSecret, DevForward, DevSet, DevSetDraft, DevSetOrigin,
+        DevSetSaved, EnvSpec, Forward, ForwardOwner, ForwardQuery, ForwardTarget, Gvr, Json, ObjRef, ProposalPayload, ProposalState, Result,
+        SecretKeyRef, SecretKeys, ServiceKind, ServicePort,
     },
     proposals::{self, GateTicket},
     rustfiles,
@@ -64,7 +65,7 @@ fn dir(state: &AppState) -> Result<PathBuf> {
 }
 
 #[cfg(test)]
-fn use_dir(state: &AppState, d: PathBuf) {
+pub(crate) fn use_dir(state: &AppState, d: PathBuf) {
     *lock(&state.ext::<Store>().dir) = Some(d);
 }
 
@@ -425,7 +426,10 @@ fn unique_id(candidate: &str, sets: &[DevSet]) -> String {
 /// proposal (the proposed content is stored as the human's, approved).
 pub async fn save_command(state: &AppState, draft: DevSetDraft, proposal_id: Option<&str>) -> Result<DevSetSaved> {
     let Some(id) = proposal_id else { return save(state, draft, DevSetOrigin::User).await };
-    let matches = |p: &ProposalPayload| matches!(p, ProposalPayload::DevSetUpdate { dev_set, proposed } if Some(dev_set) == draft.id.as_ref() && proposed.forwards == draft.forwards && proposed.rewrites == draft.rewrites && proposed.env == draft.env && proposed.context == draft.context);
+    let matches = |p: &ProposalPayload| matches!(p, ProposalPayload::DevSetUpdate { dev_set, proposed } if Some(dev_set) == draft.id.as_ref() && proposed.forwards == draft.forwards && proposed.rewrites == draft.rewrites && proposed.env == draft.env && proposed.context == draft.context
+        // the human-only fields must be the ones the proposal carries (proposed_update keeps the
+        // human's own), so a step cannot slip in other connection Secrets or autoStart
+        && proposed.name == draft.name && proposed.auto_start == draft.auto_start && proposed.conn_secrets == draft.conn_secrets);
     let d = draft.clone();
     proposals::run_step(state, Some(id), "update", matches, async move { save(state, d, DevSetOrigin::User).await }).await
 }
@@ -514,6 +518,9 @@ pub async fn up(state: &AppState, id: &str, hash: &str, ticket: Option<&GateTick
             }
         }
     }
+    if clear_failure(state, id) {
+        events::emit(state, BackendEvent::DevSets { context: set.context.clone() });
+    }
     // the human started exactly this content (after the approval list, or by approving a proposal)
     if set.approved_hash.as_deref() != Some(hash) {
         with_sets(state, |sets| {
@@ -560,6 +567,42 @@ pub async fn down(state: &AppState, id: &str) -> Result<()> {
     Ok(())
 }
 
+// ───────────────────────── autoStart failures (shown in the UI, §6.6 d) ─────────────────────────
+
+#[derive(Default)]
+struct Failures(Mutex<Vec<crate::ipc::DevSetFailure>>);
+
+/// Remembers that set `id` failed to come up by itself; the UI lists it (toast, Activity) until
+/// the set comes up or the human clears it. The message is cleaned and redacted.
+pub fn record_failure(state: &AppState, id: &str, name: &str, context: &str, message: &str) {
+    let mut r = crate::redact::Redactor::new();
+    let message = r.text(&crate::redact::clean_untrusted(message, 500));
+    let f = crate::ipc::DevSetFailure { dev_set: id.into(), name: crate::redact::clean_untrusted(name, 120), context: context.into(), message, at: jiff::Timestamp::now().to_string() };
+    {
+        let store = state.ext::<Failures>();
+        let mut list = lock(&store.0);
+        list.retain(|x| x.dev_set != id);
+        list.push(f);
+    }
+    events::emit(state, BackendEvent::DevSets { context: context.into() });
+}
+
+fn clear_failure(state: &AppState, id: &str) -> bool {
+    let store = state.ext::<Failures>();
+    let mut list = lock(&store.0);
+    let before = list.len();
+    list.retain(|x| x.dev_set != id);
+    before != list.len()
+}
+
+/// The failures still to show, after dropping `clear`.
+pub fn failures(state: &AppState, clear: &[String]) -> Vec<crate::ipc::DevSetFailure> {
+    let store = state.ext::<Failures>();
+    let mut list = lock(&store.0);
+    list.retain(|x| !clear.contains(&x.dev_set));
+    list.clone()
+}
+
 /// Brings up the `autoStart` sets of `context` that are approved as they are. Call once after the
 /// first successful connect of a context (integrator: from `session::connect`). Failures are
 /// returned per set; nothing is retried.
@@ -567,7 +610,11 @@ pub async fn autostart(state: &AppState, context: &str) -> Vec<(String, Result<V
     let sets = list(state, Some(context)).await.unwrap_or_default();
     let mut out = Vec::new();
     for s in autostart_sets(&sets, context) {
-        out.push((s.name.clone(), up(state, &s.id, &s.hash, None).await));
+        let r = up(state, &s.id, &s.hash, None).await;
+        if let Err(e) = &r {
+            record_failure(state, &s.id, &s.name, context, &e.message);
+        }
+        out.push((s.name.clone(), r));
     }
     out
 }
@@ -581,9 +628,212 @@ pub fn target_text(t: &ForwardTarget) -> String {
     }
 }
 
+// ───────────────────────── connection strings (B2, `pf.copyUrl`) ─────────────────────────
+
+/// Picks for forwards outside an approved set, until the forward stops: forward id -> Secret key.
+#[derive(Default)]
+struct ConnPicks(Mutex<std::collections::HashMap<String, SecretKeyRef>>);
+
+/// `set` with `secret` as the connection Secret of its forward `key`, re-approved. Only an approved,
+/// unchanged set takes one (else storing it would approve content nobody reviewed); the pick is
+/// human-only, so agent saves strip it again.
+pub fn apply_conn_secret(set: &DevSet, key: &str, secret: SecretKeyRef) -> Result<DevSet> {
+    if set.approved_hash.as_deref() != Some(set.hash.as_str()) {
+        return Err(BackendError::new(409, "NeedsApproval", format!("dev set {} changed since it was approved; start it once to review it", set.name)));
+    }
+    if !set.forwards.iter().any(|f| f.key == key) {
+        return Err(BackendError::new(404, "NotFound", format!("dev set {} has no forward {key}", set.name)));
+    }
+    let mut next = set.clone();
+    let mut list: Vec<ConnSecret> = next.conn_secrets.take().unwrap_or_default().into_iter().filter(|c| c.forward != key).collect();
+    list.push(ConnSecret { forward: key.to_string(), secret });
+    next.conn_secrets = Some(list);
+    next.updated_at = now_iso();
+    next.hash = hash_of(&next);
+    approve(&mut next);
+    Ok(next)
+}
+
+/// The set forward a running forward came from (dev-set starts label it with the key or label).
+pub fn set_forward_key(set: &DevSet, f: &Forward) -> Option<String> {
+    set.forwards.iter().find(|d| d.target == f.target && f.label.as_deref() == Some(d.label.as_deref().unwrap_or(&d.key))).map(|d| d.key.clone())
+}
+
+async fn forward_set(state: &AppState, f: &Forward) -> Result<Option<(DevSet, String)>> {
+    let Some(id) = &f.dev_set else { return Ok(None) };
+    let Some(set) = get(state, id).await? else { return Ok(None) };
+    Ok(set_forward_key(&set, f).map(|k| (set, k)))
+}
+
+fn remembered(state: &AppState, f: &Forward, set: Option<&(DevSet, String)>) -> Option<(SecretKeyRef, ConnMemory)> {
+    let in_set = set.and_then(|(s, k)| s.conn_secrets.iter().flatten().find(|c| &c.forward == k)).map(|c| (c.secret.clone(), ConnMemory::Set));
+    in_set.or_else(|| {
+        let picks = state.ext::<ConnPicks>();
+        let mut map = lock(&picks.0);
+        // forget picks of forwards that stopped
+        let running: Vec<String> = state.forwards().keys().cloned().collect();
+        map.retain(|id, _| running.contains(id));
+        map.get(&f.id).cloned().map(|s| (s, ConnMemory::Forward))
+    })
+}
+
+/// The kind of what a forward reaches: the Service's detected kind, else by port.
+async fn forward_kind(state: &AppState, f: &Forward) -> ServiceKind {
+    if let ForwardTarget::Service { namespace, name } = &f.target {
+        let r = ObjRef { context: f.context.clone(), gvr: Gvr::new("", "v1", "services"), namespace: Some(namespace.clone()), name: name.clone() };
+        if let Ok(i) = crate::service::info(state, &f.context, &r).await {
+            return i.kind;
+        }
+    }
+    let port = f.resolved_port.or(match f.remote_port {
+        crate::ipc::PortRef::Number(n) => Some(n),
+        crate::ipc::PortRef::Name(_) => None,
+    });
+    let ports: Vec<ServicePort> = port
+        .map(|p| ServicePort { name: None, port: p, target_port: crate::ipc::PortRef::Number(p), protocol: "TCP".into(), app_protocol: None })
+        .into_iter()
+        .collect();
+    crate::service::detect_kind(&ports, &[])
+}
+
+fn running(state: &AppState, id: &str) -> Result<Forward> {
+    forward::get(state, id).ok_or_else(|| BackendError::new(404, "NotFound", format!("forward {id} is not running")))
+}
+
+/// What `C` knows about a forward: kind, plain URL, the remembered pick and where it lives.
+pub async fn conn_info(state: &AppState, id: &str) -> Result<ConnInfo> {
+    let f = running(state, id)?;
+    let kind = forward_kind(state, &f).await;
+    let set = forward_set(state, &f).await?;
+    let rem = remembered(state, &f, set.as_ref());
+    Ok(ConnInfo {
+        forward: f.id.clone(),
+        kind,
+        plain: crate::addr::conn_plain(kind, &crate::addr::local_host(&f.address), f.local_port),
+        remembered: rem.as_ref().map(|r| r.0.clone()),
+        memory: rem.map(|r| r.1),
+        dev_set_approved: set.as_ref().map(|(s, _)| s.approved_hash.as_deref() == Some(s.hash.as_str())),
+        dev_set: set.map(|(s, _)| s.id),
+    })
+}
+
+/// Secrets of a namespace with their key names and type (values never leave Rust). Helm release
+/// records are left out.
+pub async fn conn_secrets_list(state: &AppState, context: &str, namespace: &str) -> Result<Vec<SecretKeys>> {
+    let list = state.session(context).await?.get(&api_path(&Gvr::new("", "v1", "secrets"), Some(namespace), None)).await?;
+    let mut out: Vec<SecretKeys> = list
+        .get("items")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let name = s.pointer("/metadata/name")?.as_str()?.to_string();
+            let type_ = s.get("type").and_then(Json::as_str).unwrap_or("Opaque").to_string();
+            if type_ == "helm.sh/release.v1" {
+                return None;
+            }
+            let mut keys: Vec<String> = s.get("data").and_then(Json::as_object).map(|m| m.keys().cloned().collect()).unwrap_or_default();
+            keys.sort();
+            Some(SecretKeys { name: crate::redact::clean_untrusted(&name, 256), type_: crate::redact::clean_untrusted(&type_, 256), keys })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// Stores a pick: in the forward's set when it is approved, else for this forward until it stops.
+async fn remember(state: &AppState, f: &Forward, set: Option<&(DevSet, String)>, secret: &SecretKeyRef) -> Result<ConnMemory> {
+    if let Some((s, key)) = set
+        && s.approved_hash.as_deref() == Some(s.hash.as_str())
+    {
+        if open_proposal_for(state, &s.id) {
+            return Err(BackendError::new(409, "Conflict", format!("an agent request about {} is open; answer it first", s.name)));
+        }
+        let (id, key, secret) = (s.id.clone(), key.clone(), secret.clone());
+        let saved = with_sets(state, |sets| {
+            let slot = sets.iter_mut().find(|x| x.id == id).ok_or_else(|| BackendError::new(404, "NotFound", "that dev set no longer exists"))?;
+            *slot = apply_conn_secret(slot, &key, secret)?;
+            Ok((slot.clone(), true))
+        })
+        .await?;
+        proposals::expire_dev_set(state, &saved.id);
+        events::emit(state, BackendEvent::DevSets { context: saved.context.clone() });
+        return Ok(ConnMemory::Set);
+    }
+    lock(&state.ext::<ConnPicks>().0).insert(f.id.clone(), secret.clone());
+    Ok(ConnMemory::Forward)
+}
+
+/// `pf.copyUrl`: builds the forward's connection string. Without a Secret the plain text goes back
+/// for the UI to copy; with one, Rust reads the key, builds the string and writes it to the
+/// clipboard (history/cloud exclusion, cleared later); the UI gets a masked preview only.
+pub async fn conn_copy(state: &AppState, req: ConnCopyRequest) -> Result<ConnCopyResult> {
+    let f = running(state, &req.forward)?;
+    let kind = forward_kind(state, &f).await;
+    let host = crate::addr::local_host(&f.address);
+    let set = forward_set(state, &f).await?;
+    if let Some(p) = &req.secret
+        && p.namespace != f.namespace
+    {
+        return Err(BackendError::invalid(format!("the Secret must be in the forward's namespace {}", f.namespace)));
+    }
+    let pick = if req.plain == Some(true) { None } else { req.secret.clone().or_else(|| remembered(state, &f, set.as_ref()).map(|r| r.0)) };
+    let Some(p) = pick else {
+        let text = crate::addr::conn_plain(kind, &host, f.local_port);
+        return Ok(ConnCopyResult { preview: text.clone(), copied: false, text: Some(text), secret: None, clear_seconds: None, history_excluded: None, remembered: None });
+    };
+    let obj = state.session(&f.context).await?.get(&api_path(&Gvr::new("", "v1", "secrets"), Some(&p.namespace), Some(&p.name))).await?;
+    let data = crate::env::object_data(&obj, true);
+    let value = data.get(&p.key).ok_or_else(|| BackendError::new(404, "NotFound", format!("secret {} has no key {}", p.name, p.key)))?;
+    let keys: Vec<String> = data.keys().cloned().collect();
+    let user = crate::addr::user_key(&p.key, &keys).filter(|k| *k != p.key).and_then(|k| data.get(k));
+    let text = crate::addr::conn_string(kind, &host, f.local_port, Some(value), user.map(String::as_str));
+    let preview = crate::addr::conn_preview(kind, &host, f.local_port, Some(value));
+    let secs = req.clear_seconds.unwrap_or(60);
+    let written = crate::clip::write_secret(&text, crate::clip::clear_after(u64::from(secs)))?;
+    // only a pick that worked is kept
+    let remembered_in = match (&req.secret, req.remember) {
+        (Some(p), Some(true)) => Some(remember(state, &f, set.as_ref(), p).await?),
+        _ => None,
+    };
+    Ok(ConnCopyResult {
+        preview,
+        copied: true,
+        text: None,
+        secret: Some(p),
+        clear_seconds: Some(secs.clamp(5, 600)),
+        history_excluded: Some(written.excluded),
+        remembered: remembered_in,
+    })
+}
+
 pub mod cmd {
     use super::AppState;
-    use crate::ipc::{DevSet, DevSetDraft, DevSetSaved, Forward, Result};
+    use crate::ipc::{ConnCopyRequest, ConnCopyResult, ConnInfo, DevSet, DevSetDraft, DevSetSaved, Forward, Result, SecretKeys};
+
+    /// B2: Secrets of a namespace with their key names (no values).
+    #[tauri::command]
+    pub async fn conn_secrets_list(state: tauri::State<'_, AppState>, context: String, namespace: String) -> Result<Vec<SecretKeys>> {
+        super::conn_secrets_list(&state, &context, &namespace).await
+    }
+
+    /// B2 `pf.copyUrl`: what `C` knows about a forward.
+    #[tauri::command]
+    pub async fn forward_conn_info(state: tauri::State<'_, AppState>, forward: String) -> Result<ConnInfo> {
+        super::conn_info(&state, &forward).await
+    }
+
+    /// B2 `pf.copyUrl`: copies the connection string (Rust writes the clipboard when a Secret is used).
+    #[tauri::command]
+    pub async fn forward_conn_copy(state: tauri::State<'_, AppState>, req: ConnCopyRequest) -> Result<ConnCopyResult> {
+        super::conn_copy(&state, req).await
+    }
+
+    /// autoStart failures still to show; `clear` drops those set ids first.
+    #[tauri::command]
+    pub fn dev_set_failures(state: tauri::State<'_, AppState>, clear: Option<Vec<String>>) -> Vec<crate::ipc::DevSetFailure> {
+        super::failures(&state, &clear.unwrap_or_default())
+    }
 
     #[tauri::command]
     pub async fn dev_sets_list(state: tauri::State<'_, AppState>, context: Option<String>) -> Result<Vec<DevSet>> {
@@ -613,6 +863,23 @@ pub mod cmd {
 
 #[cfg(test)]
 mod tests {
+    /// §6.6 d: an autoStart failure is kept (cleaned, redacted) until cleared.
+    #[test]
+    fn autostart_failures_are_kept_until_cleared() {
+        let state = AppState::default();
+        let rlo = char::from_u32(0x202e).unwrap();
+        record_failure(&state, "ds-1", &format!("dev {rlo}set"), "default", "forward db: password=s3cr3t-value refused");
+        record_failure(&state, "ds-2", "other", "default", "local port 9094 is taken");
+        let first = failures(&state, &[]);
+        assert!(!first[0].name.contains(rlo) && !first[0].message.contains("s3cr3t"), "{first:?}");
+        record_failure(&state, "ds-1", "dev set", "default", "again");
+        let list = failures(&state, &[]);
+        assert_eq!((list.len(), list[1].message.as_str()), (2, "again"), "one row per set, newest last");
+        assert_eq!(failures(&state, &["ds-2".into()]).len(), 1);
+        assert!(clear_failure(&state, "ds-1"));
+        assert!(failures(&state, &[]).is_empty());
+    }
+
     use super::*;
     use crate::ipc::{EnvFormat, PortRef, Rewrite, RewriteMatch, RewriteTo, Workload};
 
@@ -813,6 +1080,65 @@ mod tests {
         let set = save_as(None, draft(), DevSetOrigin::User).unwrap();
         let q = query_for(&set, &set.forwards[0]);
         assert_eq!((q.local_port, q.pin, q.dev_set.as_deref(), q.label.as_deref()), (Some(19094), Some(true), Some(set.id.as_str()), Some("kafka")));
+    }
+
+    fn pick(key: &str) -> SecretKeyRef {
+        SecretKeyRef { namespace: "kafka".into(), name: "pg".into(), key: key.into() }
+    }
+
+    #[test]
+    fn conn_secrets_are_human_only_and_in_the_hash() {
+        let mut d = draft();
+        d.conn_secrets = Some(vec![ConnSecret { forward: "postgres".into(), secret: pick("PASSWORD") }]);
+        let human = save_as(None, d.clone(), DevSetOrigin::User).unwrap();
+        assert_eq!(human.conn_secrets.as_ref().map(Vec::len), Some(1));
+        let without = save_as(None, draft(), DevSetOrigin::User).unwrap();
+        assert_ne!(human.hash, without.hash, "a pick changes the hash");
+        let agent_set = save_as(None, d, agent("claude-code")).unwrap();
+        assert!(agent_set.conn_secrets.is_none(), "stripped on agent saves");
+    }
+
+    #[test]
+    fn a_pick_is_stored_only_in_an_approved_set() {
+        let set = save_as(None, draft(), DevSetOrigin::User).unwrap();
+        let next = apply_conn_secret(&set, "postgres", pick("PASSWORD")).unwrap();
+        assert_ne!(next.hash, set.hash);
+        assert_eq!(next.approved_hash.as_deref(), Some(next.hash.as_str()), "re-approved as it is");
+        assert_eq!(next.conn_secrets.as_ref().unwrap()[0].secret.key, "PASSWORD");
+        let again = apply_conn_secret(&next, "postgres", pick("DATABASE_URL")).unwrap();
+        assert_eq!(again.conn_secrets.as_ref().unwrap().len(), 1, "replaced, not added");
+        assert_eq!(apply_conn_secret(&set, "nope", pick("x")).unwrap_err().reason, "NotFound");
+        let unapproved = save_as(None, draft(), agent("claude-code")).unwrap();
+        assert_eq!(apply_conn_secret(&unapproved, "postgres", pick("x")).unwrap_err().reason, "NeedsApproval");
+    }
+
+    #[test]
+    fn running_forwards_map_to_set_forwards() {
+        let set = save_as(None, draft(), DevSetOrigin::User).unwrap();
+        let q = query_for(&set, &set.forwards[1]);
+        let f = Forward {
+            id: "f1".into(),
+            context: q.context.clone(),
+            target: q.target.clone(),
+            pod: "p".into(),
+            namespace: "kafka".into(),
+            resolved_pod: None,
+            remote_port: q.remote_port.clone(),
+            resolved_port: None,
+            local_port: 15432,
+            address: "127.0.0.1".into(),
+            connections: 0,
+            status: crate::ipc::ForwardStatus::Active,
+            message: None,
+            label: q.label.clone(),
+            dev_set: q.dev_set.clone(),
+            owner: ForwardOwner::User,
+            requested_by: None,
+            started_at: 0,
+            idle_stop_at: None,
+        };
+        assert_eq!(set_forward_key(&set, &f).as_deref(), Some("postgres"));
+        assert_eq!(set_forward_key(&set, &Forward { label: Some("other".into()), ..f }), None);
     }
 
     #[tokio::test]

@@ -996,20 +996,44 @@ async fn crash_logs(session: &Session, pod: &Json, out: &mut Out) -> BTreeMap<St
         }
     }
     for (container, previous) in wanted.into_iter().take(MAX_LOG_CONTAINERS) {
-        let params = LogParams {
-            container: Some(container.clone()),
-            previous,
-            tail_lines: Some(LOG_TAIL),
-            timestamps: true,
-            limit_bytes: Some(64 * 1024),
-            ..Default::default()
+        let read = |previous: bool| {
+            let params = LogParams {
+                container: Some(container.clone()),
+                previous,
+                tail_lines: Some(LOG_TAIL),
+                timestamps: true,
+                limit_bytes: Some(64 * 1024),
+                ..Default::default()
+            };
+            let api = api.clone();
+            async move { timed(api.logs(name, &params)).await }
         };
-        match timed(api.logs(name, &params)).await {
-            Ok(text) => {
-                let lines: Vec<LogTail> = text.lines().filter(|l| !l.is_empty()).map(split_ts).collect();
+        // the kubelet answers a gone previous instance with an error *as the body*: never evidence;
+        // fall back to the current run, or leave the row out
+        let mut got = match read(previous).await {
+            Ok(text) if crate::logs::is_kubelet_log_error(&text) => None,
+            Ok(text) => Some((previous, text)),
+            Err(e) if !previous => {
+                side_note(out, &format!("logs of {container}"), &e);
+                None
+            }
+            Err(_) => None,
+        };
+        if got.is_none() && previous {
+            got = match read(false).await {
+                Ok(text) if !crate::logs::is_kubelet_log_error(&text) => Some((false, text)),
+                Ok(_) => None,
+                Err(e) => {
+                    side_note(out, &format!("logs of {container}"), &e);
+                    None
+                }
+            };
+        }
+        if let Some((previous, text)) = got {
+            let lines: Vec<LogTail> = text.lines().filter(|l| !l.is_empty()).map(split_ts).collect();
+            if !lines.is_empty() {
                 logs.insert(container, (previous, lines));
             }
-            Err(e) => side_note(out, &format!("previous logs of {container}"), &e),
         }
     }
     logs

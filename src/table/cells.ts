@@ -1,5 +1,6 @@
 // Cell text access. Rows keep their identity while unchanged (store/tables), so the per-row string
 // conversion is cached on the row object and costs nothing on frames where the row did not change.
+import { observeMetrics, samplesOf, sparkPeak, sparkText } from "../diag/spark";
 import type { Json, PodMetric, Row } from "../ipc/types";
 import { ageSeconds, formatAge } from "./age";
 import type { ColSpec } from "./columns";
@@ -72,6 +73,12 @@ export function columnText(row: Row, spec: ColSpec, ctx: CellContext): string {
       const m = ctx.metrics?.get(metricKey(row.namespace, row.name));
       return m ? formatMem(m.memBytes) : "";
     }
+    case "spark": {
+      // C2: memory of the last 5 minutes; the samples ride on the metrics poll
+      if (!ctx.metrics) return "";
+      observeMetrics(ctx.metrics);
+      return sparkText(samplesOf(metricKey(row.namespace, row.name)), Math.max(ctx.nowMs, Date.now()));
+    }
   }
 }
 
@@ -84,5 +91,6 @@ export function columnSortKey(row: Row, spec: ColSpec, ctx: CellContext): SortKe
   }
   if (s.by === "cpu") return ctx.metrics?.get(metricKey(row.namespace, row.name))?.cpuMilli ?? null;
   if (s.by === "mem") return ctx.metrics?.get(metricKey(row.namespace, row.name))?.memBytes ?? null;
+  if (s.by === "spark") return sparkPeak(samplesOf(metricKey(row.namespace, row.name)), ctx.nowMs);
   return sortKey(columnText(row, spec, ctx), spec.sort);
 }

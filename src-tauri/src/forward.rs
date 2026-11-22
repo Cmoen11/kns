@@ -36,7 +36,7 @@ pub use crate::contract::fwd::ForwardQuery;
 use crate::{
     events,
     ipc::{
-        BackendError, BackendEvent, Forward, ForwardOwner, ForwardStatus, ForwardTarget, ForwardTargetInfo, Gvr, Json, PortRef,
+        BackendError, BackendEvent, Forward, ForwardOwner, ForwardStatus, ForwardTarget, ForwardTargetInfo, Gvr, Json, PortHint, PortRef,
         ProposalPayload, Result, TargetPort,
     },
     proposals,
@@ -249,6 +249,92 @@ pub fn service_port(svc: &Json, remote: &PortRef) -> Option<SvcPort> {
             .cloned(),
         PortRef::Name(name) => ports.into_iter().find(|p| p.name.as_deref() == Some(name)),
     }
+}
+
+// ───────────────────────── k9s port-forward annotations (B2) ─────────────────────────
+
+pub const K9S_AUTO_PF: &str = "k9scli.io/auto-port-forwards";
+pub const K9S_PF: &str = "k9scli.io/port-forwards";
+const MAX_HINTS: usize = 20;
+
+/// One spec of a k9s annotation: `[container::][local-port:]container-port`, the port a number or a
+/// port name. Anything else is ignored. Only ports come from here, never an address.
+fn k9s_spec(spec: &str, auto: bool) -> Option<PortHint> {
+    let (container, rest) = match spec.split_once("::") {
+        Some((c, r)) => (Some(c.trim()).filter(|c| !c.is_empty()), r.trim()),
+        None => (None, spec.trim()),
+    };
+    if let Some(c) = container
+        && (c.len() > 63 || !c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    {
+        return None;
+    }
+    let (local, remote) = match rest.split_once(':') {
+        Some((l, r)) => (Some(l.trim().parse::<u16>().ok().filter(|p| *p > 0)?), r.trim()),
+        None => (None, rest),
+    };
+    let remote = match remote.parse::<u16>() {
+        Ok(0) => return None,
+        Ok(n) => PortRef::Number(n),
+        Err(_)
+            if (1..=15).contains(&remote.len())
+                && remote.bytes().any(|b| b.is_ascii_lowercase())
+                && remote.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') =>
+        {
+            PortRef::Name(remote.to_string())
+        }
+        Err(_) => return None,
+    };
+    Some(PortHint { container: container.map(str::to_string), remote_port: remote, local_port: local, auto })
+}
+
+/// The ports `k9scli.io/auto-port-forwards` (first) and `k9scli.io/port-forwards` ask for, from
+/// any number of annotation maps (pod, workload template, workload, Service). Comma-separated specs;
+/// each remote port once; at most 20.
+pub fn k9s_hints<'a>(annotations: impl IntoIterator<Item = Option<&'a Json>>) -> Vec<PortHint> {
+    let maps: Vec<&Json> = annotations.into_iter().flatten().collect();
+    let mut out: Vec<PortHint> = Vec::new();
+    for (key, auto) in [(K9S_AUTO_PF, true), (K9S_PF, false)] {
+        for m in &maps {
+            let Some(v) = m.get(key).and_then(Json::as_str) else { continue };
+            for spec in v.split(',') {
+                if let Some(h) = k9s_spec(spec, auto)
+                    && out.len() < MAX_HINTS
+                    && !out.iter().any(|x| x.remote_port == h.remote_port && x.container == h.container)
+                {
+                    out.push(h);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Pod hints as Service hints: each container port maps to the Service port that targets it (by
+/// targetPort number or name); a hint no Service port targets is dropped.
+pub fn hints_to_service(hints: &[PortHint], ports: &[SvcPort], pod_spec: Option<&Json>) -> Vec<PortHint> {
+    let named = |n: u16| pod_spec.map(container_ports).unwrap_or_default().into_iter().find(|p| p.port == n).and_then(|p| p.name);
+    hints
+        .iter()
+        .filter_map(|h| {
+            let sp = ports.iter().find(|sp| match (&sp.target, &h.remote_port) {
+                (PortRef::Number(t), PortRef::Number(r)) => t == r,
+                (PortRef::Name(t), PortRef::Name(r)) => t == r,
+                (PortRef::Name(t), PortRef::Number(r)) => named(*r).as_deref() == Some(t.as_str()),
+                (PortRef::Number(t), PortRef::Name(r)) => pod_spec.and_then(|s| container_port_by_name(s, r)) == Some(*t),
+            })?;
+            Some(PortHint { remote_port: PortRef::Number(sp.port), ..h.clone() })
+        })
+        .collect()
+}
+
+fn annotations(obj: &Json) -> Option<&Json> {
+    obj.pointer("/metadata/annotations")
+}
+
+/// Template annotations of a workload (CronJob: its job template's pod template).
+fn template_annotations(obj: &Json) -> Option<&Json> {
+    obj.pointer("/spec/template/metadata/annotations").or_else(|| obj.pointer("/spec/jobTemplate/spec/template/metadata/annotations"))
 }
 
 /// A ready endpoint of a Service's EndpointSlices (a `List` JSON) and the target port number the
@@ -627,6 +713,13 @@ pub async fn list_forwards(state: &AppState) -> Result<Vec<Forward>> {
     Ok(forwards)
 }
 
+/// Every forward as recorded now (no refresh), oldest first; the name proxy reads it per request.
+pub fn snapshots(state: &AppState) -> Vec<Forward> {
+    let mut forwards: Vec<Forward> = state.forwards().values().map(ForwardEntry::snapshot).collect();
+    forwards.sort_by(|a, b| (a.id.len(), &a.id).cmp(&(b.id.len(), &b.id)));
+    forwards
+}
+
 /// One forward's record, as listed.
 pub fn get(state: &AppState, id: &str) -> Option<Forward> {
     state.forwards().get(id).map(ForwardEntry::snapshot)
@@ -661,11 +754,12 @@ pub async fn stop_by_owner(state: &AppState, client: &str) -> Result<usize> {
     Ok(ids.len())
 }
 
-/// Opens `http://<address>:<localPort>/` of a running forward with the system browser. Rust builds
-/// the URL from its own record; the webview has no opener permission.
+/// Opens `http://<address>:<localPort>/` of a running forward with the system browser, or its
+/// `http://<name>.<ns>.localhost:<port>/` while the name proxy routes it. Rust builds the URL from
+/// its own records; the webview has no opener permission.
 pub fn open_forward(state: &AppState, id: &str) -> Result<()> {
     let f = get(state, id).ok_or_else(|| BackendError::new(404, "NotFound", format!("forward {id} is not running")))?;
-    let url = forward_url(&f.address, f.local_port);
+    let url = crate::proxy::url_for(state, &f).unwrap_or_else(|| forward_url(&f.address, f.local_port));
     let app = state.app().ok_or_else(|| BackendError::internal("no window"))?;
     use tauri_plugin_opener::OpenerExt;
     app.opener().open_url(url, None::<&str>).map_err(|e| BackendError::internal(format!("could not open the browser: {e}")))
@@ -676,15 +770,18 @@ pub async fn resolve_target(state: &AppState, context: &str, target: ForwardTarg
     let s = state.session(context).await?;
     let ns = target.namespace().to_string();
     let name = target.name().to_string();
-    let (ports, resolved, message) = match &target {
+    let (ports, resolved, message, hints) = match &target {
         ForwardTarget::Pod { .. } => {
             let pod = s.get(&api_path(&pods_gvr(), Some(&ns), Some(&name))).await?;
             let ready = pod_ready(&pod);
-            (pod_spec(&pod).map(container_ports).unwrap_or_default(), Some(name.clone()), (!ready).then(|| "the pod is not ready".to_string()))
+            let hints = k9s_hints([annotations(&pod)]);
+            (pod_spec(&pod).map(container_ports).unwrap_or_default(), Some(name.clone()), (!ready).then(|| "the pod is not ready".to_string()), hints)
         }
         ForwardTarget::Service { .. } => {
             let svc = s.get(&api_path(&services_gvr(), Some(&ns), Some(&name))).await?;
-            let ports = service_ports(&svc)
+            let svc_ports = service_ports(&svc);
+            let ports = svc_ports
+                .clone()
                 .into_iter()
                 .filter(|p| p.protocol == "TCP")
                 .map(|p| TargetPort { name: p.name, port: p.port, protocol: p.protocol })
@@ -694,7 +791,18 @@ pub async fn resolve_target(state: &AppState, context: &str, target: ForwardTarg
             let pod = pick_endpoint(&slices, None, None).or_else(|| endpoint_counts(&slices).2.first().map(|p| (p.clone(), None)));
             let pod = pod.map(|(p, _)| p);
             let message = pod.is_none().then(|| "no ready endpoint".to_string());
-            (ports, pod, message)
+            // the Service's own annotations name Service ports; a backing pod's name container ports
+            let mut hints = k9s_hints([annotations(&svc)]);
+            if let Some(p) = &pod
+                && let Ok(pod_json) = s.get(&api_path(&pods_gvr(), Some(&ns), Some(p))).await
+            {
+                for h in hints_to_service(&k9s_hints([annotations(&pod_json)]), &svc_ports, pod_spec(&pod_json)) {
+                    if !hints.iter().any(|x| x.remote_port == h.remote_port) {
+                        hints.push(h);
+                    }
+                }
+            }
+            (ports, pod, message, hints)
         }
         ForwardTarget::Workload { gvr, .. } => {
             let w = s.get(&api_path(gvr, Some(&ns), Some(&name))).await?;
@@ -707,10 +815,11 @@ pub async fn resolve_target(state: &AppState, context: &str, target: ForwardTarg
                 None => None,
             };
             let message = pod.is_none().then(|| "no ready pod".to_string());
-            (ports, pod, message)
+            (ports, pod, message, k9s_hints([template_annotations(&w), annotations(&w)]))
         }
     };
-    Ok(ForwardTargetInfo { ready: resolved.is_some() && message.is_none(), target, resolved_pod: resolved, ports, message })
+    let hints = (!hints.is_empty()).then_some(hints);
+    Ok(ForwardTargetInfo { ready: resolved.is_some() && message.is_none(), target, resolved_pod: resolved, ports, message, hints })
 }
 
 // ───────────────────────── idle stop ─────────────────────────
@@ -1099,5 +1208,48 @@ mod tests {
         assert!(!matches_proposal(&payload, &ForwardQuery { remote_port: PortRef::Number(9092), ..q.clone() }));
         let any_local = ProposalPayload::Forward { context: "default".into(), target, remote_port: PortRef::Number(9094), local_port: None };
         assert!(matches_proposal(&any_local, &ForwardQuery { local_port: None, ..q }), "no local port in the proposal: any");
+    }
+
+    #[test]
+    fn k9s_annotations() {
+        let a = json!({
+            "k9scli.io/auto-port-forwards": "zorg::5556",
+            "k9scli.io/port-forwards": "bozo::9090:p1, 8080 ,web::http, bad port, 0, ::x:y, a::70000, BIG::80, 18081:8081",
+        });
+        let h = k9s_hints([Some(&a)]);
+        let want = |c: Option<&str>, r: PortRef, l: Option<u16>, auto: bool| PortHint { container: c.map(Into::into), remote_port: r, local_port: l, auto };
+        assert_eq!(
+            h,
+            vec![
+                want(Some("zorg"), PortRef::Number(5556), None, true),
+                want(Some("bozo"), PortRef::Name("p1".into()), Some(9090), false),
+                want(None, PortRef::Number(8080), None, false),
+                want(Some("web"), PortRef::Name("http".into()), None, false),
+                want(None, PortRef::Number(8081), Some(18081), false),
+            ]
+        );
+        assert!(k9s_hints([None, Some(&json!({"other": "x"}))]).is_empty());
+        // pod (template) and workload maps: one remote port once
+        let t = json!({"k9scli.io/port-forwards": "8080"});
+        assert_eq!(k9s_hints([Some(&t), Some(&t)]).len(), 1);
+    }
+
+    #[test]
+    fn k9s_hints_map_to_service_ports() {
+        let svc = json!({"spec": {"ports": [
+            {"name": "http", "port": 80, "targetPort": "web"},
+            {"name": "metrics", "port": 9100, "targetPort": 9100},
+        ]}});
+        let spec = json!({"containers": [{"name": "app", "ports": [{"name": "web", "containerPort": 8080}, {"containerPort": 9100}]}]});
+        let ports = service_ports(&svc);
+        let pod_hints = vec![
+            PortHint { container: None, remote_port: PortRef::Number(8080), local_port: Some(18080), auto: false },
+            PortHint { container: None, remote_port: PortRef::Name("web".into()), local_port: None, auto: false },
+            PortHint { container: None, remote_port: PortRef::Number(9100), local_port: None, auto: true },
+            PortHint { container: None, remote_port: PortRef::Number(5000), local_port: None, auto: false },
+        ];
+        let mapped = hints_to_service(&pod_hints, &ports, Some(&spec));
+        let remotes: Vec<_> = mapped.iter().map(|h| (h.remote_port.clone(), h.local_port)).collect();
+        assert_eq!(remotes, vec![(PortRef::Number(80), Some(18080)), (PortRef::Number(80), None), (PortRef::Number(9100), None)]);
     }
 }

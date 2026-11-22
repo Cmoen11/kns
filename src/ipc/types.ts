@@ -262,6 +262,8 @@ export interface BaseBackend {
   // objects
   getYaml(ref: ObjRef, opts?: { managedFields?: boolean }): Promise<string>;
   getJson(ref: ObjRef): Promise<Json>;
+  /** getJson with a Secret's data/stringData values masked in Rust as `••• <digest>` (salted per call site, so two sides of one diff compare) and its last-applied annotation dropped */
+  getJsonMasked(ref: ObjRef, salt: string): Promise<Json>;
   /** Events for one object (by involvedObject) or, with only context/namespace, all events. */
   listEvents(q: { context: string; namespace?: string; ref?: ObjRef }): Promise<EventRow[]>;
   /** Pods behind a workload/service/job/node (or the pod itself). */

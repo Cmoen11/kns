@@ -47,7 +47,7 @@ export type DevSetOrigin = { by: "user" } | { by: "agent"; client: string; at: s
 
 export interface ConnSecret {
   forward: string;
-  secret: { namespace: string; name: string; key: string };
+  secret: SecretKeyRef;
 }
 
 export interface DevSet {
@@ -146,6 +146,8 @@ export interface EnvExportRequest {
   clearSeconds?: number;
   /** a human confirmed writing to the path Rust asked about (EnvExportResult.confirm); never with a proposal */
   confirmToken?: string;
+  /** with confirmToken: the text the human typed (ExportConfirm.typeToConfirm); Rust compares */
+  confirmText?: string;
   proposalId?: string;
 }
 
@@ -154,6 +156,8 @@ export interface ExportConfirm {
   token: string;
   path: string;
   reason: string;
+  /** what the human types (the workload name); sent back as confirmText, checked in Rust */
+  typeToConfirm: string;
 }
 
 export interface EnvExportResult {
@@ -172,6 +176,110 @@ export interface EnvExportResult {
   warnings?: string[];
 }
 
+// ── B2: connection strings, mounted volumes ──
+
+export interface SecretKeyRef {
+  namespace: string;
+  name: string;
+  key: string;
+}
+
+/** A Secret's key names (never values) and type, for the connection-string picker. */
+export interface SecretKeys {
+  name: string;
+  type: string;
+  keys: string[];
+}
+
+/** Where a remembered pick lives: the dev set's `connSecrets`, or this forward until it stops. */
+export type ConnMemory = "set" | "forward";
+
+export interface ConnInfo {
+  forward: string;
+  kind: ServiceKind;
+  /** without credentials: `postgres://localhost:15432/` */
+  plain: string;
+  remembered?: SecretKeyRef;
+  memory?: ConnMemory;
+  /** the forward belongs to this dev set; a pick is stored in it only while it is approved */
+  devSet?: string;
+  devSetApproved?: boolean;
+}
+
+export interface ConnCopyRequest {
+  forward: string;
+  /** no credentials, even when a pick is remembered */
+  plain?: boolean;
+  /** the Secret key picked now; absent = the remembered one (or none) */
+  secret?: SecretKeyRef;
+  /** keep `secret`: in the dev set when the forward is in an approved set, else for this forward */
+  remember?: boolean;
+  clearSeconds?: number;
+}
+
+export interface ConnCopyResult {
+  /** what was copied, the secret part masked */
+  preview: string;
+  /** Rust wrote the clipboard (with a secret); false: `text` is plain and the UI copies it */
+  copied: boolean;
+  /** only without a secret */
+  text?: string;
+  secret?: SecretKeyRef;
+  clearSeconds?: number;
+  historyExcluded?: boolean;
+  remembered?: ConnMemory;
+}
+
+export type VolumeSource = "configMap" | "secret";
+
+/** A ConfigMap or Secret a container mounts (a projected volume lists one per source). */
+export interface VolumeInfo {
+  /** the volume name; `<volume>/<object>` for a projected source */
+  id: string;
+  source: VolumeSource;
+  object: string;
+  mountPath?: string;
+  /** paths relative to the volume (`items` applied); empty when unreadable */
+  files: string[];
+  readable: boolean;
+  message?: string;
+}
+
+export interface VolumeReport {
+  container: string;
+  containers: string[];
+  volumes: VolumeInfo[];
+}
+
+/** Humans only (no proposalId): files go to `<folder>/<volume id>/<path>`. */
+export interface VolumesExportRequest {
+  ref: ObjRef;
+  container?: string;
+  volumes: string[];
+  confirmToken?: string;
+  /** with confirmToken: the text the human typed (ExportConfirm.typeToConfirm); Rust compares */
+  confirmText?: string;
+}
+
+/** A dev set that failed to come up by itself (autoStart); kept in Rust until it comes up or is cleared. */
+export interface DevSetFailure {
+  devSet: string;
+  name: string;
+  context: string;
+  message: string;
+  at: string;
+}
+
+export interface VolumesExportResult {
+  files: number;
+  secretFiles: number;
+  path?: string;
+  cancelled?: boolean;
+  /** not git-ignored inside a work tree, or files would be replaced: nothing written yet */
+  confirm?: ExportConfirm;
+  warnings?: string[];
+}
+
 export interface DevBackend {
   devSetsList(context?: string): Promise<DevSet[]>;
   /** `proposalId`: step "update" of an approved devSetUpdate proposal (Rust gates it) */
@@ -181,8 +289,20 @@ export interface DevBackend {
   /** `hash` = the hash of the snapshot the UI displayed; refused (NeedsApproval) when it differs */
   devSetUp(id: string, hash: string, proposalId?: string): Promise<Forward[]>;
   devSetDown(id: string): Promise<void>;
+  /** autoStart failures still to show; `clear` drops those set ids first */
+  devSetFailures(clear?: string[]): Promise<DevSetFailure[]>;
   envResolve(ref: ObjRef, container?: string): Promise<EnvReport>;
   /** one value, on an explicit human action */
   envReveal(ref: ObjRef, container: string, key: string): Promise<string>;
   envExport(req: EnvExportRequest): Promise<EnvExportResult>;
+  /** B2: Secrets of a namespace with their key names (no values) */
+  connSecretsList(context: string, namespace: string): Promise<SecretKeys[]>;
+  /** B2 `pf.copyUrl`: what `C` knows about a forward */
+  forwardConnInfo(forward: string): Promise<ConnInfo>;
+  /** B2 `pf.copyUrl`: Rust builds the string; with a secret it writes the clipboard itself */
+  forwardConnCopy(req: ConnCopyRequest): Promise<ConnCopyResult>;
+  /** B2: the ConfigMap / Secret volumes a workload's container mounts */
+  volumesList(ref: ObjRef, container?: string): Promise<VolumeReport>;
+  /** B2: humans only; a folder chosen in a dialog Rust opens */
+  volumesExport(req: VolumesExportRequest): Promise<VolumesExportResult>;
 }

@@ -3,6 +3,7 @@
 import { registry, type ActionDef } from "../../actions";
 import { engine, isRebindable, keymap, platform } from "../../keys";
 import { ZOOM_STEPS, contextFlags, setContextFlags, setSettings } from "../../store/settings";
+import type { NameProxyStatus } from "../../ipc/types";
 import type { Mode, Settings, Theme } from "../../types";
 import { confirm } from "../../ui";
 import type { ItemRow, ListRow } from "./list-model";
@@ -29,6 +30,7 @@ export const LOG_BUFFER_STEPS = [1000, 2000, 5000, 10000, 20000, 50000, 100000] 
 export const SCROLLBACK_STEPS = [1000, 2000, 5000, 10000, 50000, 100000] as const;
 export const CLIPBOARD_CLEAR_STEPS = [0, 15, 30, 60, 120, 300] as const;
 export const AGENT_IDLE_STEPS = [0, 5, 15, 30, 60] as const;
+export const NAME_PROXY_PORTS = [7080, 7081, 7082, 7090] as const;
 const seconds = (n: number) => (n === 0 ? "never" : n < 60 ? `${n} s` : `${n / 60} min`);
 const minutes = (n: number) => (n === 0 ? "never" : `${n} min`);
 
@@ -88,8 +90,13 @@ export function keymapActions(): ActionDef[] {
   return registry.list().filter((d) => d.built && !d.alias);
 }
 
-/** Rows for the current settings. `contexts` are the kube context names. */
-export function buildSettingsRows(s: Settings, contexts: readonly string[]): ListRow[] {
+/** The name proxy lives in Rust (proxy.rs); the rows ask it through `:dev names` code (lazy). */
+function setNameProxy(on: boolean, port?: number): void {
+  void import("../../dev/names").then((m) => m.setNames(on, port));
+}
+
+/** Rows for the current settings. `contexts` are the kube context names; `names` the name proxy state (null: unknown). */
+export function buildSettingsRows(s: Settings, contexts: readonly string[], names: NameProxyStatus | null = null): ListRow[] {
   const rows: ListRow[] = [
     { type: "group", key: "g:appearance", label: "Appearance" },
     choice("theme", "Theme", "colours of the whole window", THEMES, s.theme, (theme) => setSettings({ theme })),
@@ -129,6 +136,16 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[]): Lis
     choice("scrollback", "Terminal scrollback", "lines kept per shell", numbers(SCROLLBACK_STEPS), s.termScrollback, (termScrollback) => setSettings({ termScrollback })),
     toggle("logsStructured", "Structured logs", "JSON and logfmt lines as columns", s.logsStructured, (logsStructured) => setSettings({ logsStructured })),
   );
+
+  if (names) {
+    const ports = NAME_PROXY_PORTS.includes(names.port as (typeof NAME_PROXY_PORTS)[number]) ? [...NAME_PROXY_PORTS] : [names.port, ...NAME_PROXY_PORTS];
+    rows.push(
+      { type: "group", key: "g:localdev", label: "Local dev" },
+      toggle("nameProxy", "Names (*.localhost)", "forwards answer as http://<name>.<namespace>.localhost:<port>", names.on, (on) => setNameProxy(on, names.port)),
+      // changing the port while off only remembers it once names are turned on (`:dev names on <port>`)
+      choice("nameProxyPort", "Name proxy port", "127.0.0.1 only; also :dev names on <port>", ports.map((n) => ({ value: n, label: String(n) })), names.port, (port) => setNameProxy(names.on, port)),
+    );
+  }
 
   const overrides = keymap.overrides();
   let group = "";

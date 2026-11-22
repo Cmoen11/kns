@@ -1,7 +1,7 @@
 // What the dev-set and env actions do (docs/plan-features.md §3 B-dev). Eager and small: dialogs
 // are lazy overlays, opened with a resolve callback.
 import { backend, confirm, contextFlags, currentContext, flash, getSettings, openView, showOverlay, toast, toasts } from "../foundation";
-import type { DevSet, DevSetDraft, EnvExportRequest, EnvExportResult, EnvFormat, EnvReport, EnvSpec } from "../ipc/types";
+import type { DevSet, DevSetDraft, EnvExportRequest, EnvExportResult, EnvFormat, EnvReport, EnvSpec, ObjRef, VolumesExportRequest } from "../ipc/types";
 import { getForwards, refreshForwards } from "../views/shell/forwards";
 import { approved, draftFromForwards, secretKeysOf } from "./model";
 import { devSetById, errorText, refreshDevSets } from "./store";
@@ -194,6 +194,9 @@ export interface ExportProps {
   /** protected context: type the workload name */
   typeToConfirm?: string;
   onExport: (format: EnvFormat, destination: "file" | "clipboard") => void;
+  /** B2: the workload whose mounted ConfigMap / Secret volumes can go to a folder (export only) */
+  volumesOf?: { ref: ObjRef; container?: string };
+  onExportVolumes?: (ids: string[]) => void;
   onCancel: () => void;
 }
 
@@ -217,13 +220,37 @@ export async function runExport(req: EnvExportRequest, workloadName: string): Pr
         tier: 2,
         title: "Write secrets into a git work tree?",
         body: `${r.confirm.reason}. A commit could publish the values.`,
-        typeToConfirm: workloadName,
+        typeToConfirm: r.confirm.typeToConfirm || workloadName,
         confirmLabel: "Write",
       });
       if (!ok) return flash("export cancelled");
-      r = await backend.envExport({ ...req, confirmToken: r.confirm.token });
+      // Rust compares the typed text too (not a UI-only guard)
+      r = await backend.envExport({ ...req, confirmToken: r.confirm.token, confirmText: r.confirm.typeToConfirm || workloadName });
     }
     reportExport(r);
+  } catch (e) {
+    toasts.error(`Export failed: ${errorText(e)}`);
+  }
+}
+
+/** B2: runs a mounted-volumes export, with the tier-2 question when Rust asks (repo path, replacing files). */
+export async function runVolumesExport(req: VolumesExportRequest, workloadName: string): Promise<void> {
+  try {
+    let r = await backend.volumesExport(req);
+    if (r.confirm) {
+      const ok = await confirm({
+        tier: 2,
+        title: "Write the mounted files here?",
+        body: `${r.confirm.reason}.${r.secretFiles ? ` ${r.secretFiles} file${r.secretFiles === 1 ? " holds" : "s hold"} Secret data.` : ""}`,
+        typeToConfirm: r.confirm.typeToConfirm || workloadName,
+        confirmLabel: "Write",
+      });
+      if (!ok) return flash("export cancelled");
+      r = await backend.volumesExport({ ...req, confirmToken: r.confirm.token, confirmText: r.confirm.typeToConfirm || workloadName });
+    }
+    if (r.cancelled) return flash("export cancelled");
+    for (const w of r.warnings ?? []) toast({ kind: "warn", text: w });
+    toast({ kind: "ok", text: `Wrote ${r.files} file${r.files === 1 ? "" : "s"} (${r.secretFiles} from secrets) to ${r.path ?? "the folder"}` });
   } catch (e) {
     toasts.error(`Export failed: ${errorText(e)}`);
   }
@@ -243,6 +270,8 @@ export function openExport(args: { spec: EnvSpec; context: string; devSet?: stri
     secretKeys,
     clipboardOnly: args.clipboardOnly,
     typeToConfirm: contextFlags(context).protected ? w.name : undefined,
+    volumesOf: args.clipboardOnly ? undefined : { ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container },
+    onExportVolumes: (volumes) => void runVolumesExport({ ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container, volumes }, w.name),
     onExport: (format, destination) => {
       const s = { ...spec, format };
       const req: EnvExportRequest = args.devSet

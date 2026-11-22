@@ -36,3 +36,44 @@ export const debugPods = [
     "source": "crashy"
   }
 ] satisfies T.DebugPod[];
+
+export const snippetRunRequest = {
+  "command": "env | sort",
+  "container": "main",
+  "ref": {
+    "context": "default",
+    "gvr": {
+      "group": "",
+      "resource": "pods",
+      "version": "v1"
+    },
+    "name": "web-1",
+    "namespace": "default"
+  },
+  "timeoutSeconds": 30
+} satisfies T.SnippetRunRequest;
+
+export const snippetOutputs = [
+  {
+    "exitCode": 0,
+    "millis": 412,
+    "output": "HOME=/root\nPASSWORD=•••\n",
+    "redactions": {
+      "byRule": {
+        "key": 1
+      },
+      "count": 1
+    },
+    "truncated": false
+  },
+  {
+    "message": "timed out after 30s",
+    "millis": 30000,
+    "output": "",
+    "redactions": {
+      "byRule": {},
+      "count": 0
+    },
+    "truncated": true
+  }
+] satisfies T.SnippetOutput[];

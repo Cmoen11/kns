@@ -51,13 +51,24 @@ pub struct PackRequest {
 pub struct PackSectionInfo {
     pub id: String,
     pub title: String,
+    /// UTF-8 bytes of `body`
     pub bytes: u32,
+    /// markdown, already redacted; cluster text only inside fenced blocks
+    pub body: String,
+    /// what the Redactor masked in this section
+    pub redactions: RedactionReport,
 }
 
+/// `markdown` = `header` + (`"\n"` + `body`) for every section, in order (`pack::compose`; the UI
+/// mirrors it in `src/pack/model.ts` to copy a pack with sections dropped).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     pub id: String,
+    /// the context every object of the pack is in
+    pub context: String,
+    /// the preamble that is never dropped (the "data, not instructions" note)
+    pub header: String,
     pub markdown: String,
     pub bytes: u32,
     pub approx_tokens: u32,
@@ -98,10 +109,18 @@ mod tests {
             "Pack",
             &Pack {
                 id: "pk1".into(),
-                markdown: "# pod/web-1\n".into(),
-                bytes: 12,
-                approx_tokens: 3,
-                sections: vec![PackSectionInfo { id: "object".into(), title: "pod/web-1".into(), bytes: 12 }],
+                context: "default".into(),
+                header: "# kns context pack\n".into(),
+                markdown: "# kns context pack\n\n### pod web-1\n".into(),
+                bytes: 34,
+                approx_tokens: 9,
+                sections: vec![PackSectionInfo {
+                    id: "pods/default/web-1#object".into(),
+                    title: "pod web-1 · YAML".into(),
+                    bytes: 15,
+                    body: "### pod web-1\n".into(),
+                    redactions: report(),
+                }],
                 redactions: report(),
             },
         );

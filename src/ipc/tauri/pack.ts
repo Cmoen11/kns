@@ -4,6 +4,6 @@ import { call } from "./call";
 
 export const packTauri: PackBackend = {
   contextPack: (req) => call("context_pack", { req }),
-  packSave: (packId) => call("pack_save", { packId }),
+  packSave: (packId, dropped) => call("pack_save", { packId, dropped: dropped ?? [] }),
   redactPreview: (text) => call("redact_preview", { text }),
 };

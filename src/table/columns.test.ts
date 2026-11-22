@@ -15,7 +15,7 @@ describe("buildSpecs", () => {
   it("pods: tiers of §12.2, CPU and MEM after AGE", () => {
     const s = pods();
     expect(s.map((c) => `${c.id}:${c.tier}`)).toEqual([
-      "name:0", "ready:1", "status:1", "restarts:2", "age:2", "@cpu:3", "@mem:3", "ip:4", "node:4", "nominated node:5",
+      "name:0", "ready:1", "status:1", "restarts:2", "age:2", "@cpu:3", "@mem:3", "@spark:5", "ip:4", "node:4", "nominated node:5",
     ]);
     expect(s.find((c) => c.id === "status")?.role).toBe("status");
     expect(s.find((c) => c.id === "age")).toMatchObject({ role: "age", delta: false });

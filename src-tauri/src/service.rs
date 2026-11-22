@@ -95,7 +95,18 @@ pub fn build(obj_ref: ObjRef, svc: &Json, slices: &Json, pod: Option<&Json>) -> 
     let imgs = pod.map(images).unwrap_or_default();
     let kind = detect_kind(&ports, &imgs);
     let kafka_listeners = if kind == ServiceKind::Kafka { pod.and_then(kafka::listeners) } else { None };
-    ServiceInfo { obj_ref, type_: service_type(svc), ports, selector, endpoints: Endpoints { ready, not_ready, pods }, kind, kafka_listeners }
+    // k9scli.io/* annotations: the Service's own name Service ports; a backing pod's name container ports
+    let mut hints = crate::forward::k9s_hints([svc.pointer("/metadata/annotations")]);
+    if let Some(pod) = pod {
+        let svc_ports = service_ports(svc);
+        for h in crate::forward::hints_to_service(&crate::forward::k9s_hints([pod.pointer("/metadata/annotations")]), &svc_ports, pod_spec(pod)) {
+            if !hints.iter().any(|x| x.remote_port == h.remote_port) {
+                hints.push(h);
+            }
+        }
+    }
+    let hints = (!hints.is_empty()).then_some(hints);
+    ServiceInfo { obj_ref, type_: service_type(svc), ports, selector, endpoints: Endpoints { ready, not_ready, pods }, kind, kafka_listeners, hints }
 }
 
 /// Ports, targetPorts, EndpointSlice readiness, detected kind and Kafka listeners.

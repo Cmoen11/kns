@@ -48,10 +48,12 @@ export const packRequest = {
 } satisfies T.PackRequest;
 
 export const pack = {
-  "approxTokens": 3,
-  "bytes": 12,
+  "approxTokens": 9,
+  "bytes": 34,
+  "context": "default",
+  "header": "# kns context pack\n",
   "id": "pk1",
-  "markdown": "# pod/web-1\n",
+  "markdown": "# kns context pack\n\n### pod web-1\n",
   "redactions": {
     "byRule": {
       "key": 2,
@@ -61,9 +63,17 @@ export const pack = {
   },
   "sections": [
     {
-      "bytes": 12,
-      "id": "object",
-      "title": "pod/web-1"
+      "body": "### pod web-1\n",
+      "bytes": 15,
+      "id": "pods/default/web-1#object",
+      "redactions": {
+        "byRule": {
+          "key": 2,
+          "url": 1
+        },
+        "count": 3
+      },
+      "title": "pod web-1 · YAML"
     }
   ]
 } satisfies T.Pack;

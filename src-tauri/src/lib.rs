@@ -125,6 +125,7 @@ pub fn run() {
             state::cmd::stop_stream,
             objects::cmd::get_yaml,
             objects::cmd::get_json,
+            objects::cmd::get_json_masked,
             objects::cmd::list_events,
             objects::cmd::pods_for,
             objects::cmd::decode_secret,
@@ -164,12 +165,18 @@ pub fn run() {
             devset::cmd::dev_set_delete,
             devset::cmd::dev_set_up,
             devset::cmd::dev_set_down,
+            devset::cmd::dev_set_failures,
             env::cmd::env_resolve,
             env::cmd::env_reveal,
             env::cmd::env_export,
             // B2
             proxy::cmd::name_proxy_status,
             proxy::cmd::name_proxy_set,
+            devset::cmd::conn_secrets_list,
+            devset::cmd::forward_conn_info,
+            devset::cmd::forward_conn_copy,
+            env::cmd::volumes_list,
+            env::cmd::volumes_export,
             // C1
             diagnose::cmd::diagnose,
             // C2
@@ -192,6 +199,8 @@ pub fn run() {
             debug::cmd::debug_container,
             debug::cmd::debug_copy,
             debug::cmd::debug_pods_list,
+            debug::cmd::debug_pod_delete,
+            debug::cmd::snippet_run,
             // G
             pack::cmd::context_pack,
             pack::cmd::pack_save,

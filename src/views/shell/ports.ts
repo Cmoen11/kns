@@ -1,5 +1,5 @@
 // Port-forward helpers (pure): container ports from a pod's JSON, input validation, addresses.
-import type { Forward, ForwardTarget, Json, PortRef } from "../../ipc/types";
+import type { Forward, ForwardTarget, Json, PortHint, PortRef } from "../../ipc/types";
 
 export interface ContainerPort {
   container: string;
@@ -160,4 +160,72 @@ export function forwardsChanged(a: readonly Forward[], b: readonly Forward[]): b
 export function newlyBroken(prev: readonly Forward[], next: readonly Forward[]): Forward[] {
   const before = new Map(prev.map((f) => [f.id, f.status]));
   return next.filter((f) => f.status === "error" && before.get(f.id) !== "error");
+}
+
+// ── B2: k9s port-forward annotations, an address per service ──
+
+const K9S_AUTO_PF = "k9scli.io/auto-port-forwards";
+const K9S_PF = "k9scli.io/port-forwards";
+
+/** One spec `[container::][local-port:]container-port` (Rust: forward::k9s_spec); else null. */
+function k9sSpec(spec: string, auto: boolean): PortHint | null {
+  const sep = spec.indexOf("::");
+  const container = sep >= 0 ? spec.slice(0, sep).trim() : "";
+  const rest = (sep >= 0 ? spec.slice(sep + 2) : spec).trim();
+  if (container && !/^[a-z0-9-]{1,63}$/.test(container)) return null;
+  const colon = rest.indexOf(":");
+  let local: number | undefined;
+  let remote = rest;
+  if (colon >= 0) {
+    const l = rest.slice(0, colon).trim();
+    if (!/^\d{1,5}$/.test(l) || Number(l) < 1 || Number(l) > 65535) return null;
+    local = Number(l);
+    remote = rest.slice(colon + 1).trim();
+  }
+  let remotePort: PortRef;
+  if (/^\d{1,5}$/.test(remote)) {
+    const n = Number(remote);
+    if (n < 1 || n > 65535) return null;
+    remotePort = n;
+  } else if (/^(?=.*[a-z])[a-z0-9-]{1,15}$/.test(remote)) remotePort = remote;
+  else return null;
+  return { ...(container ? { container } : {}), remotePort, ...(local !== undefined ? { localPort: local } : {}), auto };
+}
+
+/** The ports a pod's `k9scli.io/*` annotations ask for (auto first; each remote port once; ≤ 20). */
+export function k9sHints(pod: Json): PortHint[] {
+  const meta = isObj(pod) && isObj(pod.metadata) ? pod.metadata : null;
+  const ann = meta && isObj(meta.annotations) ? meta.annotations : null;
+  const out: PortHint[] = [];
+  for (const [key, auto] of [[K9S_AUTO_PF, true], [K9S_PF, false]] as const) {
+    const v = ann?.[key];
+    if (typeof v !== "string") continue;
+    for (const spec of v.split(",")) {
+      const h = k9sSpec(spec, auto);
+      if (h && out.length < 20 && !out.some((x) => x.remotePort === h.remotePort && x.container === h.container)) out.push(h);
+    }
+  }
+  return out;
+}
+
+/** A hint's remote port as a number on this pod (a port name looked up in its ports). */
+export function hintPort(h: PortHint, ports: readonly ContainerPort[]): number | null {
+  if (typeof h.remotePort === "number") return h.remotePort;
+  const p = ports.find((x) => x.name === h.remotePort && (!h.container || x.container === h.container)) ?? ports.find((x) => x.name === h.remotePort);
+  return p ? p.port : null;
+}
+
+/**
+ * Windows "address per service": a stable 127.0.1.x for `key` (namespace/name), the next free one
+ * when taken by another forward; null when all 253 are used. The service keeps its own port.
+ */
+export function serviceAddress(key: string, used: readonly string[]): string | null {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) >>> 0;
+  const taken = new Set(used);
+  for (let i = 0; i < 253; i++) {
+    const a = `127.0.1.${2 + ((h + i) % 253)}`;
+    if (!taken.has(a)) return a;
+  }
+  return null;
 }

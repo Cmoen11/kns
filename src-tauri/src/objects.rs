@@ -219,6 +219,43 @@ pub async fn pods_for(state: &AppState, obj: &ObjRef) -> Result<Vec<PodRef>> {
 // ───────────────────────── secrets ─────────────────────────
 
 /// Secret data decoded from base64: key → UTF-8 text, or `None` for binary values.
+/// A Secret as the diff may show it (§6.6 e): every `data` / `stringData` value becomes
+/// `••• <digest>`, a short SHA-256 of `salt` and the value, so two sides fetched with one salt
+/// still show *whether* a value changed but never the value. The last-applied annotation (it holds
+/// the values) is dropped. Any other kind is returned as is.
+pub fn mask_secret_values(obj: &mut Json, salt: &str) {
+    use sha2::{Digest, Sha256};
+    let is_secret = obj["kind"] == "Secret" && obj["apiVersion"] == "v1";
+    if !is_secret {
+        return;
+    }
+    // get_mut, not `obj[field]`: mutable indexing would insert `null` for a missing key
+    for field in ["data", "stringData"] {
+        if let Some(map) = obj.get_mut(field).and_then(|v| v.as_object_mut()) {
+            for v in map.values_mut() {
+                let raw = v.as_str().unwrap_or_default();
+                let digest = Sha256::digest(format!("{salt}\u{0}{raw}").as_bytes());
+                let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
+                *v = Json::String(format!("••• {hex}"));
+            }
+        }
+    }
+    if let Some(ann) = obj.pointer_mut("/metadata/annotations").and_then(|v| v.as_object_mut()) {
+        ann.remove("kubectl.kubernetes.io/last-applied-configuration");
+    }
+}
+
+/// [`get_json`] with Secret values masked in Rust ([`mask_secret_values`]); the webview never gets them.
+pub async fn get_json_masked(state: &AppState, obj: &ObjRef, salt: &str) -> Result<Json> {
+    let mut o = get_json(state, obj).await?;
+    let secret_ref = obj.gvr.group.is_empty() && obj.gvr.resource == "secrets";
+    if secret_ref && o["kind"] != "Secret" {
+        return Err(BackendError::internal("expected a Secret"));
+    }
+    mask_secret_values(&mut o, salt);
+    Ok(o)
+}
+
 pub async fn decode_secret(state: &AppState, obj: &ObjRef) -> Result<BTreeMap<String, Option<String>>> {
     let secret = get_json(state, obj).await?;
     let decode = |v: &Json| {
@@ -245,6 +282,12 @@ pub mod cmd {
     #[tauri::command]
     pub async fn get_json(state: tauri::State<'_, AppState>, obj_ref: ObjRef) -> Result<Json> {
         super::get_json(&state, &obj_ref).await
+    }
+
+    /// The diff's fetch: Secret values masked (with a per-diff salt), never sent to the webview.
+    #[tauri::command]
+    pub async fn get_json_masked(state: tauri::State<'_, AppState>, obj_ref: ObjRef, salt: String) -> Result<Json> {
+        super::get_json_masked(&state, &obj_ref, &salt).await
     }
 
     #[tauri::command]
@@ -275,7 +318,37 @@ pub mod cmd {
 mod tests {
     use serde_json::json;
 
-    use super::parse_yaml;
+    use super::{mask_secret_values, parse_yaml};
+
+    /// §6.6 e: the diff's Secret fetch masks every value in Rust; equal values keep equal digests
+    /// under one salt, so a changed key still shows as changed.
+    #[test]
+    fn secret_values_are_masked_with_comparable_digests() {
+        let secret = |pw: &str| {
+            json!({ "apiVersion": "v1", "kind": "Secret", "metadata": { "name": "db", "annotations": { "kubectl.kubernetes.io/last-applied-configuration": format!("{{\"data\":{{\"pw\":\"{pw}\"}}}}"), "team": "a" } },
+                    "data": { "pw": pw, "user": "YXBw" }, "stringData": { "token": "s3cr3t-token" } })
+        };
+        let (mut a, mut b) = (secret("czNjcjN0LXZhbHVl"), secret("b3RoZXI="));
+        mask_secret_values(&mut a, "salt1");
+        mask_secret_values(&mut b, "salt1");
+        let text = format!("{a}{b}");
+        for bad in ["czNjcjN0LXZhbHVl", "b3RoZXI=", "YXBw", "s3cr3t-token", "last-applied"] {
+            assert!(!text.contains(bad), "{bad}: {text}");
+        }
+        assert_eq!(a["data"]["user"], b["data"]["user"], "same value, same digest");
+        assert_ne!(a["data"]["pw"], b["data"]["pw"], "changed value, other digest");
+        assert_eq!(a["metadata"]["annotations"]["team"], "a");
+        let mut c = secret("czNjcjN0LXZhbHVl");
+        mask_secret_values(&mut c, "salt2");
+        assert_ne!(a["data"]["pw"], c["data"]["pw"], "digests do not carry over between diffs");
+        // a bare Secret gets no keys it did not have
+        let mut bare = json!({ "apiVersion": "v1", "kind": "Secret", "metadata": { "name": "x" }, "data": { "k": "dg==" } });
+        mask_secret_values(&mut bare, "s");
+        assert!(bare.get("stringData").is_none() && bare["metadata"].get("annotations").is_none(), "{bare}");
+        let mut cm = json!({ "apiVersion": "v1", "kind": "ConfigMap", "data": { "a": "plain" } });
+        mask_secret_values(&mut cm, "s");
+        assert_eq!(cm["data"]["a"], "plain", "other kinds untouched");
+    }
 
     #[test]
     fn yaml_octals_like_kubectl() {

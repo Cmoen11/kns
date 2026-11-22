@@ -109,6 +109,9 @@ describe("dev sets model", () => {
     expect(parseDevCommand(["down"])).toEqual({ kind: "down", name: undefined });
     expect(parseDevCommand(["save", "Bad Name"]).kind).toBe("error");
     expect(parseDevCommand(["names", "on"])).toEqual({ kind: "names", on: true });
+    expect(parseDevCommand(["names", "on", "7081"])).toEqual({ kind: "names", on: true, port: 7081 });
+    expect(parseDevCommand(["names", "on", "80"]).kind).toBe("error");
+    expect(parseDevCommand(["names", "off", "7081"]).kind).toBe("error");
     expect(parseDevCommand(["wat"]).kind).toBe("error");
   });
 });

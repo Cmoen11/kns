@@ -261,9 +261,42 @@ fn is_timestamp(s: &str) -> bool {
     (20..=40).contains(&b.len()) && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-' && b[10] == b'T'
 }
 
+/// Text the kubelet sends back *as the log body* (HTTP 200) when it cannot read a container log:
+/// the previous instance was garbage-collected, or its file rotated away. It is never a log line;
+/// `:why`, packs and trap bundles fall back to the current run (or leave the row out).
+pub fn is_kubelet_log_error(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t.lines().count() > 2 {
+        return false;
+    }
+    let line = t.lines().next().unwrap_or_default();
+    // an optional RFC 3339 prefix (timestamps=true) does not change it
+    let first = match line.split_once(' ') {
+        Some((ts, rest)) if is_timestamp(ts) => rest,
+        _ => line,
+    }
+    .to_ascii_lowercase();
+    first.starts_with("unable to retrieve container logs for ")
+        || first.starts_with("failed to try resolving symlinks in path")
+        || (first.starts_with("previous terminated container") && first.contains("not found"))
+        || (first.starts_with("container") && first.contains("is waiting to start"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kubelet_log_errors_are_not_log_lines() {
+        assert!(is_kubelet_log_error("unable to retrieve container logs for containerd://4f0c1d2e3b"));
+        assert!(is_kubelet_log_error("unable to retrieve container logs for containerd://4f0c\n"));
+        assert!(is_kubelet_log_error("failed to try resolving symlinks in path \"/var/log/pods/x/0.log\": lstat: no such file or directory"));
+        assert!(is_kubelet_log_error("previous terminated container \"app\" in pod \"crashy-1\" not found"));
+        assert!(is_kubelet_log_error("2026-11-22T10:00:00.000000000Z unable to retrieve container logs for docker://abc"));
+        assert!(!is_kubelet_log_error("2026-11-22T10:00:00Z error: connection refused\nexit 1\nretrying"));
+        assert!(!is_kubelet_log_error("starting app"));
+        assert!(!is_kubelet_log_error(""));
+    }
 
     fn parse(raw: &[u8]) -> (String, String) {
         let line = parse_line(raw, &("p".into(), "c".into()), false);

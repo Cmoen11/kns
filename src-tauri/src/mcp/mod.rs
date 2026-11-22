@@ -16,6 +16,8 @@ pub mod auth;
 pub mod describe;
 pub mod instructions;
 pub mod policy;
+pub mod prompts;
+pub mod resources;
 pub mod scope;
 pub mod server;
 pub mod tools;
@@ -463,6 +465,14 @@ fn audit_event(state: &AppState, client: &str, what: &str, args: Option<Json>) {
     let _ = audit::append_event(&slot(state).audit, &d.audit, &iso(now_ms()), client, what, args);
 }
 
+/// A proposal state change in the audit file (§5.6): who, which proposal, the new state. Never
+/// the payload (it can carry an agent's YAML).
+pub fn audit_proposal(state: &AppState, p: &crate::ipc::Proposal) {
+    let st = serde_json::to_value(p.state).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let args = serde_json::json!({ "proposalId": p.id, "kind": crate::proposals::kind(&p.payload), "context": p.context });
+    audit_event(state, &p.client, &format!("proposal {st}"), Some(args));
+}
+
 /// Called by the auth layer for every authenticated request.
 pub(crate) fn touch(state: &AppState, client: &str) {
     lock(&slot(state).inner).stats.entry(client.into()).or_default().last_used_ms = Some(now_ms());
@@ -476,6 +486,7 @@ pub(crate) struct CallRecord<'a> {
     pub result_bytes: u64,
     pub redactions: u32,
     pub outcome: AuditOutcome,
+    pub proposal_id: Option<String>,
     pub ms: u64,
 }
 
@@ -499,7 +510,7 @@ pub(crate) fn record_call(state: &AppState, r: CallRecord<'_>) {
         result_bytes: r.result_bytes,
         redactions: r.redactions,
         outcome: r.outcome,
-        proposal_id: None,
+        proposal_id: r.proposal_id.clone(),
         ms: r.ms,
     };
     if let Ok(d) = dirs(state) {

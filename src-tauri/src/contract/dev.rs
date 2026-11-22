@@ -244,6 +244,9 @@ pub struct EnvExportRequest {
     /// a human confirmed writing to the path Rust asked about (`EnvExportResult.confirm`); never with a proposal
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_token: Option<String>,
+    /// with `confirmToken`: the text the human typed (`ExportConfirm.typeToConfirm`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal_id: Option<String>,
 }
@@ -255,6 +258,9 @@ pub struct ExportConfirm {
     pub token: String,
     pub path: String,
     pub reason: String,
+    /// what the human types to confirm (the workload name); the request repeats it as `confirmText`
+    /// and Rust compares, so the typed confirmation is not a UI-only guard
+    pub type_to_confirm: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -275,6 +281,159 @@ pub struct EnvExportResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<ExportConfirm>,
     /// e.g. the path is in a cloud-synced folder
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+// ───────────────────────── B2: connection strings, volumes ─────────────────────────
+
+/// A Secret's key names (never values) and type, for the connection-string picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretKeys {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub keys: Vec<String>,
+}
+
+/// Where a remembered pick lives: the dev set's `connSecrets`, or this forward until it stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnMemory {
+    Set,
+    Forward,
+}
+
+/// What `C` knows about a forward before copying: its kind, the plain URL and a remembered pick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnInfo {
+    pub forward: String,
+    pub kind: ServiceKind,
+    /// the connection string without credentials (`postgres://localhost:15432/`)
+    pub plain: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remembered: Option<SecretKeyRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<ConnMemory>,
+    /// the forward belongs to this dev set; a pick can be stored in it only while it is approved
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_set: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_set_approved: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnCopyRequest {
+    pub forward: String,
+    /// no credentials, even when a pick is remembered
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain: Option<bool>,
+    /// the Secret key the human picked now; absent = the remembered one (or none)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<SecretKeyRef>,
+    /// keep `secret` (in the dev set when the forward is in an approved human set, else for this forward)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remember: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear_seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnCopyResult {
+    /// what was copied, with the secret part masked and run through the redactor
+    pub preview: String,
+    /// Rust wrote the clipboard (with a secret); false: `text` is plain and the UI copies it
+    pub copied: bool,
+    /// only without a secret
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<SecretKeyRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_excluded: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remembered: Option<ConnMemory>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VolumeSource {
+    ConfigMap,
+    Secret,
+}
+
+/// A ConfigMap or Secret a container mounts (a projected volume lists one per source).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeInfo {
+    /// unique: the volume name, `<volume>/<object>` for a projected source
+    pub id: String,
+    pub source: VolumeSource,
+    /// the ConfigMap / Secret name
+    pub object: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount_path: Option<String>,
+    /// file paths relative to the volume (`items` applied); empty when unreadable
+    pub files: Vec<String>,
+    pub readable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeReport {
+    pub container: String,
+    pub containers: Vec<String>,
+    pub volumes: Vec<VolumeInfo>,
+}
+
+/// Humans only (no `proposalId`): the chosen volumes' files go to `<folder>/<volume id>/<path>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumesExportRequest {
+    #[serde(rename = "ref")]
+    pub obj_ref: ObjRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    pub volumes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_token: Option<String>,
+    /// with `confirmToken`: the text the human typed (`ExportConfirm.typeToConfirm`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_text: Option<String>,
+}
+
+/// A dev set that failed to come up by itself (`autoStart` after connect). Kept in Rust until the
+/// set comes up or the human clears it, so a reload still shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevSetFailure {
+    pub dev_set: String,
+    pub name: String,
+    pub context: String,
+    pub message: String,
+    pub at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumesExportResult {
+    pub files: u32,
+    pub secret_files: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<bool>,
+    /// a target is not git-ignored inside a work tree, or files exist: nothing was written yet
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ExportConfirm>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -365,6 +524,11 @@ mod tests {
                 conn_secrets: None,
             },
         );
+        f.add(
+            "devSetFailures",
+            "DevSetFailure[]",
+            &vec![DevSetFailure { dev_set: "ds1".into(), name: "collector-dev".into(), context: "default".into(), message: "local port 9094 is taken".into(), at: "2026-11-22T10:00:00Z".into() }],
+        );
         f.add("devSetSaved", "DevSetSaved", &DevSetSaved { set: dev_set(), warnings: vec!["rewrite matched nothing".into()] });
         f.add(
             "envReport",
@@ -420,6 +584,7 @@ mod tests {
                     forwards: None,
                     clear_seconds: None,
                     confirm_token: None,
+                    confirm_text: None,
                     proposal_id: Some("p1".into()),
                 },
                 EnvExportRequest {
@@ -431,6 +596,7 @@ mod tests {
                     forwards: Some(vec![forward()]),
                     clear_seconds: Some(60),
                     confirm_token: Some("t1".into()),
+                    confirm_text: Some("collector".into()),
                     proposal_id: None,
                 },
             ],
@@ -476,12 +642,107 @@ mod tests {
                     cancelled: None,
                     clear_seconds: None,
                     history_excluded: None,
-                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\.env.kns".into(), reason: "not git-ignored in C:\\work\\repo".into() }),
+                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\.env.kns".into(), reason: "not git-ignored in C:\\work\\repo".into(), type_to_confirm: "collector".into() }),
                     warnings: vec![],
                 },
             ],
         );
         f.add("envFormats", "EnvFormat[]", &vec![EnvFormat::Dotenv, EnvFormat::Powershell, EnvFormat::Posix]);
+        let pick = SecretKeyRef { namespace: "redm-mcp".into(), name: "postgres".into(), key: "DATABASE_URL".into() };
+        f.add("secretKeys", "SecretKeys", &SecretKeys { name: "postgres".into(), type_: "Opaque".into(), keys: vec!["DATABASE_URL".into(), "PASSWORD".into()] });
+        f.add(
+            "connInfo",
+            "ConnInfo",
+            &ConnInfo {
+                forward: "f1".into(),
+                kind: ServiceKind::Postgres,
+                plain: "postgres://localhost:15432/".into(),
+                remembered: Some(pick.clone()),
+                memory: Some(ConnMemory::Set),
+                dev_set: Some("ds1".into()),
+                dev_set_approved: Some(true),
+            },
+        );
+        f.add("connMemories", "ConnMemory[]", &vec![ConnMemory::Set, ConnMemory::Forward]);
+        f.add(
+            "connCopyRequest",
+            "ConnCopyRequest",
+            &ConnCopyRequest { forward: "f1".into(), plain: Some(false), secret: Some(pick.clone()), remember: Some(true), clear_seconds: Some(60) },
+        );
+        f.add(
+            "connCopyResults",
+            "ConnCopyResult[]",
+            &vec![
+                ConnCopyResult {
+                    preview: "postgres://app:•••@localhost:15432/app".into(),
+                    copied: true,
+                    text: None,
+                    secret: Some(pick),
+                    clear_seconds: Some(60),
+                    history_excluded: Some(true),
+                    remembered: Some(ConnMemory::Forward),
+                },
+                ConnCopyResult {
+                    preview: "localhost:9094".into(),
+                    copied: false,
+                    text: Some("localhost:9094".into()),
+                    secret: None,
+                    clear_seconds: None,
+                    history_excluded: None,
+                    remembered: None,
+                },
+            ],
+        );
+        f.add(
+            "volumeReport",
+            "VolumeReport",
+            &VolumeReport {
+                container: "collector".into(),
+                containers: vec!["collector".into()],
+                volumes: vec![
+                    VolumeInfo {
+                        id: "config".into(),
+                        source: VolumeSource::ConfigMap,
+                        object: "collector".into(),
+                        mount_path: Some("/config".into()),
+                        files: vec!["application.yaml".into()],
+                        readable: true,
+                        message: None,
+                    },
+                    VolumeInfo {
+                        id: "creds/db".into(),
+                        source: VolumeSource::Secret,
+                        object: "db".into(),
+                        mount_path: None,
+                        files: vec![],
+                        readable: false,
+                        message: Some("forbidden".into()),
+                    },
+                ],
+            },
+        );
+        f.add(
+            "volumesExportRequest",
+            "VolumesExportRequest",
+            &VolumesExportRequest { obj_ref: obj("deployments", "personlig", "collector"), container: None, volumes: vec!["config".into()], confirm_token: Some("t1".into()), confirm_text: Some("collector".into()) },
+        );
+        f.add(
+            "volumesExportResults",
+            "VolumesExportResult[]",
+            &vec![
+                VolumesExportResult { files: 3, secret_files: 1, path: Some("C:\\work\\vol".into()), cancelled: None, confirm: None, warnings: vec![] },
+                VolumesExportResult {
+                    files: 3,
+                    secret_files: 1,
+                    path: None,
+                    cancelled: None,
+                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\vol".into(), reason: "not git-ignored".into(), type_to_confirm: "collector".into() }),
+                    warnings: vec!["the folder is synced by OneDrive".into()],
+                },
+                VolumesExportResult { files: 0, secret_files: 0, path: None, cancelled: Some(true), confirm: None, warnings: vec![] },
+            ],
+        );
+        f.add("volumeSources", "VolumeSource[]", &vec![VolumeSource::ConfigMap, VolumeSource::Secret]);
         f.check();
     }
 }

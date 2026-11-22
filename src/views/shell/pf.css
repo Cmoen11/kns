@@ -1,6 +1,6 @@
 /* Port-forward manager (docs/ux.md §13.5); row and header metrics from §11.2, §11.3, states from §9.4. */
 .pf-view {
-  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) calc(var(--k-luft-9) + var(--k-luft-3));
+  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) calc(4 * 20px + 3 * var(--k-luft-05) + 2 * var(--k-luft-1)); /* actions: 4 row buttons (B2 added copy connection string) */
   display: flex;
   flex-direction: column;
   height: 100%;

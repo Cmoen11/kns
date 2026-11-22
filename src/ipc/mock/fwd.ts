@@ -35,6 +35,8 @@ const SERVICES: Record<string, Omit<ServiceInfo, "ref">> = {
     selector: { app: "kafka-ui" },
     endpoints: { ready: 1, notReady: 0, pods: ["kafka-ui-5d8b-fghij"] },
     kind: "http",
+    // the pod carries `k9scli.io/port-forwards: kafka-ui::18080:8080` (B2): the F dialog preselects it
+    hints: [{ container: "kafka-ui", remotePort: 80, localPort: 18080, auto: false }],
   },
   "redm-mcp/postgres": {
     type: "ClusterIP",
@@ -178,7 +180,28 @@ export function mockStartForward(q: ForwardQuery, owner: Forward["owner"] = { by
   return f;
 }
 
-let proxy: NameProxyStatus = { on: false, port: 7080, names: [] };
+// ── name proxy (proxy.rs): same naming rule as Rust ──
+
+/** One DNS label: lowercase letters and digits, anything else `-` (collapsed, trimmed), ≤ 63. */
+export function mockDnsLabel(s: string): string | null {
+  const out = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/, "");
+  return out || null;
+}
+function mockNames(): { host: string; forward: string }[] {
+  const sorted = [...mockForwards.values()].sort((a, b) => a.startedAt - b.startedAt || a.id.length - b.id.length || a.id.localeCompare(b.id));
+  const out: { host: string; forward: string }[] = [];
+  for (const f of sorted) {
+    const name = (f.label ? mockDnsLabel(f.label) : null) ?? mockDnsLabel(f.target.name);
+    const ns = mockDnsLabel(f.namespace);
+    if (!name || !ns) continue;
+    const host = `${name}.${ns}.localhost`;
+    if (!out.some((n) => n.host === host)) out.push({ host, forward: f.id });
+  }
+  return out;
+}
+
+let proxy: { on: boolean; port: number } = { on: false, port: 7080 };
+const proxyStatus = (): NameProxyStatus => ({ ...proxy, names: proxy.on ? mockNames() : [] });
 
 export const fwdMock: FwdBackend = {
   startForward: (q) => {
@@ -204,6 +227,7 @@ export const fwdMock: FwdBackend = {
         ports: info.ports.map((p) => ({ name: p.name, port: p.port, protocol: p.protocol })),
         ready: pod !== null,
         message: pod === null ? "no ready endpoint" : undefined,
+        hints: info.hints,
       });
     }
     return delay({ target, resolvedPod: pod ?? undefined, ports: [{ name: "http", port: 8080, protocol: "TCP" }], ready: pod !== null });
@@ -211,13 +235,19 @@ export const fwdMock: FwdBackend = {
   openForward: (id) => {
     const f = mockForwards.get(id);
     if (!f) return fail("NotFound", `forward ${id} is not running`, 404);
-    console.info(`[mock] would open http://${f.address.includes(":") ? `[${f.address}]` : f.address}:${f.localPort}/ in the browser`);
+    const named = proxy.on ? mockNames().find((n) => n.forward === id) : undefined;
+    const url = named ? `http://${named.host}:${proxy.port}/` : `http://${f.address.includes(":") ? `[${f.address}]` : f.address}:${f.localPort}/`;
+    console.info(`[mock] would open ${url} in the browser`);
     return delay(undefined);
   },
   serviceInfo: (ref) => delay(mockServiceInfo(ref)),
-  nameProxyStatus: () => delay(proxy),
+  nameProxyStatus: () => delay(proxyStatus()),
   nameProxySet: (on, port) => {
-    proxy = { on, port: port ?? proxy.port, names: on ? [{ host: "kafka-ui.kafka.localhost", forward: "mock" }] : [] };
-    return delay(proxy);
+    const p = port ?? proxy.port;
+    if (!Number.isInteger(p) || p < 1024 || p > 65535) return fail("Invalid", `the name proxy port is 1024-65535, not ${p}`);
+    if (on && [...mockForwards.values()].some((f) => f.localPort === p)) return fail("AddrInUse", `the name proxy could not listen on 127.0.0.1:${p}: port ${p} is in use`);
+    proxy = { on, port: p };
+    emitMock({ type: "forwards" });
+    return delay(proxyStatus());
   },
 };

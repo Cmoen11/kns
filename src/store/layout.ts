@@ -9,6 +9,7 @@ import { toast } from "../ui/toast";
 import { computeGeometry, dividerFor, moveDivider, navigationRects, type Geometry, type Rect, type Size } from "./geometry";
 import { liveSession, type LiveSession } from "./guards";
 import { findSplit, leafIds, type Edge, type IdGen } from "./layout-tree";
+import { paneNamespaceIn } from "./pane-namespace";
 import { setPaneStatus } from "./pane-status";
 import { settingsStore } from "./settings";
 import { PERSIST_KEYS, persistedStore, type PersistedSlice } from "./persist";
@@ -299,8 +300,8 @@ export function setNamespaceAllPanes(namespace: string | "*"): void {
 
 /** The namespace of a pane's table view, `*` for all, undefined for views without one. */
 export function paneNamespace(pane?: PaneId): string | undefined {
-  const v = paneView(pane);
-  return v?.kind === "table" ? v.namespace : v?.kind === "containers" ? v.pod.namespace : v?.kind === "doc" ? v.ref.namespace : undefined;
+  const ws = getWorkspace();
+  return ws ? paneNamespaceIn(ws, pane ?? ws.focused) : undefined;
 }
 
 // ── pane operations (§3.2-3.4) ─────────────────────────────────────────────

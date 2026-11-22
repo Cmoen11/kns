@@ -30,7 +30,14 @@ describe("mock event bus", () => {
 });
 
 describe("mock proposals", () => {
+  // approving needs the agent policy "propose" (as in Rust)
+  const allow = async () => {
+    await mockBackend.mcpPolicySet("default", "propose");
+    await mockBackend.mcpPolicySet("staging", "propose");
+  };
+
   it("runs pending -> reviewing -> pending -> reviewing -> executing -> approved", async () => {
+    await allow();
     const p = mockPropose("agent-a", scaleOn("default", "web"), "scale ‮web​ up");
     expect(p.state).toBe("pending");
     expect(p.reason).toBe("scale web up");
@@ -38,7 +45,12 @@ describe("mock proposals", () => {
     expect((await mockBackend.proposalUnclaim(p.id)).state).toBe("pending");
     await mockBackend.proposalClaim(p.id);
     expect((await mockBackend.proposalApprove(p.id, {})).state).toBe("executing");
-    expect((await mockBackend.proposalResolve(p.id, { kind: "done", ok: true })).state).toBe("approved");
+    // like Rust: "done" before the step ran is refused; the gated step ends the proposal
+    await expect(mockBackend.proposalResolve(p.id, { kind: "done", ok: true })).rejects.toMatchObject({ reason: "Conflict" });
+    if (p.payload.kind !== "scale") throw new Error("scale");
+    await mockBackend.scale(p.payload.ref, 2, p.id);
+    const done = (await mockBackend.proposalsList()).find((x) => x.id === p.id);
+    expect(done?.state).toBe("approved");
   });
 
   it("allows one waiting proposal per client", () => {
@@ -47,6 +59,7 @@ describe("mock proposals", () => {
   });
 
   it("asks for the typed context name on a protected context", async () => {
+    await allow();
     const p = mockPropose("agent-c", scaleOn("staging", "api"));
     await mockBackend.proposalClaim(p.id);
     await expect(mockBackend.proposalApprove(p.id, {})).rejects.toMatchObject({ reason: "NeedsApproval" });

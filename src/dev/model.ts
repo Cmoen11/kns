@@ -186,15 +186,20 @@ export type DevCommand =
   | { kind: "picker" }
   | { kind: "up" | "down"; name?: string }
   | { kind: "save"; name?: string }
-  | { kind: "names"; on: boolean }
+  /** `:dev names on [port]` / `:dev names off` (B2 name proxy) */
+  | { kind: "names"; on: boolean; port?: number }
   | { kind: "error"; message: string };
 
 export function parseDevCommand(args: readonly string[]): DevCommand {
   const [verb, arg, extra] = args;
   if (verb === undefined) return { kind: "picker" };
-  if (extra !== undefined) return { kind: "error", message: "usage: :dev up|down|save <name> | names on|off" };
+  if (verb === "names" && arg === "on" && extra !== undefined && args.length === 3) {
+    const port = /^\d{1,5}$/.test(extra) ? Number(extra) : NaN;
+    return port >= 1024 && port <= 65535 ? { kind: "names", on: true, port } : { kind: "error", message: `the name proxy port is 1024-65535, not "${extra}"` };
+  }
+  if (extra !== undefined) return { kind: "error", message: "usage: :dev up|down|save <name> | names on [port]|off" };
   if (verb === "up" || verb === "down") return { kind: verb, name: arg };
   if (verb === "save") return arg === undefined || validSetName(arg) ? { kind: "save", name: arg } : { kind: "error", message: `a set name is 1-40 of a-z 0-9 -, not "${arg}"` };
   if (verb === "names" && (arg === "on" || arg === "off")) return { kind: "names", on: arg === "on" };
-  return { kind: "error", message: "usage: :dev up|down|save <name> | names on|off" };
+  return { kind: "error", message: "usage: :dev up|down|save <name> | names on [port]|off" };
 }

@@ -4,13 +4,15 @@
 .dev-scroll { flex: 1; min-height: 0; overflow: auto; }
 .dev-head, .dev-row {
   display: grid;
-  grid-template-columns: var(--k-luft-6) minmax(0, 3fr) minmax(0, 1.4fr) minmax(0, 4fr) minmax(0, 3fr) calc(2 * var(--k-luft-9));
+  grid-template-columns: var(--k-luft-6) minmax(0, 3fr) minmax(11ch, 1.4fr) minmax(0, 4fr) minmax(0, 3fr) calc(2 * var(--k-luft-9));
   align-items: center;
   padding: 0 var(--k-luft-15) 0 var(--k-luft-2);
   white-space: nowrap;
 }
 .dev-head { position: sticky; top: 0; z-index: 1; height: var(--k-h-col-header); background: var(--k-bg-header); border-bottom: var(--k-hair) solid var(--k-line); color: var(--k-text-3); }
 .dev-row { height: var(--k-h-row); color: var(--k-text-2); }
+/* headers sit in the same grid as the cells: same inset, clipped (spaced capitals are wider than the cell text) */
+.dev-head > span { padding-inline: var(--k-luft-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dev-cell { padding-inline: var(--k-luft-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dev-key { color: var(--k-text); }
 .dev-row[data-off] .dev-key, .dev-row[data-off] .dev-cell { color: var(--k-text-muted); }

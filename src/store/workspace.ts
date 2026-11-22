@@ -475,6 +475,9 @@ export function sanitizeView(raw: unknown): ViewState | null {
 
 function sanitizePane(raw: unknown, id: PaneId): PaneState | null {
   if (!isObj(raw) || !Array.isArray(raw.history)) return null;
+  // a pane an agent opened (show_in_kns, plan-features §2.8) is never restored: without its AGENT
+  // label it would pass as the human's own
+  if (typeof raw.agent === "string") return null;
   const history: ViewState[] = [];
   let index = typeof raw.index === "number" ? Math.round(raw.index) : 0;
   raw.history.slice(-HISTORY_CAP).forEach((h, i) => {

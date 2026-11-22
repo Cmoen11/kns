@@ -73,7 +73,7 @@ fn text(v: &Json) -> String {
 pub async fn pod_metrics(state: &AppState, context: &str, namespace: Option<&str>) -> Result<Vec<PodMetric>> {
     let session = state.session(context).await?;
     let items = metrics_items(&session, "pods", namespace).await?;
-    Ok(items
+    let list: Vec<PodMetric> = items
         .iter()
         .map(|pod| {
             let containers = pod["containers"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -84,7 +84,10 @@ pub async fn pod_metrics(state: &AppState, context: &str, namespace: Option<&str
                 mem_bytes: containers.iter().map(|c| mem_bytes(&c["usage"]["memory"])).sum(),
             }
         })
-        .collect())
+        .collect();
+    // sparklines (C2): the history ring is fed from this path only
+    crate::history::record(state, context, &list);
+    Ok(list)
 }
 
 /// The parts of a Node list that `allocatable` needs; the rest is skipped unparsed.

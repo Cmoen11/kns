@@ -11,12 +11,14 @@ export type ColSource =
   | { by: "age" }
   | { by: "status" }
   | { by: "cpu" }
-  | { by: "mem" };
+  | { by: "mem" }
+  /** pods: memory sparkline of the last minutes (C2, src/diag/spark.ts) */
+  | { by: "spark" };
 
 export type ColRole = "name" | "status" | "age" | "cell";
 
 export interface ColSpec {
-  /** stable id: the lowercased server column name, or `@ns`, `@status`, `@cpu`, `@mem` */
+  /** stable id: the lowercased server column name, or `@ns`, `@status`, `@cpu`, `@mem`, `@spark` */
   id: string;
   title: string;
   /** header used when the full title does not fit (`RST`, `NS`) */
@@ -55,7 +57,7 @@ const SHORT: Record<string, string> = {
 };
 
 const MIN_WIDTH: Record<string, number> = {
-  name: 120, object: 120, "@status": 88, status: 88, state: 88, ready: 44, restarts: 40, age: 44, "@cpu": 48, "@mem": 56,
+  name: 120, object: 120, "@status": 88, status: 88, state: 88, ready: 44, restarts: 40, age: 44, "@cpu": 48, "@mem": 56, "@spark": 176,
   node: 120, ip: 104, "@ns": 96, type: 72, "last seen": 64, reason: 96, message: 160, schedule: 88, "port(s)": 88, "cluster-ip": 104,
   "external-ip": 104, image: 160, images: 160, roles: 96, version: 96,
 };
@@ -176,6 +178,10 @@ export function buildSpecs(i: SpecInput): ColSpec[] {
       base("@cpu", "CPU", { by: "cpu" }, known?.["@cpu"] ?? 3, { numeric: true, delta: false, sort: "num", quiet: true }),
       base("@mem", "MEM", { by: "mem" }, known?.["@mem"] ?? 3, { numeric: true, delta: false, sort: "num", quiet: true }),
     );
+    // C2 sparklines: the pods SPARK column, only in the wide view (tier 5)
+    if (i.resource === "pods") {
+      out.splice(at + 2, 0, base("@spark", "Spark", { by: "spark" }, 5, { numeric: false, delta: false, sort: "num", quiet: true }));
+    }
   }
   return out;
 }

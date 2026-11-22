@@ -8,6 +8,9 @@ import type { BackendError, McpPolicy } from "../ipc/types";
 import { ctl } from "../views/tools/controllers";
 import { MCP_USAGE, parseMcpArgs, policyText, statusLine } from "./model";
 import { getMcpStatus, refreshStatus, setMcpStatus } from "./store";
+import { review } from "./approve";
+import { nextToReview } from "./proposal-model";
+import { getProposals } from "./proposals";
 
 export const CONNECT_OVERLAY = "agents.connect";
 export const REVOKE_OVERLAY = "agents.revoke";
@@ -121,9 +124,11 @@ async function runMcp(ctx: ActionContext): Promise<void> {
       flash(`MCP ${line ? line.text : "status unknown"}`, line?.state === "warn" ? "warn" : "info");
       return;
     }
-    case "demo":
-      flash("the scripted agent demo arrives with agent proposals (H2)", "warn");
+    case "demo": {
+      const { runDemo } = await import("./demo");
+      await runDemo();
       return;
+    }
     case "add":
       await addClient(cmd.name);
       return;
@@ -151,6 +156,17 @@ async function runMcp(ctx: ActionContext): Promise<void> {
 
 registerActions({
   "mcp.command": { run: runMcp },
+  "proposals.next": {
+    run: (ctx) => {
+      const id = ctx.args[0];
+      const p = id ? getProposals().find((x) => x.id === id) : nextToReview(getProposals());
+      if (!p) {
+        flash(id ? `no agent request ${id}` : "no agent request is waiting");
+        return;
+      }
+      void review(p.id);
+    },
+  },
   "agents.open": openAgents,
   "agents.connect": () => showOverlay(CONNECT_OVERLAY, {}),
   "agents.revoke": {

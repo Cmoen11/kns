@@ -343,6 +343,19 @@ export const mockBackend: Backend = {
         : { phase: "Running", conditions: [{ type: "Ready", status: "True", lastTransitionTime: ago(3_600_000), reason: "Ready", message: "" }] },
     });
   },
+  // Rust masks Secret values (objects::mask_secret_values): the mock never had values to leak; it
+  // shows the shape (`••• <digest>`, `password` differs between two Secrets, `username` does not)
+  getJsonMasked: async (ref, salt) => {
+    const obj = (await mockBackend.getJson(ref)) as { [k: string]: Json };
+    if (ref.gvr.group !== "" || ref.gvr.resource !== "secrets") return obj;
+    const digest = (s: string) => {
+      let h = 2166136261;
+      for (const c of `${salt}\u0000${s}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+      return `••• ${h.toString(16).padStart(8, "0")}`;
+    };
+    const { spec: _spec, status: _status, ...rest } = obj;
+    return { ...rest, type: "Opaque", data: { username: digest("admin"), password: digest(`pw-${ref.name}`) } };
+  },
   listEvents: (q) =>
     delay(
       Array.from({ length: 6 }, (_, i): EventRow => ({

@@ -218,6 +218,16 @@ export const devSetDraft = {
   ]
 } satisfies T.DevSetDraft;
 
+export const devSetFailures = [
+  {
+    "at": "2026-11-22T10:00:00Z",
+    "context": "default",
+    "devSet": "ds1",
+    "message": "local port 9094 is taken",
+    "name": "collector-dev"
+  }
+] satisfies T.DevSetFailure[];
+
 export const devSetSaved = {
   "set": {
     "approvedHash": "aa",
@@ -536,6 +546,7 @@ export const envExportRequests = [
   },
   {
     "clearSeconds": 60,
+    "confirmText": "collector",
     "confirmToken": "t1",
     "context": "default",
     "destination": "clipboard",
@@ -618,7 +629,8 @@ export const envExportResults = [
     "confirm": {
       "path": "C:\\work\\repo\\.env.kns",
       "reason": "not git-ignored in C:\\work\\repo",
-      "token": "t1"
+      "token": "t1",
+      "typeToConfirm": "collector"
     },
     "keys": 0,
     "secretKeys": 0
@@ -630,3 +642,139 @@ export const envFormats = [
   "powershell",
   "posix"
 ] satisfies T.EnvFormat[];
+
+export const secretKeys = {
+  "keys": [
+    "DATABASE_URL",
+    "PASSWORD"
+  ],
+  "name": "postgres",
+  "type": "Opaque"
+} satisfies T.SecretKeys;
+
+export const connInfo = {
+  "devSet": "ds1",
+  "devSetApproved": true,
+  "forward": "f1",
+  "kind": "postgres",
+  "memory": "set",
+  "plain": "postgres://localhost:15432/",
+  "remembered": {
+    "key": "DATABASE_URL",
+    "name": "postgres",
+    "namespace": "redm-mcp"
+  }
+} satisfies T.ConnInfo;
+
+export const connMemories = [
+  "set",
+  "forward"
+] satisfies T.ConnMemory[];
+
+export const connCopyRequest = {
+  "clearSeconds": 60,
+  "forward": "f1",
+  "plain": false,
+  "remember": true,
+  "secret": {
+    "key": "DATABASE_URL",
+    "name": "postgres",
+    "namespace": "redm-mcp"
+  }
+} satisfies T.ConnCopyRequest;
+
+export const connCopyResults = [
+  {
+    "clearSeconds": 60,
+    "copied": true,
+    "historyExcluded": true,
+    "preview": "postgres://app:•••@localhost:15432/app",
+    "remembered": "forward",
+    "secret": {
+      "key": "DATABASE_URL",
+      "name": "postgres",
+      "namespace": "redm-mcp"
+    }
+  },
+  {
+    "copied": false,
+    "preview": "localhost:9094",
+    "text": "localhost:9094"
+  }
+] satisfies T.ConnCopyResult[];
+
+export const volumeReport = {
+  "container": "collector",
+  "containers": [
+    "collector"
+  ],
+  "volumes": [
+    {
+      "files": [
+        "application.yaml"
+      ],
+      "id": "config",
+      "mountPath": "/config",
+      "object": "collector",
+      "readable": true,
+      "source": "configMap"
+    },
+    {
+      "files": [],
+      "id": "creds/db",
+      "message": "forbidden",
+      "object": "db",
+      "readable": false,
+      "source": "secret"
+    }
+  ]
+} satisfies T.VolumeReport;
+
+export const volumesExportRequest = {
+  "confirmText": "collector",
+  "confirmToken": "t1",
+  "ref": {
+    "context": "default",
+    "gvr": {
+      "group": "apps",
+      "resource": "deployments",
+      "version": "v1"
+    },
+    "name": "collector",
+    "namespace": "personlig"
+  },
+  "volumes": [
+    "config"
+  ]
+} satisfies T.VolumesExportRequest;
+
+export const volumesExportResults = [
+  {
+    "files": 3,
+    "path": "C:\\work\\vol",
+    "secretFiles": 1
+  },
+  {
+    "confirm": {
+      "path": "C:\\work\\repo\\vol",
+      "reason": "not git-ignored",
+      "token": "t1",
+      "typeToConfirm": "collector"
+    },
+    "files": 3,
+    "secretFiles": 1,
+    "warnings": [
+      "the folder is synced by OneDrive"
+    ]
+  },
+  {
+    "cancelled": true,
+    "files": 0,
+    "secretFiles": 0
+  }
+] satisfies T.VolumesExportResult[];
+
+export const volumeSources = [
+  "configMap",
+  "secret"
+] satisfies T.VolumeSource[];

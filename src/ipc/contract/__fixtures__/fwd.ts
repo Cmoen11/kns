@@ -49,6 +49,13 @@ export const serviceInfo = {
     ],
     "ready": 1
   },
+  "hints": [
+    {
+      "auto": false,
+      "localPort": 9094,
+      "remotePort": 9094
+    }
+  ],
   "kafkaListeners": [
     {
       "advertised": "localhost:9094",
@@ -89,6 +96,18 @@ export const serviceInfo = {
 } satisfies T.ServiceInfo;
 
 export const forwardTargetInfo = {
+  "hints": [
+    {
+      "auto": true,
+      "container": "kafka",
+      "localPort": 9094,
+      "remotePort": "local"
+    },
+    {
+      "auto": false,
+      "remotePort": 9092
+    }
+  ],
   "ports": [
     {
       "name": "local",

@@ -31,7 +31,7 @@ const KINDS: ViewKind[] = [
 
 /** Actions that have no handler on purpose (docs/frontend.md §16). Anything else must be built. */
 const NOT_BUILT = [
-  "flux.notReady", "fav.layoutPrevious", "pane.fitToTable", "view.saveToFile", "workload.setImage", "rs.rollback",
+  "flux.notReady", "fav.layoutPrevious", "pane.fitToTable", "workload.setImage", "rs.rollback",
   "res.usedBy", "res.warp", "node.drain", "pod.transfer", "pod.sanitize", "flux.trace", "editor.replace",
   // handled inside the key engine
   "pane.leader",

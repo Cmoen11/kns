@@ -129,7 +129,8 @@ pub async fn connect(state: &AppState, context: &str) -> Result<ClusterInfo> {
 struct AutostartDone(Mutex<std::collections::HashSet<String>>);
 
 /// After the first successful connect of `context` in this run, brings up its approved
-/// `autoStart` dev sets in the background (plan-features Q7). Failures are logged, not retried.
+/// `autoStart` dev sets in the background (plan-features Q7). Failures are kept for the UI
+/// (`devset::failures`: toast and Activity row), not retried.
 fn autostart_once(state: &AppState, context: &str) {
     let done = state.ext::<AutostartDone>();
     if !crate::state::lock(&done.0).insert(context.to_string()) {

@@ -188,6 +188,24 @@ pub struct ServiceInfo {
     pub kind: ServiceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kafka_listeners: Option<Vec<KafkaListener>>,
+    /// ports a backing pod's `k9scli.io/*` annotations ask for, mapped to Service ports (B2)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hints: Option<Vec<PortHint>>,
+}
+
+/// A port a `k9scli.io/auto-port-forwards` / `k9scli.io/port-forwards` annotation asks for (B2).
+/// Only ports: an annotation never chooses an address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortHint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// a container port (number or name); on a Service target the Service port it maps to
+    pub remote_port: PortRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_port: Option<u16>,
+    /// from `auto-port-forwards` (k9s starts it without asking; kns only preselects it)
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,6 +227,9 @@ pub struct ForwardTargetInfo {
     pub ready: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// ports the target's `k9scli.io/*` annotations ask for; the first is the dialog's preselection (B2)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hints: Option<Vec<PortHint>>,
 }
 
 /// One name the proxy routes: `http://<host>:<port>/` -> a forward.
@@ -227,6 +248,9 @@ pub struct NameProxyStatus {
     pub on: bool,
     pub port: u16,
     pub names: Vec<ProxyName>,
+    /// why it is off although it was left on (the port was taken at start)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[cfg(test)]
@@ -280,6 +304,7 @@ mod tests {
                 endpoints: Endpoints { ready: 1, not_ready: 0, pods: vec!["kafka-0".into()] },
                 kind: ServiceKind::Kafka,
                 kafka_listeners: Some(vec![KafkaListener { name: "LOCAL".into(), advertised: "localhost:9094".into(), protocol: Some("PLAINTEXT".into()) }]),
+                hints: Some(vec![PortHint { container: None, remote_port: PortRef::Number(9094), local_port: Some(9094), auto: false }]),
             },
         );
         f.add(
@@ -291,6 +316,10 @@ mod tests {
                 ports: vec![TargetPort { name: Some("local".into()), port: 9094, protocol: "TCP".into() }],
                 ready: true,
                 message: None,
+                hints: Some(vec![
+                    PortHint { container: Some("kafka".into()), remote_port: PortRef::Name("local".into()), local_port: Some(9094), auto: true },
+                    PortHint { container: None, remote_port: PortRef::Number(9092), local_port: None, auto: false },
+                ]),
             },
         );
         f.add(
@@ -351,7 +380,7 @@ mod tests {
         f.add(
             "nameProxyStatus",
             "NameProxyStatus",
-            &NameProxyStatus { on: true, port: 7080, names: vec![ProxyName { host: "kafka-ui.kafka.localhost".into(), forward: "f3".into() }] },
+            &NameProxyStatus { on: true, port: 7080, names: vec![ProxyName { host: "kafka-ui.kafka.localhost".into(), forward: "f3".into() }], error: None },
         );
         f.check();
     }

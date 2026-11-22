@@ -1,6 +1,7 @@
-//! Debug containers and copies: mirror of `src/ipc/contract/debug.ts`. Owner F (provisional, A1).
+//! Debug containers, copies and exec snippets: mirror of `src/ipc/contract/debug.ts`. Owner F.
 use serde::{Deserialize, Serialize};
 
+use super::pack::RedactionReport;
 use crate::ipc::ObjRef;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -31,6 +32,31 @@ pub struct DebugPod {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetRunRequest {
+    #[serde(rename = "ref")]
+    pub obj_ref: ObjRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetOutput {
+    pub output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    pub truncated: bool,
+    pub millis: u64,
+    pub redactions: RedactionReport,
 }
 
 #[cfg(test)]
@@ -67,6 +93,38 @@ mod tests {
                     kind: DebugPodKind::Copy,
                     container: None,
                     created_at: "2026-11-22T10:00:00Z".into(),
+                },
+            ],
+        );
+        f.add(
+            "snippetRunRequest",
+            "SnippetRunRequest",
+            &SnippetRunRequest {
+                obj_ref: obj("pods", "default", "web-1"),
+                container: Some("main".into()),
+                command: "env | sort".into(),
+                timeout_seconds: Some(30),
+            },
+        );
+        f.add(
+            "snippetOutputs",
+            "SnippetOutput[]",
+            &vec![
+                SnippetOutput {
+                    output: "HOME=/root\nPASSWORD=•••\n".into(),
+                    exit_code: Some(0),
+                    message: None,
+                    truncated: false,
+                    millis: 412,
+                    redactions: RedactionReport { count: 1, by_rule: [("key".to_string(), 1)].into_iter().collect() },
+                },
+                SnippetOutput {
+                    output: String::new(),
+                    exit_code: None,
+                    message: Some("timed out after 30s".into()),
+                    truncated: true,
+                    millis: 30000,
+                    redactions: RedactionReport::default(),
                 },
             ],
         );

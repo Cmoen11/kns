@@ -40,8 +40,17 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
         "explain_why" => explain_why(state, parse(args)?, r).await,
         "get_timeline" => {
             let p: TimelineParams = parse(args)?;
-            target(state, &p.obj, r).await?;
-            Err(not_yet("the timeline (C2)"))
+            let (cx, obj, _) = target(state, &p.obj, r).await?;
+            // C2: rows of other namespaces (and nodes, under an allowlist) are dropped and counted
+            let rows = crate::timeline::timeline(state, &obj, p.since_minutes.unwrap_or(60).clamp(1, 1440)).await.map_err(|e| from_backend(e, r))?;
+            let mut rows: Vec<Value> = rows.into_iter().filter_map(|row| serde_json::to_value(row).ok()).collect();
+            let filtered = cx.scope.retain(&mut rows, |row| row["ref"]["namespace"].as_str());
+            let mut v = json!({ "ref": ref_out(&obj), "rows": rows });
+            scrub(r, &mut v);
+            if filtered > 0 {
+                v["filtered"] = json!(filtered);
+            }
+            Ok(Reply::new(v, &["rows.what"]))
         }
         "get_service_info" => get_service_info(state, parse(args)?, r).await,
         "get_workload_dependencies" => get_workload_dependencies(state, parse(args)?, r).await,
@@ -60,26 +69,55 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
             if p.refs.is_empty() || p.refs.len() > 10 {
                 return Err(McpError::new("Invalid", "make_pack takes 1-10 refs"));
             }
+            // G: every ref passes policy, connection and scope; then one pack in one context
+            let mut refs = Vec::with_capacity(p.refs.len());
             for a in &p.refs {
-                target(state, a, r).await?;
+                refs.push(target(state, a, r).await?.1);
             }
-            Err(not_yet("context packs (G)"))
+            if refs.iter().any(|o| o.context != refs[0].context) {
+                return Err(McpError::new("Invalid", "make_pack takes objects of one context"));
+            }
+            let req = crate::ipc::PackRequest { refs, logs: crate::ipc::PackLogs { tail: 50, previous: true }, sections: vec![] };
+            let pack = crate::pack::build(state, &req, crate::pack::Limits::AGENT, r).await.map_err(|e| from_backend(e, r))?;
+            let sections: Vec<Json> = pack.sections.iter().map(|s| json!({ "id": s.id, "title": s.title, "bytes": s.bytes })).collect();
+            Ok(Reply::new(
+                json!({ "id": pack.id, "context": pack.context, "markdown": pack.markdown, "bytes": pack.bytes, "approxTokens": pack.approx_tokens, "sections": sections }),
+                &["markdown", "sections"],
+            ))
         }
         "list_bundles" => {
             parse::<NoParams>(args)?;
-            Err(not_yet("trap bundles (C2)"))
+            // C2: only bundles of contexts the agent may read, inside their allowlist
+            let all = crate::trap::list_bundles(state).await.map_err(|e| from_backend(e, r))?;
+            let mut filtered = 0;
+            let mut bundles = Vec::new();
+            for b in all {
+                let ok = access(state, Some(&b.context), Need::Read).is_ok_and(|cx| cx.scope.allows(b.namespace.as_deref()));
+                if !ok {
+                    filtered += 1;
+                    continue;
+                }
+                bundles.push(json!({ "id": b.id, "context": b.context, "target": ref_out(&b.target), "armedOn": ref_out(&b.armed_on), "trigger": b.trigger, "at": b.at, "uri": format!("kns://bundle/{}", b.id) }));
+            }
+            let mut v = json!({ "bundles": bundles });
+            scrub(r, &mut v);
+            if filtered > 0 {
+                v["filtered"] = json!(filtered);
+            }
+            Ok(Reply::new(v, &["bundles.target", "bundles.armedOn"]))
         }
         other => Err(McpError::new("Invalid", format!("unknown tool \"{other}\""))),
     }
 }
 
-fn not_yet(what: &str) -> McpError {
-    McpError::new("NotAvailableYet", format!("this kns build does not have {what} yet")).hint("use explain_why, describe_object, list_events or get_logs instead")
+/// Resolves an agent's `ref`: policy and connection, kind through discovery, scope.
+pub(super) async fn target(state: &AppState, a: &RefArg, r: &mut Redactor) -> Result<(Cx, ObjRef, ApiResource), McpError> {
+    target_for(state, a, Need::Read, r).await
 }
 
-/// Resolves an agent's `ref`: policy and connection, kind through discovery, scope.
-async fn target(state: &AppState, a: &RefArg, r: &mut Redactor) -> Result<(Cx, ObjRef, ApiResource), McpError> {
-    let cx = access(state, a.context.as_deref(), Need::Read)?;
+/// [`target`] for a tool that needs `need` (the propose tools pass `Need::Propose`).
+pub(super) async fn target_for(state: &AppState, a: &RefArg, need: Need, r: &mut Redactor) -> Result<(Cx, ObjRef, ApiResource), McpError> {
+    let cx = access(state, a.context.as_deref(), need)?;
     let res = resolve(state, &cx, &a.kind, r).await?;
     let namespace = a.namespace.clone().filter(|n| !n.is_empty());
     cx.scope.check(&cx.context, namespace.as_deref(), res.namespaced)?;
@@ -93,7 +131,7 @@ async fn target(state: &AppState, a: &RefArg, r: &mut Redactor) -> Result<(Cx, O
     Ok((cx, obj, res))
 }
 
-async fn resolve(state: &AppState, cx: &Cx, kind: &str, r: &mut Redactor) -> Result<ApiResource, McpError> {
+pub(super) async fn resolve(state: &AppState, cx: &Cx, kind: &str, r: &mut Redactor) -> Result<ApiResource, McpError> {
     // the context is connected (checked in `access`), so this reuses the human's session
     let session = state.session(&cx.context).await.map_err(|e| from_backend(e, r))?;
     let disc = session.discovery(None).await.map_err(|e| from_backend(e, r))?;
@@ -125,7 +163,7 @@ async fn get_status(state: &AppState) -> R {
     Ok(Reply::new(shape::status(&entries, forwards.len(), &sets), &[]))
 }
 
-fn get_selection(state: &AppState) -> R {
+pub(crate) fn get_selection(state: &AppState) -> R {
     let ui = crate::uistate::current(state);
     let cx = access(state, ui.context.as_deref(), Need::Read)?;
     let allowed = |o: &&ObjRef| o.context == cx.context && cx.scope.allows(o.ns());
@@ -281,6 +319,8 @@ async fn get_service_info(state: &AppState, p: RefParams, r: &mut Redactor) -> R
 
 async fn get_workload_dependencies(state: &AppState, p: DependenciesParams, r: &mut Redactor) -> R {
     let (cx, obj, _) = target(state, &p.obj, r).await?;
+    // a Service resolves to the workload behind it (and says so)
+    let (obj, resolved) = super::propose::workload_of(state, &cx, obj, r).await?;
     let report = crate::env::resolve_masked(state, &cx.context, &obj, p.container.as_deref()).await.map_err(|e| from_backend(e, r))?;
     let mut v = serde_json::to_value(report).unwrap_or(Value::Null);
     if let Some(m) = v.as_object_mut() {
@@ -303,6 +343,10 @@ async fn get_workload_dependencies(state: &AppState, p: DependenciesParams, r: &
     scrub(r, &mut v);
     if filtered > 0 {
         v["filteredDependencies"] = json!(filtered);
+    }
+    v["workload"] = ref_out(&obj);
+    if let Some(via) = resolved {
+        v["resolved"] = json!(via);
     }
     Ok(Reply::new(v, &["rows", "deps", "warnings"]))
 }
@@ -370,14 +414,14 @@ async fn list_dev_sets(state: &AppState, client: &str, p: ListDevSetsParams, r: 
 }
 
 /// One of the client's own proposals; another client's is "not found" (ids are sequential).
-fn own_proposal(state: &AppState, client: &str, id: &str) -> Result<crate::ipc::Proposal, McpError> {
+pub(super) fn own_proposal(state: &AppState, client: &str, id: &str) -> Result<crate::ipc::Proposal, McpError> {
     match crate::proposals::get(state, id) {
         Ok(p) if p.client == client => Ok(p),
         _ => Err(McpError::new("NotFound", format!("you have no proposal \"{}\"", crate::redact::clean_untrusted(id, 40)))),
     }
 }
 
-fn proposal_reply(p: crate::ipc::Proposal) -> Reply {
+pub(super) fn proposal_reply(p: crate::ipc::Proposal) -> Reply {
     let v = serde_json::to_value(p).unwrap_or(Value::Null);
     Reply::new(json!({ "proposal": v }), &["proposal.reason", "proposal.result.error.message", "proposal.result.message"])
 }

@@ -8,11 +8,11 @@ export const PENDING_B_FWD: readonly string[] = [];
 
 export const PENDING_B_DEV: readonly string[] = [];
 
-export const PENDING_B2: readonly string[] = ["pf.copyUrl"];
+export const PENDING_B2: readonly string[] = [];
 
 export const PENDING_C1: readonly string[] = [];
 
-export const PENDING_C2: readonly string[] = ["res.timeline", "res.trap", "trap.list", "trap.disarm", "journal.toggle"];
+export const PENDING_C2: readonly string[] = [];
 
 export const PENDING_C3: readonly string[] = ["res.reach", "res.relations", "relations.collapse", "relations.expand"];
 
@@ -20,13 +20,13 @@ export const PENDING_D: readonly string[] = [];
 
 export const PENDING_E: readonly string[] = [];
 
-export const PENDING_F: readonly string[] = ["pod.debug", "snippet.run", "res.kubectl", "pod.mirrord"];
+export const PENDING_F: readonly string[] = [];
 
-export const PENDING_G: readonly string[] = ["res.pack", "text.copy", "text.dropSection"];
+export const PENDING_G: readonly string[] = [];
 
 export const PENDING_H1: readonly string[] = [];
 
-export const PENDING_H2: readonly string[] = ["proposals.next"];
+export const PENDING_H2: readonly string[] = [];
 
 export const PENDING_H3: readonly string[] = [];
 

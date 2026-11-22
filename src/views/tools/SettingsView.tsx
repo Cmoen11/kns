@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { registry } from "../../actions";
 import { LAYERS, useCluster, useScopeLayer, type ViewProps } from "../../foundation";
 import { keymap } from "../../keys";
+import { useNames } from "../../dev/names";
 import { useSettings } from "../../store/settings";
 import { EmptyState } from "../../ui";
 import { takeKeysJump } from "./controllers";
@@ -24,7 +25,8 @@ export default function SettingsView({ pane, focused }: ViewProps<"settings">) {
   const keymapVersion = useSyncExternalStore(subscribeKeymap, keymap.version);
   const registryVersion = useSyncExternalStore(subscribeRegistry, registry.version);
   const names = useMemo(() => contexts.map((c) => c.name), [contexts]);
-  const rows = useMemo(() => buildSettingsRows(settings, names), [settings, names, keymapVersion, registryVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const proxy = useNames((s) => s.status);
+  const rows = useMemo(() => buildSettingsRows(settings, names, proxy), [settings, names, proxy, keymapVersion, registryVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [onKeymapRow, setOnKeymapRow] = useState(false);
   const onCurrent = useCallback((row: ItemRow | undefined, filtering: boolean) => setOnKeymapRow(!!row?.actionId && !filtering), []);

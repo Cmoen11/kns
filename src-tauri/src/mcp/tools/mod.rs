@@ -5,6 +5,7 @@
 //! Every successful result is a JSON object (`structuredContent`, and the same JSON as the text
 //! block) carrying `untrusted` (the fields holding cluster text) and `redactions`
 //! (`{count, byRule}`). Errors are tool errors (`isError: true`) with `{error: {code, message, hint}}`.
+pub mod propose;
 pub mod read;
 pub mod shape;
 
@@ -25,14 +26,17 @@ use crate::{
 pub const MAX_RESULT: usize = 256 * 1024;
 
 /// What a tool body returns: its data object and the fields of it that hold cluster text.
+#[derive(Debug)]
 pub struct Reply {
     pub data: Json,
     pub untrusted: Vec<&'static str>,
+    /// the proposal this call created (audit line)
+    pub proposal_id: Option<String>,
 }
 
 impl Reply {
     pub fn new(data: Json, untrusted: &[&'static str]) -> Self {
-        Self { data, untrusted: untrusted.to_vec() }
+        Self { data, untrusted: untrusted.to_vec(), proposal_id: None }
     }
 }
 
@@ -86,8 +90,10 @@ pub async fn call(state: &AppState, client: &str, name: &str, args: Json) -> Out
     let mut redactor = Redactor::new();
     let result = match describe::find(name) {
         None => Err(McpError::new("Invalid", format!("unknown tool \"{}\"", clean_untrusted(name, 80))).hint("call tools/list")),
+        Some(def) if propose::handles(def.name) => propose::run(state, client, def.name, &args, &mut redactor).await,
         Some(def) => read::run(state, client, def.name, &args, &mut redactor).await,
     };
+    let proposal_id = result.as_ref().ok().and_then(|r| r.proposal_id.clone());
     let (result, outcome) = match result {
         Ok(reply) => match envelope(reply, &redactor) {
             Ok(v) => (Ok(v), AuditOutcome::Ok),
@@ -108,13 +114,13 @@ pub async fn call(state: &AppState, client: &str, name: &str, args: Json) -> Out
     let tool = describe::find(name).map_or_else(|| clean_untrusted(name, 80), |d| d.name.to_string());
     super::record_call(
         state,
-        super::CallRecord { client, tool: &tool, args: &args, result_bytes: bytes, redactions, outcome, ms: started.elapsed().as_millis() as u64 },
+        super::CallRecord { client, tool: &tool, args: &args, result_bytes: bytes, redactions, outcome, proposal_id, ms: started.elapsed().as_millis() as u64 },
     );
     Outcome { result, redactions }
 }
 
 /// Adds `untrusted` and `redactions` and enforces the size cap.
-fn envelope(reply: Reply, r: &Redactor) -> Result<Json, McpError> {
+pub(crate) fn envelope(reply: Reply, r: &Redactor) -> Result<Json, McpError> {
     let mut data = match reply.data {
         Value::Object(m) => Value::Object(m),
         other => json!({ "value": other }),

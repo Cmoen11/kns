@@ -26,7 +26,7 @@ use crate::{
     ipc::{
         BackendError, Dependency, DevForward, EnvExportRequest, EnvExportResult, EnvFormat, EnvOverride, EnvReport, EnvRow, EnvSource,
         EnvSpec, ExportConfirm, ExportDestination, ForwardTarget, Gvr, Json, ObjRef, PortRef, ProposalPayload, Result, Rewrite, RewriteMatch,
-        RewriteTo, ServiceKind,
+        RewriteTo, ServiceKind, VolumeInfo, VolumeReport, VolumeSource, VolumesExportRequest, VolumesExportResult,
     },
     kafka, proposals,
     redact::{self, Redactor},
@@ -261,6 +261,19 @@ pub fn suggest(dep_service: &str, namespace: &str, port: u16, info: Option<&crat
     let mut remote = port;
     let mut local = offset_port(port);
     if let Some(info) = info {
+        // a k9scli.io/* annotation naming a local port for this Service port wins over the offset
+        // (the Kafka LOCAL listener below still wins over both)
+        if let Some(lp) = info
+            .hints
+            .iter()
+            .flatten()
+            .find(|h| h.remote_port == PortRef::Number(port))
+            .and_then(|h| h.local_port)
+            .filter(|lp| *lp >= 1024)
+        {
+            local = lp;
+            notes.push(format!("local port {lp} from the k9scli.io port-forward annotation"));
+        }
         if info.kind == ServiceKind::Kafka
             && let Some(listeners) = &info.kafka_listeners
         {
@@ -475,6 +488,10 @@ pub fn cloud_folder(path: &Path, get: impl Fn(&str) -> Option<String>, home: Opt
 
 /// Writes the export; mode 0600 on Unix.
 fn write_file(path: &Path, text: &str) -> Result<()> {
+    write_bytes(path, text.as_bytes())
+}
+
+fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
@@ -484,9 +501,278 @@ fn write_file(path: &Path, text: &str) -> Result<()> {
         opts.mode(0o600);
     }
     let mut f = opts.open(path)?;
-    f.write_all(text.as_bytes())?;
+    f.write_all(bytes)?;
     f.sync_all()?;
     Ok(())
+}
+
+// ───────────────────────── mounted volumes (B2, humans only) ─────────────────────────
+
+/// A ConfigMap / Secret a container mounts, as the pod spec says (a projected volume gives one per source).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VolSpec {
+    pub id: String,
+    pub source: VolumeSource,
+    pub object: String,
+    pub mount_path: Option<String>,
+    /// `items`: key -> path; `None` = every key as its own file
+    pub items: Option<Vec<(String, String)>>,
+}
+
+/// A relative path inside the chosen folder, or `None`: no absolute paths, drive or UNC prefixes,
+/// backslashes, `.`/`..` segments, empty segments or control characters.
+pub fn safe_rel_path(p: &str) -> Option<PathBuf> {
+    if p.is_empty() || p.len() > 1024 || p.starts_with('/') || p.contains('\\') || p.contains(':') || p.chars().any(char::is_control) {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for seg in p.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." || seg.ends_with('.') || seg.ends_with(' ') {
+            return None;
+        }
+        out.push(seg);
+    }
+    Some(out)
+}
+
+fn items_of(v: &Json) -> Option<Vec<(String, String)>> {
+    let items = v.get("items")?.as_array()?;
+    Some(items.iter().filter_map(|i| Some((s(i, "key")?.to_string(), s(i, "path")?.to_string()))).collect())
+}
+
+/// The ConfigMap / Secret volumes `container` mounts, in the pod spec's order.
+pub fn volume_specs(spec: &Json, container: &Json) -> Vec<VolSpec> {
+    let mounts = arr(container.get("volumeMounts"));
+    let mount_of = |name: &str| mounts.iter().find(|m| s(m, "name") == Some(name)).and_then(|m| s(m, "mountPath")).map(str::to_string);
+    let mut out = Vec::new();
+    for v in arr(spec.get("volumes")) {
+        let Some(name) = s(v, "name") else { continue };
+        if !mounts.iter().any(|m| s(m, "name") == Some(name)) {
+            continue;
+        }
+        let mount_path = mount_of(name);
+        if let Some(cm) = v.get("configMap")
+            && let Some(obj) = s(cm, "name")
+        {
+            out.push(VolSpec { id: name.into(), source: VolumeSource::ConfigMap, object: obj.into(), mount_path: mount_path.clone(), items: items_of(cm) });
+        }
+        if let Some(sec) = v.get("secret")
+            && let Some(obj) = s(sec, "secretName")
+        {
+            out.push(VolSpec { id: name.into(), source: VolumeSource::Secret, object: obj.into(), mount_path: mount_path.clone(), items: items_of(sec) });
+        }
+        for src in arr(v.pointer("/projected/sources")) {
+            for (k, source) in [("configMap", VolumeSource::ConfigMap), ("secret", VolumeSource::Secret)] {
+                if let Some(x) = src.get(k)
+                    && let Some(obj) = s(x, "name")
+                {
+                    out.push(VolSpec { id: format!("{name}/{obj}"), source, object: obj.into(), mount_path: mount_path.clone(), items: items_of(x) });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Bytes per key of a ConfigMap (`data`, `binaryData`) or Secret (`data`, base64).
+pub fn object_bytes(obj: &Json, secret: bool) -> BTreeMap<String, Vec<u8>> {
+    let b64 = |t: &str| base64::engine::general_purpose::STANDARD.decode(t).ok();
+    let mut out = BTreeMap::new();
+    for (k, v) in obj.get("data").and_then(Json::as_object).into_iter().flatten() {
+        let Some(t) = v.as_str() else { continue };
+        let bytes = if secret { b64(t) } else { Some(t.as_bytes().to_vec()) };
+        if let Some(b) = bytes {
+            out.insert(k.clone(), b);
+        }
+    }
+    if !secret {
+        for (k, v) in obj.get("binaryData").and_then(Json::as_object).into_iter().flatten() {
+            if let Some(b) = v.as_str().and_then(b64) {
+                out.insert(k.clone(), b);
+            }
+        }
+    }
+    out
+}
+
+/// The files of one volume: (path relative to the volume, bytes). `items` picks and renames keys;
+/// a key or path that is not a safe relative path is skipped.
+pub fn volume_files(v: &VolSpec, data: &BTreeMap<String, Vec<u8>>) -> Vec<(PathBuf, Vec<u8>)> {
+    let pairs: Vec<(&str, &str)> = match &v.items {
+        Some(items) => items.iter().map(|(k, p)| (k.as_str(), p.as_str())).collect(),
+        None => data.keys().map(|k| (k.as_str(), k.as_str())).collect(),
+    };
+    pairs.into_iter().filter_map(|(k, p)| Some((safe_rel_path(p)?, data.get(k)?.clone()))).collect()
+}
+
+/// A volume export waiting for the human: (folder, files, file count, secret files, asked at, text to type).
+type PendingVolumes = (PathBuf, Vec<(PathBuf, Vec<u8>)>, u32, u32, Instant, String);
+
+/// The typed confirmation of a pending export, checked in Rust (§6.5: not a UI-only guard).
+pub fn confirm_text_ok(expected: &str, typed: Option<&str>) -> bool {
+    typed.is_some_and(|t| t.trim() == expected)
+}
+
+fn confirm_mismatch(expected: &str) -> BackendError {
+    BackendError::new(409, "ConfirmText", format!("type {expected} to confirm writing there"))
+}
+
+#[derive(Default)]
+struct PendingVolumeExports(Mutex<HashMap<String, PendingVolumes>>);
+
+/// What a workload mounts and what can be read: the specs with their data.
+async fn load_volumes(state: &AppState, obj_ref: &ObjRef, container: Option<&str>) -> Result<(String, Vec<String>, Vec<(VolSpec, std::result::Result<BTreeMap<String, Vec<u8>>, String>)>)> {
+    let sess = state.session(&obj_ref.context).await?;
+    let ns = workload_ns(obj_ref)?;
+    let obj = sess.get(&api_path(&obj_ref.gvr, Some(&ns), Some(&obj_ref.name))).await?;
+    let spec = pod_spec(&obj).ok_or_else(|| BackendError::invalid(format!("{} {} has no pod template", obj_ref.gvr.resource, obj_ref.name)))?;
+    let containers = container_names(spec);
+    let c = find_container(spec, container).ok_or_else(|| BackendError::invalid(format!("no container {}", container.unwrap_or("(none)"))))?;
+    let name = s(c, "name").unwrap_or_default().to_string();
+    let mut out = Vec::new();
+    for v in volume_specs(spec, c) {
+        let (resource, secret) = match v.source {
+            VolumeSource::ConfigMap => ("configmaps", false),
+            VolumeSource::Secret => ("secrets", true),
+        };
+        let data = sess
+            .get(&api_path(&Gvr::new("", "v1", resource), Some(&ns), Some(&v.object)))
+            .await
+            .map(|o| object_bytes(&o, secret))
+            .map_err(|e| redact::clean_untrusted(&e.reason, 200));
+        out.push((v, data));
+    }
+    Ok((name, containers, out))
+}
+
+/// The ConfigMap / Secret volumes of a workload's container: file names only, never contents.
+pub async fn volumes_list(state: &AppState, obj_ref: &ObjRef, container: Option<&str>) -> Result<VolumeReport> {
+    let (container, containers, vols) = load_volumes(state, obj_ref, container).await?;
+    let clean = |t: &str| redact::clean_untrusted(t, 256);
+    let volumes = vols
+        .into_iter()
+        .map(|(v, data)| {
+            let (files, readable, message) = match data {
+                Ok(d) => (volume_files(&v, &d).into_iter().map(|(p, _)| clean(&p.to_string_lossy().replace('\\', "/"))).collect(), true, None),
+                Err(e) => (Vec::new(), false, Some(e)),
+            };
+            VolumeInfo { id: clean(&v.id), source: v.source, object: clean(&v.object), mount_path: v.mount_path.as_deref().map(clean), files, readable, message }
+        })
+        .collect();
+    Ok(VolumeReport { container, containers, volumes })
+}
+
+fn write_volumes(folder: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
+    for (rel, bytes) in files {
+        let path = folder.join(rel);
+        if !path.starts_with(folder) {
+            return Err(BackendError::invalid(format!("{} is outside the folder", rel.display())));
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        write_bytes(&path, bytes)?;
+    }
+    Ok(())
+}
+
+/// The native folder picker, opened by Rust; `None` when the human closed it.
+async fn folder_dialog(state: &AppState) -> Result<Option<PathBuf>> {
+    use tauri_plugin_dialog::DialogExt;
+    let app = state.app().ok_or_else(|| BackendError::internal("no window for the folder dialog"))?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file().set_title("Folder for the mounted files");
+    if let Some(home) = dirs::home_dir() {
+        dialog = dialog.set_directory(home);
+    }
+    dialog.pick_folder(move |path| {
+        let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+    });
+    rx.await.map_err(|_| BackendError::internal("the folder dialog went away"))
+}
+
+fn volumes_result(files: u32, secret_files: u32) -> VolumesExportResult {
+    VolumesExportResult { files, secret_files, path: None, cancelled: None, confirm: None, warnings: Vec::new() }
+}
+
+/// Why writing `files` under `folder` needs a typed confirmation: a target is not git-ignored
+/// inside a work tree, or a file would be replaced. `None` = write at once.
+pub fn volumes_confirm_reason(folder: &Path, files: &[(PathBuf, Vec<u8>)]) -> Option<String> {
+    let targets: Vec<PathBuf> = files.iter().map(|(rel, _)| folder.join(rel)).collect();
+    let tracked = targets.iter().find_map(|t| match git_check(t) {
+        GitCheck::NotIgnored { root } => Some(format!("{} is inside the git work tree {} and is not git-ignored", t.display(), root.display())),
+        _ => None,
+    });
+    let existing = targets.iter().filter(|t| t.exists()).count();
+    match (tracked, existing) {
+        (Some(t), 0) => Some(t),
+        (Some(t), n) => Some(format!("{t}; {n} existing file(s) would be replaced")),
+        (None, 0) => None,
+        (None, n) => Some(format!("{n} file(s) under {} exist and would be replaced", folder.display())),
+    }
+}
+
+/// `volumes_export`: humans only (there is no proposal path). The chosen volumes' files go to
+/// `<folder>/<volume id>/<path>`, mode 0600 on Unix, with the `.env` guards: a not-ignored path in a
+/// work tree (or replacing files) needs a typed confirmation, a cloud-synced folder warns.
+pub async fn volumes_export(state: &AppState, req: VolumesExportRequest) -> Result<VolumesExportResult> {
+    if let Some(token) = &req.confirm_token {
+        let pending_store = state.ext::<PendingVolumeExports>();
+        let mut map = lock(&pending_store.0);
+        if let Some(p) = map.get(token)
+            && p.4.elapsed() < CONFIRM_TTL
+            && !confirm_text_ok(&p.5, req.confirm_text.as_deref())
+        {
+            return Err(confirm_mismatch(&p.5));
+        }
+        let pending = map.remove(token);
+        drop(map);
+        let Some((folder, files, n, secret_files, _, _)) = pending.filter(|p| p.4.elapsed() < CONFIRM_TTL) else {
+            return Err(BackendError::invalid("that export question expired; export again"));
+        };
+        write_volumes(&folder, &files)?;
+        return Ok(VolumesExportResult { path: Some(folder.display().to_string()), ..volumes_result(n, secret_files) });
+    }
+    if req.volumes.is_empty() {
+        return Err(BackendError::invalid("pick at least one volume"));
+    }
+    let (_, _, vols) = load_volumes(state, &req.obj_ref, req.container.as_deref()).await?;
+    let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    let mut secret_files = 0u32;
+    for id in &req.volumes {
+        let (v, data) = vols.iter().find(|(v, _)| &v.id == id).ok_or_else(|| BackendError::new(404, "NotFound", format!("no mounted volume {id}")))?;
+        let data = data.as_ref().map_err(|e| BackendError::invalid(format!("volume {id} ({}) is not readable: {e}", v.object)))?;
+        let dir = safe_rel_path(&v.id).ok_or_else(|| BackendError::invalid(format!("volume {id} has no usable folder name")))?;
+        for (rel, bytes) in volume_files(v, data) {
+            if v.source == VolumeSource::Secret {
+                secret_files += 1;
+            }
+            files.push((dir.join(rel), bytes));
+        }
+    }
+    let n = files.len() as u32;
+    let Some(folder) = folder_dialog(state).await? else { return Ok(VolumesExportResult { cancelled: Some(true), ..volumes_result(0, 0) }) };
+    let mut warnings = Vec::new();
+    if let Some(what) = cloud_folder(&folder.join("x"), |k| std::env::var(k).ok(), dirs::home_dir().as_deref()) {
+        warnings.push(format!("the folder is synced by {what}: the files are uploaded with it"));
+    }
+    if let Some(reason) = volumes_confirm_reason(&folder, &files) {
+        let token = state.next_id("volumes-");
+        let pending = state.ext::<PendingVolumeExports>();
+        let mut map = lock(&pending.0);
+        // expired questions hold secret bytes: drop them
+        map.retain(|_, p| p.4.elapsed() < CONFIRM_TTL);
+        let expect = req.obj_ref.name.clone();
+        map.insert(token.clone(), (folder.clone(), files, n, secret_files, Instant::now(), expect.clone()));
+        drop(map);
+        return Ok(VolumesExportResult {
+            confirm: Some(ExportConfirm { token, path: folder.display().to_string(), reason, type_to_confirm: expect }),
+            warnings,
+            ..volumes_result(n, secret_files)
+        });
+    }
+    write_volumes(&folder, &files)?;
+    Ok(VolumesExportResult { path: Some(folder.display().to_string()), warnings, ..volumes_result(n, secret_files) })
 }
 
 // ───────────────────────── live ─────────────────────────
@@ -609,8 +895,8 @@ pub async fn reveal(state: &AppState, obj_ref: &ObjRef, container: &str, key: &s
 #[derive(Default)]
 struct PendingExports(Mutex<HashMap<String, Pending>>);
 
-/// A file export waiting for the human: (path, text, keys, secret keys, asked at).
-type Pending = (PathBuf, String, u32, u32, Instant);
+/// A file export waiting for the human: (path, text, keys, secret keys, asked at, text to type).
+type Pending = (PathBuf, String, u32, u32, Instant, String);
 
 /// The export a request asks for: spec, rewrites, forwards and allowed secret keys. With a
 /// proposal everything comes from the approved payload and the ticket, never from the request.
@@ -718,8 +1004,17 @@ async fn export_inner(state: &AppState, req: &EnvExportRequest, ticket: Option<&
     }
     // a confirmed write to a path Rust asked about
     if let Some(token) = &req.confirm_token {
-        let pending = lock(&state.ext::<PendingExports>().0).remove(token);
-        let Some((path, text, keys, secret_keys, _)) = pending.filter(|p| p.4.elapsed() < CONFIRM_TTL) else {
+        let pending_store = state.ext::<PendingExports>();
+        let mut map = lock(&pending_store.0);
+        if let Some(p) = map.get(token)
+            && p.4.elapsed() < CONFIRM_TTL
+            && !confirm_text_ok(&p.5, req.confirm_text.as_deref())
+        {
+            return Err(confirm_mismatch(&p.5));
+        }
+        let pending = map.remove(token);
+        drop(map);
+        let Some((path, text, keys, secret_keys, _, _)) = pending.filter(|p| p.4.elapsed() < CONFIRM_TTL) else {
             return Err(BackendError::invalid("that export question expired; export again"));
         };
         write_file(&path, &text)?;
@@ -749,10 +1044,11 @@ async fn export_inner(state: &AppState, req: &EnvExportRequest, ticket: Option<&
                 let mut map = lock(&pending.0);
                 // expired questions hold secret text: drop them
                 map.retain(|_, p| p.4.elapsed() < CONFIRM_TTL);
-                map.insert(token.clone(), (path.clone(), text, keys, secret_keys, Instant::now()));
+                let expect = plan.spec.workload.name.clone();
+                map.insert(token.clone(), (path.clone(), text, keys, secret_keys, Instant::now(), expect.clone()));
                 drop(map);
                 return Ok(EnvExportResult {
-                    confirm: Some(ExportConfirm { token, path: path.display().to_string(), reason }),
+                    confirm: Some(ExportConfirm { token, path: path.display().to_string(), reason, type_to_confirm: expect }),
                     warnings,
                     ..result(keys, secret_keys)
                 });
@@ -765,7 +1061,7 @@ async fn export_inner(state: &AppState, req: &EnvExportRequest, ticket: Option<&
 
 pub mod cmd {
     use super::AppState;
-    use crate::ipc::{EnvExportRequest, EnvExportResult, EnvReport, ObjRef, Result};
+    use crate::ipc::{EnvExportRequest, EnvExportResult, EnvReport, ObjRef, Result, VolumeReport, VolumesExportRequest, VolumesExportResult};
 
     #[tauri::command]
     pub async fn env_resolve(state: tauri::State<'_, AppState>, obj_ref: ObjRef, container: Option<String>) -> Result<EnvReport> {
@@ -782,10 +1078,32 @@ pub mod cmd {
     pub async fn env_export(state: tauri::State<'_, AppState>, req: EnvExportRequest) -> Result<EnvExportResult> {
         super::export(&state, req).await
     }
+
+    /// B2: the ConfigMap / Secret volumes a workload's container mounts (file names only).
+    #[tauri::command]
+    pub async fn volumes_list(state: tauri::State<'_, AppState>, obj_ref: ObjRef, container: Option<String>) -> Result<VolumeReport> {
+        super::volumes_list(&state, &obj_ref, container.as_deref()).await
+    }
+
+    /// B2: humans only; writes the chosen volumes' files under a folder picked in a Rust dialog.
+    #[tauri::command]
+    pub async fn volumes_export(state: tauri::State<'_, AppState>, req: VolumesExportRequest) -> Result<VolumesExportResult> {
+        super::volumes_export(&state, req).await
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    /// §6.6 f: the typed confirmation is compared in Rust.
+    #[test]
+    fn typed_confirm_is_checked_in_rust() {
+        assert!(confirm_text_ok("collector", Some("collector")));
+        assert!(confirm_text_ok("collector", Some(" collector ")));
+        assert!(!confirm_text_ok("collector", Some("Collector")));
+        assert!(!confirm_text_ok("collector", Some("")));
+        assert!(!confirm_text_ok("collector", None));
+    }
+
     use serde_json::json;
 
     use super::*;
@@ -911,7 +1229,27 @@ mod tests {
             endpoints: Endpoints { ready: 1, not_ready: 0, pods: vec!["kafka-0".into()] },
             kind: ServiceKind::Kafka,
             kafka_listeners: Some(listeners),
+            hints: None,
         }
+    }
+
+    #[test]
+    fn suggestions_take_k9s_local_ports_but_kafka_local_wins() {
+        let hint = |remote: u16, local: u16| crate::ipc::PortHint { container: None, remote_port: PortRef::Number(remote), local_port: Some(local), auto: false };
+        let pg = ServiceInfo {
+            kind: ServiceKind::Postgres,
+            kafka_listeners: None,
+            hints: Some(vec![hint(5432, 25432)]),
+            ports: vec![ServicePort { name: None, port: 5432, target_port: PortRef::Number(5432), protocol: "TCP".into(), app_protocol: None }],
+            ..kafka_info(false)
+        };
+        let (f, _, notes) = suggest("postgres", "redm-mcp", 5432, Some(&pg), &[]);
+        assert_eq!((f.local_port, f.pin), (25432, true));
+        assert!(notes[0].contains("k9scli.io"), "{notes:?}");
+        let low = ServiceInfo { hints: Some(vec![hint(5432, 80)]), ..pg };
+        assert_eq!(suggest("postgres", "redm-mcp", 5432, Some(&low), &[]).0.local_port, 15432, "below 1024: ignored");
+        let kafka = ServiceInfo { hints: Some(vec![hint(9092, 29092)]), ..kafka_info(true) };
+        assert_eq!(suggest("kafka", "kafka", 9092, Some(&kafka), &[]).0.local_port, 9094, "the LOCAL listener wins");
     }
 
     #[test]
@@ -1022,5 +1360,65 @@ mod tests {
         assert_eq!(cloud_folder(Path::new("/home/u/Library/CloudStorage/GoogleDrive/.env"), |_| None, Some(home)), Some("a cloud storage provider"));
         assert_eq!(cloud_folder(Path::new("/home/u/OneDrive - Corp/.env"), |_| None, Some(home)), Some("OneDrive"));
         assert_eq!(cloud_folder(Path::new("/home/u/src/app/.env"), |_| None, Some(home)), None);
+    }
+
+    #[test]
+    fn safe_relative_paths_only() {
+        assert_eq!(safe_rel_path("application.yaml"), Some(PathBuf::from("application.yaml")));
+        assert_eq!(safe_rel_path("conf/app.yaml"), Some(PathBuf::from("conf").join("app.yaml")));
+        for bad in ["", "/etc/passwd", "../x", "a/../b", "a/./b", "a//b", "C:\\x", "C:x", "a\\b", "\\\\server\\share", "a/b.", "a\u{0}b", "con ", "x/.."] {
+            assert_eq!(safe_rel_path(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn volumes_of_a_container() {
+        let spec = json!({
+            "containers": [{"name": "app", "volumeMounts": [
+                {"name": "config", "mountPath": "/config"},
+                {"name": "creds", "mountPath": "/creds"},
+                {"name": "all", "mountPath": "/all"},
+            ]}],
+            "volumes": [
+                {"name": "config", "configMap": {"name": "envdemo"}},
+                {"name": "creds", "secret": {"secretName": "envdemo", "items": [{"key": "PASSWORD", "path": "db/password"}, {"key": "X", "path": "../evil"}]}},
+                {"name": "all", "projected": {"sources": [{"configMap": {"name": "a"}}, {"secret": {"name": "b"}}, {"serviceAccountToken": {"path": "t"}}]}},
+                {"name": "unmounted", "configMap": {"name": "other"}},
+                {"name": "scratch", "emptyDir": {}},
+            ],
+        });
+        let c = &spec["containers"][0];
+        let v = volume_specs(&spec, c);
+        let ids: Vec<(&str, VolumeSource)> = v.iter().map(|x| (x.id.as_str(), x.source)).collect();
+        assert_eq!(ids, vec![("config", VolumeSource::ConfigMap), ("creds", VolumeSource::Secret), ("all/a", VolumeSource::ConfigMap), ("all/b", VolumeSource::Secret)]);
+        assert_eq!(v[0].mount_path.as_deref(), Some("/config"));
+
+        let cm = object_bytes(&json!({"data": {"application.yaml": "password: x"}, "binaryData": {"logo.bin": "AAE="}}), false);
+        let files = volume_files(&v[0], &cm);
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().any(|(p, b)| p == &PathBuf::from("logo.bin") && b == &vec![0u8, 1]));
+        let secret = object_bytes(&json!({"data": {"PASSWORD": "czNjcjN0", "X": "eA=="}}), true);
+        let files = volume_files(&v[1], &secret);
+        assert_eq!(files, vec![(PathBuf::from("db").join("password"), b"s3cr3t".to_vec())], "items rename; an unsafe path is skipped");
+    }
+
+    #[test]
+    fn volume_writes_ask_before_replacing_or_writing_into_a_repo() {
+        let root = std::env::temp_dir().join(format!("kns-vol-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("out");
+        std::fs::create_dir_all(&folder).unwrap();
+        let files = vec![(PathBuf::from("config").join("a.yaml"), b"x".to_vec())];
+        assert_eq!(volumes_confirm_reason(&folder, &files), None, "outside a repo, nothing there");
+        write_volumes(&folder, &files).unwrap();
+        assert_eq!(std::fs::read(folder.join("config").join("a.yaml")).unwrap(), b"x");
+        assert!(volumes_confirm_reason(&folder, &files).unwrap().contains("replaced"));
+        // inside a work tree, not ignored
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let fresh = vec![(PathBuf::from("new").join("b"), b"y".to_vec())];
+        assert!(volumes_confirm_reason(&folder, &fresh).unwrap().contains("not git-ignored"));
+        std::fs::write(root.join(".gitignore"), "out/\n").unwrap();
+        assert_eq!(volumes_confirm_reason(&folder, &fresh), None, "git-ignored");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

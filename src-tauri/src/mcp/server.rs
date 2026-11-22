@@ -24,8 +24,9 @@ use http::{HeaderValue, StatusCode, header};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, Implementation, InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
-        ServerCapabilities, Tool,
+        CallToolRequestParams, CallToolResponse, GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation, InitializeResult, ListPromptsResult,
+        ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, ResourceContents, ServerCapabilities, Tool,
     },
     service::RequestContext,
     transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager},
@@ -50,7 +51,7 @@ pub struct KnsServer {
 
 impl ServerHandler for KnsServer {
     fn get_info(&self) -> InitializeResult {
-        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_prompts().build())
             .with_server_info(Implementation::new("kns", env!("CARGO_PKG_VERSION")).with_title("kns"))
             .with_instructions(INSTRUCTIONS)
     }
@@ -68,16 +69,55 @@ impl ServerHandler for KnsServer {
     }
 
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> std::result::Result<CallToolResponse, ErrorData> {
-        // identity comes from the token (auth layer), never from the session or clientInfo
-        let client = context
-            .extensions
-            .get::<http::request::Parts>()
-            .and_then(|p| p.extensions.get::<ClientName>())
-            .map(|c| c.0.clone())
-            .ok_or_else(|| ErrorData::internal_error("unauthenticated request reached a tool", None))?;
+        let client = client_of(&context)?;
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
         Ok(super::tools::call(&self.state, &client, &request.name, args).await.into())
     }
+
+    async fn list_resources(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> std::result::Result<ListResourcesResult, ErrorData> {
+        let client = client_of(&context)?;
+        Ok(ListResourcesResult::with_all_items(super::resources::list(&self.state, &client).await))
+    }
+
+    async fn list_resource_templates(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> std::result::Result<ListResourceTemplatesResult, ErrorData> {
+        client_of(&context)?;
+        Ok(ListResourceTemplatesResult::with_all_items(super::resources::templates()))
+    }
+
+    async fn read_resource(&self, request: ReadResourceRequestParams, context: RequestContext<RoleServer>) -> std::result::Result<ReadResourceResponse, ErrorData> {
+        let client = client_of(&context)?;
+        match super::resources::read(&self.state, &client, &request.uri).await {
+            Ok(text) => Ok(ReadResourceResult::new(vec![ResourceContents::text(text, request.uri.clone()).with_mime_type("application/json")]).into()),
+            Err(e) => Err(mcp_error(e)),
+        }
+    }
+
+    async fn list_prompts(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> std::result::Result<ListPromptsResult, ErrorData> {
+        client_of(&context)?;
+        Ok(ListPromptsResult::with_all_items(super::prompts::list()))
+    }
+
+    async fn get_prompt(&self, request: GetPromptRequestParams, context: RequestContext<RoleServer>) -> std::result::Result<GetPromptResponse, ErrorData> {
+        client_of(&context)?;
+        let (description, messages) = super::prompts::get(&request.name, request.arguments.as_ref()).map_err(mcp_error)?;
+        Ok(GetPromptResult::new(messages).with_description(description).into())
+    }
+}
+
+/// The token's client name (auth layer), never the session or `clientInfo`.
+fn client_of(context: &RequestContext<RoleServer>) -> std::result::Result<String, ErrorData> {
+    context
+        .extensions
+        .get::<http::request::Parts>()
+        .and_then(|p| p.extensions.get::<ClientName>())
+        .map(|c| c.0.clone())
+        .ok_or_else(|| ErrorData::internal_error("unauthenticated request reached the server", None))
+}
+
+/// An agent error as a JSON-RPC error (resources and prompts have no tool-error form).
+fn mcp_error(e: super::McpError) -> ErrorData {
+    let data = serde_json::to_value(&e).ok();
+    if e.code == "NotFound" { ErrorData::resource_not_found(e.message, data) } else { ErrorData::invalid_request(e.message, data) }
 }
 
 /// The tool list as MCP `Tool`s (the same table the hub and the docs read).
@@ -274,6 +314,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
+    /// Integration (wave 2): over real HTTP, every H2 tool that can lead to a side effect is refused
+    /// at policy `read`, and the Origin / Host / token gate also guards resources and prompts.
+    #[tokio::test]
+    async fn wave2_tools_refuse_at_read_and_gate_holds() {
+        let (state, base) = mcp::testing::state("srv-wave2").await;
+        let token = add_client(&state, "claude-code").await;
+        crate::uistate::publish(&state, crate::ipc::UiState { context: Some("default".into()), connected: vec!["default".into()], ..Default::default() });
+        mcp::policy_set(&state, "default", McpPolicy::Read, None).await.unwrap();
+        // a saved set, so the id tools get past the lookup and meet the policy check
+        crate::devset::use_dir(&state, base.join("devsets"));
+        let draft = crate::ipc::DevSetDraft {
+            id: None,
+            name: "web-dev".into(),
+            context: "default".into(),
+            forwards: vec![crate::ipc::DevForward {
+                key: "web".into(),
+                target: crate::ipc::ForwardTarget::Service { namespace: "kns-spike".into(), name: "web".into() },
+                remote_port: crate::ipc::PortRef::Number(80),
+                local_port: 18080,
+                pin: true,
+                label: None,
+            }],
+            rewrites: vec![],
+            env: None,
+            auto_start: false,
+            conn_secrets: None,
+        };
+        let id = crate::devset::save(&state, draft, crate::ipc::DevSetOrigin::Agent { client: "claude-code".into(), at: "t".into() }).await.unwrap().set.id;
+        let hdr = [("mcp-protocol-version", "2025-11-25")];
+        let r = json!({ "context": "default", "kind": "deployments", "namespace": "kns-spike", "name": "web" });
+        let calls = [
+            ("propose_forward", json!({ "context": "default", "target": { "kind": "service", "namespace": "kns-spike", "name": "web" }, "remotePort": 80 })),
+            ("propose_scale", json!({ "ref": r, "replicas": 3 })),
+            ("propose_restart", json!({ "ref": r })),
+            ("propose_delete", json!({ "ref": r })),
+            ("propose_reconcile", json!({ "ref": r })),
+            ("propose_apply", json!({ "context": "default", "yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: kns-spike}\n" })),
+            ("propose_env_export", json!({ "ref": r })),
+            ("propose_dev_set_up", json!({ "id": id })),
+            ("save_dev_set", json!({ "set": { "name": "x", "forwards": [], "rewrites": [] } })),
+            ("delete_dev_set", json!({ "id": id })),
+            ("stop_dev_set", json!({ "id": id })),
+            ("draft_dev_set_from_workload", json!({ "ref": r, "name": "x" })),
+        ];
+        for (i, (tool, args)) in calls.iter().enumerate() {
+            let body = json!({ "jsonrpc": "2.0", "id": 10 + i, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+            let (code, v) = send(&state, post(Some(&token), body, &hdr)).await;
+            assert_eq!(code, StatusCode::OK, "{tool}: {v}");
+            let text = v["result"]["content"][0]["text"].as_str().unwrap_or_default();
+            assert_eq!(v["result"]["isError"], true, "{tool}: {v}");
+            assert!(text.contains("PolicyDenied"), "{tool}: {text}");
+        }
+        assert!(crate::proposals::list(&state).is_empty(), "nothing was proposed");
+        assert!(crate::devset::get(&state, &id).await.unwrap().is_some(), "the agent's own set was not deleted");
+        // the gate in front of resources and prompts: Origin 403, no token 401, wrong Host 403
+        let read = json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": { "uri": "kns://selection" } });
+        let prompt = json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": { "name": "dev_config", "arguments": { "target": "web" } } });
+        for body in [read, prompt] {
+            assert_eq!(send(&state, post(Some(&token), body.clone(), &[("origin", "http://web.kns-spike.localhost:7080")])).await.0, StatusCode::FORBIDDEN);
+            assert_eq!(send(&state, post(Some(&token), body.clone(), &[("origin", "null")])).await.0, StatusCode::FORBIDDEN);
+            assert_eq!(send(&state, post(None, body.clone(), &hdr)).await.0, StatusCode::UNAUTHORIZED);
+            let mut req = post(Some(&token), body, &hdr);
+            req.headers_mut().insert(header::HOST, HeaderValue::from_static("web.kns-spike.localhost:7099"));
+            assert_eq!(send(&state, req).await.0, StatusCode::FORBIDDEN);
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     /// The spike: a 2025-11-25 client runs initialize → tools/list → tools/call without a session,
     /// with and without the MCP-Protocol-Version header.
     #[tokio::test]
@@ -331,6 +439,29 @@ mod tests {
         assert_eq!(code, StatusCode::OK, "{v}");
         assert!(v["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()), "{v}");
         assert!(v.get("error").is_none(), "{v}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// H2: prompts and resources are served with the token's identity; the dev_config prompt
+    /// expands, and resources/read goes through the policy check.
+    #[tokio::test]
+    async fn prompts_and_resources_over_http() {
+        let (state, base) = mcp::testing::state("srv-h2").await;
+        let token = add_client(&state, "claude-code").await;
+        let hdr = [("mcp-protocol-version", "2025-11-25")];
+        let (_, v) = send(&state, post(Some(&token), initialize("2025-11-25"), &[])).await;
+        assert!(v["result"]["capabilities"]["prompts"].is_object() && v["result"]["capabilities"]["resources"].is_object(), "{v}");
+        let (_, v) = send(&state, post(Some(&token), json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" }), &hdr)).await;
+        assert_eq!(v["result"]["prompts"][0]["name"], "dev_config", "{v}");
+        let get = json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": { "name": "dev_config", "arguments": { "target": "collectors", "mode": "run-locally" } } });
+        let (_, v) = send(&state, post(Some(&token), get, &hdr)).await;
+        let text = v["result"]["messages"][0]["content"]["text"].as_str().unwrap_or_default();
+        assert!(text.contains("collectors") && text.contains("propose_dev_set_up"), "{v}");
+        let (_, v) = send(&state, post(Some(&token), json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }), &hdr)).await;
+        assert!(v["result"]["resources"].as_array().unwrap().iter().any(|r| r["uri"] == "kns://selection"), "{v}");
+        let read = json!({ "jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": { "uri": "kns://selection" } });
+        let (_, v) = send(&state, post(Some(&token), read, &hdr)).await;
+        assert!(v["error"].is_object(), "policy off: denied: {v}");
         let _ = std::fs::remove_dir_all(base);
     }
 
