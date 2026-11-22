@@ -1,6 +1,6 @@
 # kns: implementation plan for the features in ideas.md (2026-11-22, rev 2)
 
-Status: plan only. Nothing here is built. Rev 2 folds in three reviews (security, buildability, UX); see the Review log at the end.
+Status: A1 (foundation: contracts, Rust core, mock) is built on branch `features` (§6.1, §6.2 record its spike answers and deviations); everything else is plan only. Rev 2 folds in three reviews (security, buildability, UX); see the Review log at the end.
 
 Inputs: `docs/ideas.md` (all ideas approved by the owner; "Ruled out" stays out), plus two owner requirements added on 2026-11-22:
 
@@ -1065,7 +1065,7 @@ On rejection at 9 the agent receives the reason and stops; it never retries unch
 ## 6. Risks and things not verifiable here
 
 - **macOS.** CI compiles and tests it; nobody runs it by hand. Unverified there: WKWebView behaviour of new views, `*.localhost` in Safari (B2 falls back to `localhost:<port>`), file mode 0600, the native save dialog from Rust, `NSPasteboard` concealed types, `Cmd+Shift+H` not intercepted by the system, notification permission prompts.
-- **Spike answers pending** (A1, H1): axum version for rmcp; Rust-side plugins without capabilities; clipboard exclusion formats; module worker under the release CSP; `legacy_session_mode`/`json_response` defaults; Claude Code's protocol revision, `Origin`, header env expansion, `--scope user`, prompts as slash commands, tool-call timeout. If rmcp's 2026-07-28 support is incomplete, H1 serves 2025-11-25 only and says so.
+- **Spike answers pending** (H1): Claude Code's protocol revision, `Origin`, header env expansion, `--scope user`, prompts as slash commands, tool-call timeout; module worker under the release CSP (A1 could not run a release build). If rmcp's 2026-07-28 support is incomplete, H1 serves 2025-11-25 only and says so. A1's answers are below.
 - **Breaking change.** The `ForwardQuery` switch is owned by B-fwd in one commit; Rust accepts the legacy shape until then.
 - **Wrong diagnoses** mislead more than none: verbatim evidence, raw describe one key away, explicit "no known cause".
 - **Patterns performance** on 100k-line buffers: worker on demand, last 20k lines, progress line.
@@ -1077,6 +1077,61 @@ On rejection at 9 the agent receives the reason and stops; it never retries unch
 - **Script paths** in `apache/kafka` images and `psql`/`redis-cli` presence `[verify]`.
 - **Merge risk.** `DocView.tsx` (D, 1 line), `ActivityPanel.tsx` (A2, then B-fwd's block), `table/columns.ts` (C1 containers block wave 1, C2 pods block wave 2), `src/ipc/{mock,tauri}.ts` (A1, then B-fwd deletes the old forward methods).
 - **Plan freshness.** Written while UI polish was editing `src/`; A2 re-reads everything.
+
+### 6.1 A1 spike answers (2026-11-22, branch `features`)
+
+- **axum for rmcp.** `rmcp 3.11.0` with `server, macros, transport-streamable-http-server, schemars` has **no axum in its tree**. It ships `StreamableHttpService<S, M>`, which implements `tower_service::Service<http::Request<B>>` (`transport/streamable_http_server/tower.rs`). Its own dependencies include http 1.5, http-body 1.1, sse-stream 0.2, schemars 1.2.3, rand 0.10 and sha2 0.11. axum is H1's free choice: `axum = "0.8.9"` is the newest that resolves. Mount the service as a nested tower service `[verify method name in H1]`.
+- **rmcp config defaults** (answers part of H1's spike): `StreamableHttpServerConfig::default()` has `legacy_session_mode: true`, `json_response: false`, `allowed_hosts: ["localhost", "127.0.0.1", "::1"]` (no port), `allowed_origins: []` and `sse_keep_alive: 15 s`. H1 still sets the hosts with the port, plus `enforce_origin_validation()`.
+- **Rust-side plugins without capabilities.**
+  - **Compile check:** `tauri-plugin-dialog 2.8.4`, `tauri-plugin-opener 2.7.3` and `tauri-plugin-notification 2.8.1` are registered in `lib.rs` while `capabilities/default.json` stays core-only, and the app compiles.
+  - **Source read:** Tauri resolves capabilities in `ipc/authority.rs` (`resolve_access`) only for invokes coming from the webview. Rust calls such as `app.notification()`, the `DialogExt` and `OpenerExt` traits don't go through it.
+  - **Not done:** this was not checked at runtime, because the app was not started. Check it in the integration smoke: a notification from `notify::attention`, plus a webview `invoke("plugin:opener|open_url")` that must be refused.
+  - **Side finding:** `tauri-plugin-dialog` (rfd → comctl32 v6 `TaskDialogIndirect`) needs the Common Controls v6 manifest in **every** linked binary. Without it, test executables die at load with `STATUS_ENTRYPOINT_NOT_FOUND`. `build.rs` now embeds `windows-app-manifest.xml` (identical to tauri-build's default) into all targets, using `WindowsAttributes::new_without_app_manifest()` plus `/MANIFEST:EMBED`.
+- **Clipboard exclusion formats.**
+  - **Windows:** `clipboard-win 5.4.3` has `Clipboard::new_attempts`, `raw::empty`, `raw::set_string_with(text, options::NoClear)`, `raw::register_format(name) -> Option<NonZeroU32>`, `raw::set_without_clear(format, bytes)` and `raw::get_string`. `clip.rs` uses them and compiles. It was not exercised against the real clipboard, since tests must not clobber the user's clipboard. Smoke check: the copied entry must not appear in Win+V history.
+  - **macOS:** `objc2-app-kit 0.3.2` (default features include `NSPasteboard`) has `NSPasteboard::generalPasteboard()`, `clearContents()`, `setString_forType(&NSString, &NSPasteboardType) -> bool` and `stringForType`. `NSPasteboardTypeString` is an extern static, so reading it needs `unsafe`. This was not compiled locally (no macOS target installed); CI's `macos-latest` job compiles it.
+- **Release CSP with a module worker.** Not run: A1 was told not to run `pnpm tauri build`. It stays open for the integrator's release smoke (E needs it for the patterns worker).
+
+### 6.2 A1 deviations from this plan (contract as built)
+
+- **Drift fixtures are TypeScript, not JSON.**
+  - `cargo test` writes `src/ipc/contract/__fixtures__/<module>.ts`, with lines like `export const x = <json> satisfies T.Type;`. `pnpm typecheck` checks them, catching literal unions, missing fields and excess fields.
+  - JSON imports widen string literals, so `satisfies` on imported JSON cannot type-check a discriminated union.
+  - Each value also round-trips through serde. `UPDATE_FIXTURES=1 cargo test` rewrites the files. Vitest (`contract/drift.test.ts`) checks that every contract has its file and that every `ForwardTarget`, `ProposalPayload` and `BackendEvent` variant is covered.
+- **`AppState` holds typed feature slots instead of named fields.**
+  - The plan names fields (`proposals`, `devsets`, …). A1 added `state.ext::<T>()`, one `Default` value per feature state type, plus `state.app()`.
+  - Owners keep their state in their own module and never edit `state.rs`.
+- **The internal API takes `&AppState`, not `app`.** Use `state.app()` for the handle.
+- **`redact_preview` returns `RedactionPreview {text, redactions}`**, not just the report: a preview needs the text. `redact.rs` also exports `is_secret_key`, `MAX_LINE` and `preview`.
+- **New in `FwdBackend`: `nameProxyStatus()` and `nameProxySet(on, port?)`.** These are B2's `proxy.rs` commands, which had no TS home. The new type is `NameProxyStatus {on, port, names}`.
+- **The Rust `Forward` is the v2 shape** (`target`, `owner`, `startedAt`, `resolvedPod`, `remotePort: PortRef`, status `waiting`). It is a superset of what the TS `Forward` reads today, so the current UI is unchanged.
+  - The legacy wire shape keeps today's semantics: an explicit `localPort` is pinned (exact port or `AddrInUse`), and `"localhost"` is mapped to `127.0.0.1`.
+  - **Visible change:** non-loopback bind addresses (`0.0.0.0`, LAN IPs) are now refused for humans too (§2.4).
+- **`LogTarget` does not yet have `{by: "objects"}`.** Adding it breaks `src/views/logs/targets.ts` (E's file), so E adds it together with that file.
+- **Two one-line edits outside A1's files, so the new view kinds compile:**
+  - `src/actions/scopes.ts`: `viewScopes` gets `default: return ["pane"]`.
+  - `src/store/workspace.ts`: `sanitizeView`'s default case gets a cast.
+  - Neither file is dirty in the main checkout. A2 gives each kind its real chain; `VIEW_KINDS` still drops feature kinds on load.
+- **`ToolId` lives in `src/types/domain.ts`.** `HubView` needs it; `src/hub/catalog.ts` should re-export it.
+- **Commands that return real values instead of `NotImplemented`:**
+  - `mcp_status` returns "off, port 7099, no clients, no tools".
+  - `mcp_audit_tail` returns `[]`.
+  - `mcp::effective_policy` returns `None`, so the gate and approve deny everything until H1 lands.
+- **The `patterns` placeholder is registered in `src/features.ts`**, not in `src/views/logs`, which is polish-dirty. E moves it.
+- **Cargo.** `rmcp`, `axum` and `ignore` were left out, because cargo 1.100's `unused_dependencies` lint warns on them. H1 and B-dev add them with the versions above, and the integrator adds the lines to `Cargo.toml`:
+  - `rmcp = { version = "3.11", features = ["server", "macros", "transport-streamable-http-server", "schemars"] }`
+  - `axum = "0.8.9"`
+  - `ignore = "0.4.34"`
+  
+  Added for Windows: `windows-sys 0.61` (`Win32_Networking_WinSock`), because `socket2 0.6` has no `SO_EXCLUSIVEADDRUSE` setter.
+- **`src/features.test.ts` was edited** (the plan asks for it): the new kinds are in `KINDS`, and there is a disjoint/prefix test. Pending ids are expected only once their keymap rows exist (A2).
+- **Proposals.**
+  - **Typed confirmation:** with secret keys included, the expected text is the workload name; otherwise it is the context name (protected context or tier-2 kind).
+  - **Expiry:** `reviewing` expires at `createdAt + 30 min`. `unclaim` leaves at least 1 min, up to the cap.
+  - **Partial failure:** a failing later step ends the proposal `approved`, with `data.<step>.error`.
+  - **Reconcile with source:** a reconcile proposal has one step. The executor patches the source without `proposalId`, then the object itself with it. Rust only accepts the plain `reconcile.fluxcd.io/requestedAt` merge patch under it.
+  - **Audit:** state changes are not yet written to the audit file (H1 owns `audit.rs`).
+- **Mock save dialog.** `mockSaveDialog` resolves a fake path after 150 ms (no inline prompt view). `window.__knsMock.saveDialog("cancel")` makes the next one cancel.
 
 ---
 
