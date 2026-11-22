@@ -43,6 +43,15 @@ pub enum PortRef {
     Name(String),
 }
 
+impl std::fmt::Display for PortRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(n) => write!(f, "{n}"),
+            Self::Name(s) => f.write_str(s),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ForwardOwner {
@@ -131,6 +140,24 @@ pub struct ForwardTargetInfo {
     pub message: Option<String>,
 }
 
+/// One name the proxy routes: `http://<host>:<port>/` -> a forward.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyName {
+    /// `<label>.<namespace>.localhost`
+    pub host: String,
+    pub forward: String,
+}
+
+/// The `*.localhost` name proxy (B2, `proxy.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameProxyStatus {
+    pub on: bool,
+    pub port: u16,
+    pub names: Vec<ProxyName>,
+}
+
 #[cfg(test)]
 pub(crate) mod fixtures {
     use super::*;
@@ -194,6 +221,11 @@ mod tests {
                 ready: true,
                 message: None,
             },
+        );
+        f.add(
+            "nameProxyStatus",
+            "NameProxyStatus",
+            &NameProxyStatus { on: true, port: 7080, names: vec![ProxyName { host: "kafka-ui.kafka.localhost".into(), forward: "f3".into() }] },
         );
         f.check();
     }

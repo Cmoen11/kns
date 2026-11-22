@@ -104,3 +104,14 @@ export const forwardTargetInfo = {
     "namespace": "kafka"
   }
 } satisfies T.ForwardTargetInfo;
+
+export const nameProxyStatus = {
+  "names": [
+    {
+      "forward": "f3",
+      "host": "kafka-ui.kafka.localhost"
+    }
+  ],
+  "on": true,
+  "port": 7080
+} satisfies T.NameProxyStatus;

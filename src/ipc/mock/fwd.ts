@@ -1,5 +1,5 @@
 // Mock of FwdBackend (contract/fwd.ts). Owner B-fwd (moves the base forward methods here).
-import type { FwdBackend, ObjRef, ServiceInfo } from "../types";
+import type { FwdBackend, NameProxyStatus, ObjRef, ServiceInfo } from "../types";
 import { delay, fail, mockForwards } from "./shared";
 
 /** Services the mock knows in detail; anything else is a plain http service. */
@@ -54,6 +54,8 @@ export function mockServiceInfo(ref: ObjRef): ServiceInfo {
   };
 }
 
+let proxy: NameProxyStatus = { on: false, port: 7080, names: [] };
+
 export const fwdMock: FwdBackend = {
   resolveForwardTarget: (context, target) => {
     if (target.kind === "pod") return delay({ target, resolvedPod: target.name, ports: [{ name: "http", port: 8080, protocol: "TCP" }], ready: true });
@@ -71,4 +73,9 @@ export const fwdMock: FwdBackend = {
     return delay(undefined);
   },
   serviceInfo: (ref) => delay(mockServiceInfo(ref)),
+  nameProxyStatus: () => delay(proxy),
+  nameProxySet: (on, port) => {
+    proxy = { on, port: port ?? proxy.port, names: on ? [{ host: "kafka-ui.kafka.localhost", forward: "mock" }] : [] };
+    return delay(proxy);
+  },
 };

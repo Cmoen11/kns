@@ -55,10 +55,22 @@ export interface ForwardTargetInfo {
   message?: string;
 }
 
+/** The `*.localhost` name proxy (B2, proxy.rs). */
+export interface NameProxyStatus {
+  on: boolean;
+  port: number;
+  /** `http://<host>:<port>/` routes to the forward */
+  names: { host: string; forward: string }[];
+}
+
 export interface FwdBackend {
   /** Resolves a Service or workload target to a ready pod and its ports. */
   resolveForwardTarget(context: string, target: ForwardTarget): Promise<ForwardTargetInfo>;
   /** Opens `http://<address>:<localPort>/` of a running forward in the default browser (Rust-side opener). */
   openForward(id: string): Promise<void>;
   serviceInfo(ref: ObjRef): Promise<ServiceInfo>;
+  /** B2 */
+  nameProxyStatus(): Promise<NameProxyStatus>;
+  /** B2: off by default; port default 7080 */
+  nameProxySet(on: boolean, port?: number): Promise<NameProxyStatus>;
 }

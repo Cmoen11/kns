@@ -215,9 +215,27 @@ pub async fn trigger_cron_job(state: &AppState, obj: &ObjRef) -> Result<String> 
     Ok(name)
 }
 
+/// A merge patch that only asks Flux to reconcile (what `flux.reconcile` sends): the one thing a
+/// `reconcile` proposal may patch.
+fn is_reconcile_patch(patch: &Json) -> bool {
+    let only = |v: &Json, key: &str| v.as_object().is_some_and(|o| o.len() == 1 && o.contains_key(key));
+    only(patch, "metadata")
+        && only(&patch["metadata"], "annotations")
+        && only(&patch["metadata"]["annotations"], "reconcile.fluxcd.io/requestedAt")
+        && patch["metadata"]["annotations"]["reconcile.fluxcd.io/requestedAt"].is_string()
+}
+
+/// The write commands. With a `proposal_id` each one is a step of an approved agent proposal:
+/// `proposals::run_step` gates it, checks the arguments against the approved payload and records
+/// the outcome (docs/plan-features.md §2.6). Without one it is a human action, as before.
+/// A reconcile with source: the executor patches the source without `proposal_id`, then the
+/// object itself with it (the proposal has one step).
 pub mod cmd {
-    use super::AppState;
-    use crate::ipc::{ApplyOptions, ApplyResult, DeleteOptions, Json, ObjRef, PatchType, Result};
+    use super::{AppState, is_reconcile_patch};
+    use crate::{
+        ipc::{ApplyOptions, ApplyResult, DeleteOptions, Json, ObjRef, PatchType, ProposalPayload, Result},
+        proposals::run_step,
+    };
 
     #[tauri::command]
     pub async fn apply_yaml(
@@ -225,13 +243,21 @@ pub mod cmd {
         context: String,
         yaml: String,
         opts: ApplyOptions,
+        proposal_id: Option<String>,
     ) -> Result<ApplyResult> {
-        super::apply_yaml(&state, &context, &yaml, &opts).await
+        let matches = |p: &ProposalPayload| matches!(p, ProposalPayload::Apply { context: c, yaml: y, .. } if *c == context && *y == yaml);
+        run_step(&state, proposal_id.as_deref(), "apply", matches, super::apply_yaml(&state, &context, &yaml, &opts)).await
     }
 
     #[tauri::command]
-    pub async fn delete_object(state: tauri::State<'_, AppState>, obj_ref: ObjRef, opts: DeleteOptions) -> Result<()> {
-        super::delete_object(&state, &obj_ref, &opts).await
+    pub async fn delete_object(
+        state: tauri::State<'_, AppState>,
+        obj_ref: ObjRef,
+        opts: DeleteOptions,
+        proposal_id: Option<String>,
+    ) -> Result<()> {
+        let matches = |p: &ProposalPayload| matches!(p, ProposalPayload::Delete { obj_ref: r } if *r == obj_ref);
+        run_step(&state, proposal_id.as_deref(), "delete", matches, super::delete_object(&state, &obj_ref, &opts)).await
     }
 
     #[tauri::command]
@@ -241,18 +267,28 @@ pub mod cmd {
         patch: Json,
         patch_type: PatchType,
         subresource: Option<String>,
+        proposal_id: Option<String>,
     ) -> Result<()> {
-        super::patch_object(&state, &obj_ref, &patch, patch_type, subresource.as_deref()).await
+        let matches = |p: &ProposalPayload| {
+            matches!(p, ProposalPayload::Reconcile { obj_ref: r, .. } if *r == obj_ref)
+                && patch_type == PatchType::Merge
+                && subresource.is_none()
+                && is_reconcile_patch(&patch)
+        };
+        let run = super::patch_object(&state, &obj_ref, &patch, patch_type, subresource.as_deref());
+        run_step(&state, proposal_id.as_deref(), "reconcile", matches, run).await
     }
 
     #[tauri::command]
-    pub async fn scale(state: tauri::State<'_, AppState>, obj_ref: ObjRef, replicas: u32) -> Result<()> {
-        super::scale(&state, &obj_ref, replicas).await
+    pub async fn scale(state: tauri::State<'_, AppState>, obj_ref: ObjRef, replicas: u32, proposal_id: Option<String>) -> Result<()> {
+        let matches = |p: &ProposalPayload| matches!(p, ProposalPayload::Scale { obj_ref: r, replicas: n } if *r == obj_ref && *n == replicas);
+        run_step(&state, proposal_id.as_deref(), "scale", matches, super::scale(&state, &obj_ref, replicas)).await
     }
 
     #[tauri::command]
-    pub async fn restart(state: tauri::State<'_, AppState>, obj_ref: ObjRef) -> Result<()> {
-        super::restart(&state, &obj_ref).await
+    pub async fn restart(state: tauri::State<'_, AppState>, obj_ref: ObjRef, proposal_id: Option<String>) -> Result<()> {
+        let matches = |p: &ProposalPayload| matches!(p, ProposalPayload::Restart { obj_ref: r } if *r == obj_ref);
+        run_step(&state, proposal_id.as_deref(), "restart", matches, super::restart(&state, &obj_ref)).await
     }
 
     #[tauri::command]
@@ -264,6 +300,16 @@ pub mod cmd {
 #[cfg(test)]
 mod tests {
     use super::warning_texts;
+
+    #[test]
+    fn only_a_reconcile_patch_passes_for_a_reconcile_proposal() {
+        use super::is_reconcile_patch;
+        use serde_json::json;
+        assert!(is_reconcile_patch(&json!({ "metadata": { "annotations": { "reconcile.fluxcd.io/requestedAt": "2026-11-22T10:00:00Z" } } })));
+        assert!(!is_reconcile_patch(&json!({ "spec": { "suspend": true } })));
+        assert!(!is_reconcile_patch(&json!({ "metadata": { "annotations": { "reconcile.fluxcd.io/requestedAt": "x", "evil": "y" } } })));
+        assert!(!is_reconcile_patch(&json!({ "metadata": { "annotations": { "reconcile.fluxcd.io/requestedAt": "x" }, "labels": {} } })));
+    }
 
     #[test]
     fn warning_headers() {

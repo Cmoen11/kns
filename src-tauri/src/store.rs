@@ -88,6 +88,23 @@ mod tests {
             assert_eq!(name(bad), None, "{bad}");
         }
     }
+
+    /// The webview can never write Rust-owned files under `<dir>/rust/` (rustfiles.rs).
+    #[test]
+    fn keys_never_reach_the_rust_subdir() {
+        let dir = Path::new("cfg");
+        let keys = [
+            "rust/devsets", "rust\\devsets", "RUST/mcp", "Rust\\mcp", "../rust/x", "..\\rust\\x", "./rust/x", "rust/../rust/x",
+            "rust", "rust.", "rust/", "/rust/x", "\\rust\\x", "%2e%2e/rust", "rust%2fdevsets", "r\u{fc}st/x", "rust\0x",
+        ];
+        for key in keys {
+            if let Ok(path) = file_for(dir, key) {
+                assert_eq!(path.parent(), Some(dir), "{key}");
+                assert_ne!(path, dir.join(crate::rustfiles::SUBDIR), "{key}");
+                assert!(!path.starts_with(dir.join(crate::rustfiles::SUBDIR)), "{key}");
+            }
+        }
+    }
 }
 
 pub mod cmd {
@@ -107,7 +124,12 @@ pub mod cmd {
     }
 
     #[tauri::command]
-    pub async fn save_state(app: tauri::AppHandle, key: String, value: Json) -> Result<()> {
-        super::save_state(&config_dir(&app)?, &key, &value).await
+    pub async fn save_state(app: tauri::AppHandle, state: tauri::State<'_, crate::state::AppState>, key: String, value: Json) -> Result<()> {
+        super::save_state(&config_dir(&app)?, &key, &value).await?;
+        // Rust reads the context flags from the settings it persists (docs/plan-features.md §5.4).
+        if key == crate::ctxflags::SETTINGS_KEY {
+            crate::ctxflags::on_settings_saved(&state, &value);
+        }
+        Ok(())
     }
 }

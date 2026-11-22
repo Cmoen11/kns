@@ -25,7 +25,7 @@ use regex::{Captures, Regex};
 use serde_json::{Map, json};
 
 use crate::{
-    contract::pack::RedactionReport,
+    contract::pack::{RedactionPreview, RedactionReport},
     ipc::{Gvr, Json},
 };
 
@@ -425,6 +425,22 @@ pub fn clean_untrusted(s: &str, max_line: usize) -> String {
         out.push(c);
     }
     out
+}
+
+/// What the Redactor makes of `text` (the preview behind the pack and "redacted N values" UI).
+pub fn preview(text: &str) -> RedactionPreview {
+    let mut r = Redactor::new();
+    let text = r.text(&clean_untrusted(text, MAX_LINE));
+    RedactionPreview { text, redactions: r.report() }
+}
+
+pub mod cmd {
+    use crate::ipc::{RedactionPreview, Result};
+
+    #[tauri::command]
+    pub fn redact_preview(text: String) -> Result<RedactionPreview> {
+        Ok(super::preview(&text))
+    }
 }
 
 #[cfg(test)]

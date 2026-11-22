@@ -1,3 +1,4 @@
+// base
 pub mod contract;
 pub mod discovery;
 pub mod exec;
@@ -8,11 +9,50 @@ pub mod metrics;
 pub mod mutate;
 pub mod objects;
 pub mod rbac;
-pub mod redact;
 pub mod session;
 pub mod state;
 pub mod store;
 pub mod table;
+
+// feature foundation (A1, docs/plan-features.md §2.1)
+pub mod clip;
+pub mod ctxflags;
+pub mod events;
+pub mod notify;
+pub mod proposals;
+pub mod redact;
+pub mod rustfiles;
+pub mod uistate;
+
+// B-fwd
+pub mod service;
+// B-dev
+pub mod addr;
+pub mod devset;
+pub mod env;
+pub mod kafka;
+// B2
+pub mod proxy;
+// C1 / C3
+pub mod diagnose;
+// C2
+pub mod history;
+pub mod journal;
+pub mod timeline;
+pub mod trap;
+// C3
+pub mod reach;
+pub mod relations;
+// D
+pub mod ownership;
+// E
+pub mod logparse;
+// F
+pub mod debug;
+// G
+pub mod pack;
+// H1 / H2 / H3
+pub mod mcp;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -26,7 +66,13 @@ pub fn run() {
 
     let state = state::AppState::default();
     let streams = state.clone();
+    let setup_state = state.clone();
     let result = tauri::Builder::default()
+        // Used from Rust only: the window has no dialog/opener/notification permission
+        // (capabilities/default.json stays core-only).
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(state)
         // A reload (F5, HMR, navigation) orphans the old page's channels without failing their sends.
         // The window starts hidden (tauri.conf.json) and is shown once the page has loaded, so the
@@ -40,21 +86,31 @@ pub fn run() {
                 let _ = webview.window().set_focus();
             }
         })
-        .setup(|app| {
-            // never stay invisible if the page fails to load
+        .setup(move |app| {
             use tauri::Manager;
+            setup_state.set_app(app.handle().clone());
+            // context flags for the proposal gate and MCP: denied until this has run (§5.4)
+            if let Ok(dir) = app.path().app_config_dir() {
+                let flags_state = setup_state.clone();
+                tauri::async_runtime::spawn(async move {
+                    let flags = ctxflags::load_from(&dir).await;
+                    ctxflags::set(&flags_state, flags);
+                });
+            }
+            // never stay invisible if the page fails to load
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(3));
-                if let Some(w) = handle.get_webview_window("main") {
-                    if !w.is_visible().unwrap_or(true) {
-                        let _ = w.show();
-                    }
+                if let Some(w) = handle.get_webview_window("main")
+                    && !w.is_visible().unwrap_or(true)
+                {
+                    let _ = w.show();
                 }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            // base
             session::cmd::list_contexts,
             session::cmd::connect,
             discovery::cmd::discover,
@@ -83,6 +139,63 @@ pub fn run() {
             rbac::cmd::can_i,
             store::cmd::load_state,
             store::cmd::save_state,
+            // A1
+            redact::cmd::redact_preview,
+            proposals::cmd::proposals_list,
+            proposals::cmd::proposal_claim,
+            proposals::cmd::proposal_unclaim,
+            proposals::cmd::proposal_approve,
+            proposals::cmd::proposal_resolve,
+            uistate::cmd::publish_ui_state,
+            // B-fwd
+            forward::cmd::resolve_forward_target,
+            forward::cmd::open_forward,
+            service::cmd::service_info,
+            // B-dev
+            devset::cmd::dev_sets_list,
+            devset::cmd::dev_set_save,
+            devset::cmd::dev_set_delete,
+            devset::cmd::dev_set_up,
+            devset::cmd::dev_set_down,
+            env::cmd::env_resolve,
+            env::cmd::env_reveal,
+            env::cmd::env_export,
+            // B2
+            proxy::cmd::name_proxy_status,
+            proxy::cmd::name_proxy_set,
+            // C1
+            diagnose::cmd::diagnose,
+            // C2
+            timeline::cmd::timeline,
+            journal::cmd::journal_set,
+            journal::cmd::journal_status,
+            trap::cmd::trap_arm,
+            trap::cmd::trap_list,
+            trap::cmd::trap_disarm,
+            trap::cmd::bundle_get,
+            history::cmd::pod_metrics_history,
+            // C3
+            reach::cmd::reach,
+            reach::cmd::reach_probe,
+            relations::cmd::relations,
+            // D
+            ownership::cmd::field_owners,
+            ownership::cmd::revisions,
+            // F
+            debug::cmd::debug_container,
+            debug::cmd::debug_copy,
+            debug::cmd::debug_pods_list,
+            // G
+            pack::cmd::context_pack,
+            pack::cmd::pack_save,
+            // H1
+            mcp::cmd::mcp_status,
+            mcp::cmd::mcp_set_enabled,
+            mcp::cmd::mcp_set_port,
+            mcp::cmd::mcp_client_add,
+            mcp::cmd::mcp_client_revoke,
+            mcp::cmd::mcp_policy_set,
+            mcp::cmd::mcp_audit_tail,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
