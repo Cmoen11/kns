@@ -10,7 +10,8 @@ import { backend } from "../ipc";
 import { registerShellItem } from "../shell/slots";
 import { registerToolStatus, setToolBuilt } from "../hub/catalog";
 import { actionLogOf, recordAction, useActionLog } from "../store/actionlog";
-import { clusterStore, useCluster } from "../store/cluster";
+import { clusterStore } from "../store/cluster";
+import { useWorkspace } from "../store/layout";
 import "./actions";
 import { initStatusAppearance } from "./appearance";
 import { getHealth, initHealth, useHealth } from "./health";
@@ -53,7 +54,7 @@ export function register(): void {
     return { text: `${t.count} faulty in ${t.namespaces} namespace${t.namespaces === 1 ? "" : "s"}`, state: "warn" };
   });
   registerToolStatus("action-log", () => {
-    const context = useCluster((s) => s.context);
+    const context = useWorkspace((ws) => (ws ? (ws.panes[ws.focused]?.context ?? ws.context) : null));
     const log = useActionLog(context);
     const failed = log.filter((e) => e.state === "error").length;
     return log.length === 0 ? { text: "empty", state: "off" } : { text: `${log.length} recent${failed ? ` · ${failed} failed` : ""}`, state: failed ? "warn" : "ok" };

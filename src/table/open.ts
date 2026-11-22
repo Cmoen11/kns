@@ -2,7 +2,7 @@
 // with ctx.newPane passed straight through (§4.4).
 import type { Json, Row } from "../ipc/types";
 import type { ContainersView, ObjectRef, TableView } from "../types";
-import { backend, currentContext, openView, resolveResource, toasts, toObjRef } from "../foundation";
+import { backend, openView, paneContext, resolveResource, toasts, toObjRef } from "../foundation";
 import { textsOf } from "./cells";
 import { docView, drill, logsView, podsBySelector, selectorString } from "./drill";
 import type { OpenWhat } from "./model";
@@ -13,7 +13,7 @@ const message = (e: unknown): string => (typeof e === "object" && e !== null && 
 
 async function openService(pane: string, ref: ObjectRef, newPane: NewPane): Promise<void> {
   try {
-    const obj = await backend.getJson(toObjRef(ref, currentContext()));
+    const obj = await backend.getJson(toObjRef(ref, paneContext(pane)));
     const spec = typeof obj === "object" && obj !== null && !Array.isArray(obj) ? (obj.spec as Json | undefined) : undefined;
     const selector = selectorString(typeof spec === "object" && spec !== null && !Array.isArray(spec) ? spec.selector : null);
     openView(selector ? podsBySelector(ref.namespace, selector) : docView(ref, "describe"), { pane, newPane });
@@ -32,7 +32,7 @@ export function openFromTable(pane: string, view: TableView, columns: readonly {
         gvr: view.gvr, ref,
         eventObject: objectCol >= 0 ? textsOf(row)[objectCol] : undefined,
         resolve: (name) => {
-          const r = resolveResource(name);
+          const r = resolveResource(name, paneContext(pane));
           return r && { gvr: r.gvr, namespaced: r.namespaced };
         },
       });

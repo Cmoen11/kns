@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { backend } from "../ipc";
 import type { Forward } from "../ipc/types";
 import { engine } from "../keys";
-import { currentContext, useCluster } from "../store/cluster";
+import { connOf, useCluster, windowContext } from "../store/cluster";
 import { closePane, focusPane, getWorkspace, openView, paneOrder, paneView, useWorkspace } from "../store/layout";
 import { leafIds } from "../store/layout-tree";
 import { useOperations, type Operation } from "../store/operations";
@@ -206,7 +206,11 @@ export default function ActivityPanel() {
   const now = useNow(streams.length > 0 || retryAt != null);
   const rates = useLogRates(streams, now);
   const wait = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
-  const recent = useActionLog(context);
+  // Recent is the log of the focused pane's context (§8.3): the one keys act on
+  const focusedCtx = useWorkspace((ws) => (ws ? (ws.panes[ws.focused]?.context ?? ws.context) : null));
+  const logContext = focusedCtx ?? context;
+  const recent = useActionLog(logContext);
+  const conns = useCluster((s) => s.conns);
   // feature groups (groups.ts): the list is fixed once the panel has mounted, so calling each
   // group's hook here keeps the hook order stable
   const groups = activityGroups();
@@ -225,7 +229,7 @@ export default function ActivityPanel() {
     };
     const order = root ? leafIds(root) : [];
     const paneNo = (pane: PaneId): number => order.indexOf(pane) + 1;
-    const here = currentContext();
+    const here = windowContext();
 
     // ── port-forwards ──
     section(
@@ -325,6 +329,21 @@ export default function ActivityPanel() {
       stay: true,
       activate: () => void engine.run("conn.reconnect", { source: "api" }),
     });
+    // panes in other contexts (§8.3): one row each, so a dead connection behind a pane is visible
+    const others = new Set<string>();
+    for (const p of Object.values(panes ?? {})) if (p.context && p.context !== context) others.add(p.context);
+    for (const other of others) {
+      const c = conns[other] ?? connOf(other);
+      health.push({
+        key: `health:connection:${other}`,
+        section: "health",
+        label: other,
+        detail: c.status === "connected" ? `connected${c.info?.serverVersion ? ` · ${c.info.serverVersion}` : ""} · pane context` : c.status === "offline" ? `offline${c.error ? ` · ${c.error.message}` : ""}` : c.status,
+        glyph: c.status === "connected" ? "ok" : c.status === "offline" ? "error" : "progress",
+        stay: true,
+        activate: () => void engine.run("conn.reconnect", { source: "api" }),
+      });
+    }
     health.push({
       key: "health:watches",
       section: "health",
@@ -353,14 +372,14 @@ export default function ActivityPanel() {
     section("health", "Connection", health, { count: problems });
 
     // ── recent: the action log, newest first; failures stay marked ──
-    section("recent", "Recent", recentRows(recent), { clearable: recent.length > 0 });
+    section("recent", logContext && logContext !== context ? `Recent · ${logContext}` : "Recent", recentRows(recent, logContext ?? undefined), { clearable: recent.length > 0 });
 
     // ── feature groups, placed by their order; a group with no rows renders nothing ──
     groups.forEach((g, i) => specs.push(groupSection(g, groupData[i])));
     return layoutSections(specs, collapsed, headerKey);
     // groupDeps: each group's rows (groups is fixed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collapsed, forwards, devSetNames, sessions, streams, recent, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, ...groupDeps]);
+  }, [collapsed, forwards, devSetNames, sessions, streams, recent, operations, statuses, context, logContext, conns, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, ...groupDeps]);
 
   return (
     <>

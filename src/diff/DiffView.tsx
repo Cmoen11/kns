@@ -7,7 +7,7 @@ import { MergeView, getChunks, goToNextChunk, goToPreviousChunk, unifiedMergeVie
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
-import { PaneSlot, currentContext, type ViewProps } from "../foundation";
+import { PaneSlot, paneContext, type ViewProps } from "../foundation";
 import { ActionHint, EmptyState } from "../ui";
 import { reviewExtensions } from "../views/doc/cm";
 import { loadSides } from "./load";
@@ -50,7 +50,7 @@ export default function DiffView({ pane, view, focused }: ViewProps<"diff">) {
   useEffect(() => {
     let alive = true;
     patchDiffUi(pane, { loading: true });
-    loadSides(left, right, currentContext())
+    loadSides(left, right, paneContext(pane))
       .then(([a, b]) => {
         if (!alive) return;
         const t = buildDiff(a, b, managedFields);

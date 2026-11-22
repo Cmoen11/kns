@@ -150,6 +150,7 @@ export function namespaceItems(pane: PaneId | null): Item[] {
 
 export function contextItems(): Item[] {
   const { contexts, context } = getCluster();
+  // the palette switches the window (§8.2); a pane in another context is `:pods @ctx` or the picker's Ctrl/⌘+Enter (§8.3)
   return contexts.map((c) => ({
     key: `ctx:${c.name}`,
     group: "Contexts",

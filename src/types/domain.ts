@@ -192,6 +192,11 @@ export interface PaneState {
   link?: { source: PaneId | null; follow: boolean };
   /** set on a pane opened by an agent's `show_in_kns` (header label AGENT); never persisted */
   agent?: string;
+  /**
+   * The pane's kube context when it is not the window's (§8.3). Absent = the window's context, so
+   * a workspace never names its own context here. Split, `+` and open beside inherit it.
+   */
+  context?: string;
 }
 
 export interface Workspace {

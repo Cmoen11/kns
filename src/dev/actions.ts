@@ -1,7 +1,7 @@
 // Action handlers of dev sets and the env view (docs/plan-features.md §2.7, §3 B-dev). Eager and
 // small: views and dialogs are lazy. No key is named here.
 import {
-  closeOverlay, currentContext, flash, focusedPane, isOverlayOpen, openView, paneView, registerActions, registerViewActions, showOverlay, toasts,
+  closeOverlay, focusedContext, flash, focusedPane, isOverlayOpen, openView, paneView, registerActions, registerViewActions, showOverlay, toasts,
   type ActionContext,
 } from "../foundation";
 import { backend } from "../foundation";
@@ -82,7 +82,7 @@ const runningIn = (context: string) => getDevSets().filter((s) => s.context === 
 registerActions({
   "dev.picker": (ctx) => {
     const cmd = parseDevCommand(ctx.args);
-    const context = currentContext();
+    const context = focusedContext();
     switch (cmd.kind) {
       case "picker":
         return openPicker(ctx);

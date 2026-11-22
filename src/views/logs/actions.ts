@@ -3,7 +3,7 @@
 // res.logs / res.logsPrevious are not here: the table feature registers them for its own view
 // kinds (it owns the cursor row) and opens the LogsView state this view renders.
 import {
-  backend, CORE_PODS, currentContext, flash, focusPane, getWorkspace, openView, patchView, registerActions, registerViewActions, showOverlay, tableView, toast, toasts,
+  backend, CORE_PODS, focusedContext, flash, focusPane, getWorkspace, openView, patchView, registerActions, registerViewActions, showOverlay, tableView, toast, toasts,
   type ActionContext,
 } from "../../foundation";
 import type { LogSince, LogsView, PaneId } from "../../types";
@@ -195,7 +195,7 @@ async function goToPod(f: FocusedLogs, ctx: ActionContext): Promise<void> {
   if (!src) return;
   let uid: string | undefined;
   try {
-    const obj = (await backend.getJson({ context: currentContext(), gvr: CORE_PODS, namespace: src.namespace, name: src.pod })) as { metadata?: { uid?: unknown } };
+    const obj = (await backend.getJson({ context: focusedContext(), gvr: CORE_PODS, namespace: src.namespace, name: src.pod })) as { metadata?: { uid?: unknown } };
     if (typeof obj?.metadata?.uid === "string") uid = obj.metadata.uid;
   } catch {
     flash(`${src.pod} is gone`, "warn");

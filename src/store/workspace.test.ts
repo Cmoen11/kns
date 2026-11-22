@@ -378,3 +378,68 @@ describe("sanitizeWorkspace", () => {
     expect(W.sanitizeWorkspace({ root: { kind: "leaf", pane: "a" }, panes: { a: { history: [{ kind: "bogus" }], index: 0 } } }, "c")).toBeNull();
   });
 });
+
+describe("pane context (§8.3)", () => {
+  it("split and open beside inherit the source pane's context", () => {
+    const { ids, ws } = start();
+    const a = ws.focused;
+    const inStaging = W.setPaneContext(ws, a, "staging");
+    expect(W.contextOfPane(inStaging, a)).toBe("staging");
+    const split = W.splitPane(inStaging, a, "right", ids);
+    expect(W.contextOfPane(split.ws, split.pane!)).toBe("staging");
+    const beside = W.openBeside(inStaging, a, doc("web"), "right", ids);
+    expect(W.contextOfPane(beside.ws, beside.pane!)).toBe("staging");
+    ok(beside.ws);
+  });
+
+  it("the workspace's own context is never stored on a pane", () => {
+    const { ws } = start();
+    const a = ws.focused;
+    const back = W.setPaneContext(W.setPaneContext(ws, a, "staging"), a, "default");
+    expect(back.panes[a].context).toBeUndefined();
+    expect(W.isMixed(back)).toBe(false);
+    expect(W.isMixed(W.setPaneContext(ws, a, "staging"))).toBe(true);
+  });
+
+  it("a context change restarts the history at the current view", () => {
+    const { ws } = start();
+    const a = ws.focused;
+    const deep = W.pushView(W.pushView(ws, a, doc("web")), a, doc("api", "yaml"));
+    const moved = W.setPaneContext(deep, a, "staging");
+    expect(moved.panes[a].history).toHaveLength(1);
+    expect(moved.panes[a].index).toBe(0);
+    expect(W.viewOf(moved, a)).toMatchObject({ kind: "doc", format: "yaml" });
+    expect(W.setPaneContext(deep, a, "staging", pods).panes[a].history).toEqual([pods]);
+  });
+
+  it("a pane opened in another context than its source does not follow it", () => {
+    const { ids, ws } = start();
+    const a = ws.focused;
+    const r = W.openBeside(ws, a, doc("web"), "right", ids, { context: "staging" });
+    expect(r.ws.panes[r.pane!].link).toEqual({ source: a, follow: false });
+    expect(W.contextOfPane(r.ws, r.pane!)).toBe("staging");
+    // a following describe of the source is not reused for another context
+    const f = W.openBeside(ws, a, doc("web"), "right", ids);
+    expect(f.ws.panes[f.pane!].link?.follow).toBe(true);
+    const g = W.openBeside(f.ws, a, doc("api"), "right", ids, { context: "staging" });
+    expect(g.reused).toBeUndefined();
+    expect(g.pane).not.toBe(f.pane);
+  });
+
+  it("followers of a pane that changes context stop following", () => {
+    const { ids, ws } = start();
+    const a = ws.focused;
+    const f = W.openBeside(ws, a, doc("web"), "right", ids);
+    const moved = W.setPaneContext(f.ws, a, "staging");
+    expect(moved.panes[f.pane!].link).toEqual({ source: a, follow: false });
+  });
+
+  it("restore keeps a pane's context, also one the kubeconfig may no longer have", () => {
+    const { ws } = start();
+    const a = ws.focused;
+    const saved = JSON.parse(JSON.stringify(W.setPaneContext(ws, a, "gone"))) as unknown;
+    expect(W.sanitizeWorkspace(saved, "default")!.panes[a].context).toBe("gone");
+    const own = JSON.parse(JSON.stringify({ ...ws, panes: { [a]: { ...ws.panes[a], context: "default" } } })) as unknown;
+    expect(W.sanitizeWorkspace(own, "default")!.panes[a].context).toBeUndefined();
+  });
+});

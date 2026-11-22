@@ -77,7 +77,7 @@ export function columnText(row: Row, spec: ColSpec, ctx: CellContext): string {
       // C2: memory of the last 5 minutes; the samples ride on the metrics poll
       if (!ctx.metrics) return "";
       observeMetrics(ctx.metrics);
-      return sparkText(samplesOf(metricKey(row.namespace, row.name)), Math.max(ctx.nowMs, Date.now()));
+      return sparkText(samplesOf(metricKey(row.namespace, row.name), ctx.metrics), Math.max(ctx.nowMs, Date.now()));
     }
   }
 }
@@ -91,6 +91,6 @@ export function columnSortKey(row: Row, spec: ColSpec, ctx: CellContext): SortKe
   }
   if (s.by === "cpu") return ctx.metrics?.get(metricKey(row.namespace, row.name))?.cpuMilli ?? null;
   if (s.by === "mem") return ctx.metrics?.get(metricKey(row.namespace, row.name))?.memBytes ?? null;
-  if (s.by === "spark") return sparkPeak(samplesOf(metricKey(row.namespace, row.name)), ctx.nowMs);
+  if (s.by === "spark") return sparkPeak(samplesOf(metricKey(row.namespace, row.name), ctx.metrics), ctx.nowMs);
   return sortKey(columnText(row, spec, ctx), spec.sort);
 }

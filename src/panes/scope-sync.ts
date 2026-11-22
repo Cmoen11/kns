@@ -31,7 +31,7 @@ export function initScopeSync(): void {
   layoutStore.subscribe(syncScopes);
   // discovery decides namespaced / scalable / flux
   clusterStore.subscribe((s, p) => {
-    if (s.aliases !== p.aliases) syncScopes();
+    if (s.aliases !== p.aliases || s.conns !== p.conns) syncScopes();
   });
   // `enabled` of row actions reads the selection ("no row selected"): hints and buttons must
   // follow when a pane gains or loses its cursor row or its marks, whoever published it

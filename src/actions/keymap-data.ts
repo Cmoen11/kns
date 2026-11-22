@@ -62,6 +62,7 @@ function rows() {
     a("help.overlay", "global", "? | F1", "help", { hint: 99, menu: "Help/Keyboard Shortcuts" }),
     a("menu.open", "global", "Shift+F10 | Menu", "menu", { mac: "Shift+F10" }),
     a("context.pick", "global", "Mod+Shift+K", "context", { opens: "dialog", command: "ctx" }),
+    a("context.pickPane", "global", "leader C", "context, this pane", { opens: "dialog", command: "pane ctx" }),
     a("context.protect", "global", "", "protect context", { command: "protect", opens: "dialog" }),
     a("namespace.pick", "global", "Mod+N | leader n", "namespace", { opens: "dialog", command: "ns" }),
     a("namespace.pickAllPanes", "global", "Mod+Shift+N", "namespace, all panes", { opens: "dialog" }),

@@ -1,6 +1,6 @@
 // The app's RBAC cache and the `enabled` predicate built on it (docs/ux.md §14).
 import type { Gvr } from "../../ipc/types";
-import { backend, currentContext, engine } from "../../foundation";
+import { backend, engine, focusedContext } from "../../foundation";
 import { createAccessCache } from "./rbac";
 import { firstTarget } from "./targets";
 
@@ -23,7 +23,7 @@ export const access = createAccessCache({
 export function permitted(verb: string, opts: { subresource?: string; on?: () => Gvr | undefined } = {}): true | string {
   const target = firstTarget();
   if (!target) return "no row selected";
-  const context = currentContext();
+  const context = focusedContext();
   if (!context) return true;
   const gvr = opts.on?.() ?? target.gvr;
   const allowed = access.check({

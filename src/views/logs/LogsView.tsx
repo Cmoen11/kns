@@ -3,7 +3,7 @@
 // configuration, header labels, the search bar and the jump control.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
-  backend, engine, getSelection, paneIndex, PaneSlot, PaneToolbar, patchView, replaceView, setPaneStatus, subscribeSelection, useCluster, type ViewProps,
+  backend, engine, getSelection, paneIndex, PaneSlot, PaneToolbar, patchView, replaceView, setPaneStatus, subscribeSelection, usePaneContext, type ViewProps,
 } from "../../foundation";
 import { getSettings } from "../../store/settings";
 import type { LogSince, PaneId } from "../../types";
@@ -78,7 +78,7 @@ function Empty({ s, connected, since, previous }: { s: LogSession; connected: bo
 }
 
 export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
-  const context = useCluster((c) => c.context);
+  const context = usePaneContext(pane) || null;
   const pl = useMemo(() => acquireLogs(pane, () => createLogs(pane)), [pane]);
   const s = pl.session;
   useSyncExternalStore(s.subscribe, s.getVersion);

@@ -1,7 +1,7 @@
 // Handlers of the agents feature (docs/plan-features.md §2.7, §3 H1): `:mcp`, the agents view and
 // its keys. Small and eager; the view and the dialogs load lazily.
 import {
-  backend, confirm, contextFlags, currentContext, flash, openView, paneView, registerActions, registerViewActions, showOverlay, toast, toasts,
+  backend, confirm, contextFlags, focusedContext, flash, openView, paneView, registerActions, registerViewActions, showOverlay, toast, toasts,
   type ActionContext,
 } from "../foundation";
 import type { BackendError, McpPolicy } from "../ipc/types";
@@ -143,7 +143,7 @@ async function runMcp(ctx: ActionContext): Promise<void> {
       await setPort(cmd.port);
       return;
     case "policy": {
-      const context = cmd.context ?? currentContext();
+      const context = cmd.context ?? focusedContext();
       if (!context) {
         flash("no context: :mcp policy <policy> <context>", "warn");
         return;

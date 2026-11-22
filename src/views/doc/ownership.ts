@@ -9,7 +9,7 @@
 // through a compartment. Lazy, with the doc chunk.
 import { Compartment, RangeSet, StateEffect, StateField, type EditorState, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutter, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { backend, currentContext, flash, paneView, toObjRef } from "../../foundation";
+import { backend, flash, paneContext, paneView, toObjRef } from "../../foundation";
 import type { FieldOwner } from "../../ipc/types";
 import { tip } from "../../ui";
 import { getOwners, ownersStore, patchOwners } from "../../diff/owners-state";
@@ -162,7 +162,7 @@ const plugin = ViewPlugin.fromClass(
       if (this.ownersKey !== key || !this.owners) {
         const token = ++this.token;
         try {
-          const owners = await backend.fieldOwners(toObjRef(v.ref, currentContext()));
+          const owners = await backend.fieldOwners(toObjRef(v.ref, paneContext(pane)));
           if (token !== this.token) return;
           this.owners = owners;
           this.ownersKey = key;

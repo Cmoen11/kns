@@ -6,7 +6,7 @@ import { selectNextOccurrence } from "@codemirror/search";
 import { EditorSelection, EditorState, Text, type Extension } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import {
-  backend, canGoBack, confirm, currentContext, engine, flash, goBack, kindName, objectFacts, replaceView, resolveResource,
+  backend, canGoBack, confirm, engine, paneContext, flash, goBack, kindName, objectFacts, replaceView, resolveResource,
   setPaneScope, toObjRef, toast,
 } from "../../foundation";
 import type { Json } from "../../ipc/types";
@@ -96,8 +96,14 @@ export class Controller implements DocController {
   private layerKey = "";
   private readonly paneEl: HTMLElement | null;
   private readonly unsubSettings: () => void;
+  /**
+   * The pane's kube context (§8.3), read once: a pane changes context only by restarting its
+   * history, which remounts this controller, so a load or apply never lands in another cluster.
+   */
+  private readonly context: string;
 
   constructor(private readonly pane: PaneId, private readonly host: HTMLElement, view: DocView, focused: boolean, visible: boolean) {
+    this.context = paneContext(pane);
     this.view = view;
     this.focused = focused;
     this.visible = visible;
@@ -344,7 +350,7 @@ export class Controller implements DocController {
   };
 
   private async fetchText(view: DocView): Promise<string> {
-    const context = currentContext();
+    const context = this.context;
     const ref = toObjRef(view.ref, context);
     switch (view.format) {
       case "yaml":
@@ -399,7 +405,7 @@ export class Controller implements DocController {
   }
 
   private checkAccess(view: DocView): void {
-    const context = currentContext();
+    const context = this.context;
     const ref = toObjRef(view.ref, context);
     backend.canI({ context, verb: "patch", gvr: ref.gvr, namespace: ref.namespace, name: ref.name }).then(
       (ok) => {
@@ -428,7 +434,7 @@ export class Controller implements DocController {
     const format: DocFormat = view.format === "secret" ? "secret" : "yaml";
     replaceView(this.pane, asDoc({ ...view, mode: "view", format }));
     if (format === "secret") return;
-    void loadDraft(draftKey(currentContext(), view.ref)).then((d) => {
+    void loadDraft(draftKey(this.context, view.ref)).then((d) => {
       if (d && !this.disposed) flash(`draft from ${new Date(d.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} kept · edit to resume`);
     });
   }
@@ -622,7 +628,7 @@ export class Controller implements DocController {
   private async beginEdit(): Promise<void> {
     const view = this.view;
     const token = ++this.token;
-    const context = currentContext();
+    const context = this.context;
     const stale = () => token !== this.token || this.disposed;
     const fail = (message: string) => {
       patchUi(this.pane, { loading: false });
@@ -802,7 +808,7 @@ export class Controller implements DocController {
     this.host.closest<HTMLElement>(".pane")?.focus({ preventScroll: true });
     const token = ++this.token;
     try {
-      const res = await backend.applyYaml(currentContext(), this.manifest, { dryRun: true });
+      const res = await backend.applyYaml(this.context, this.manifest, { dryRun: true });
       if (token !== this.token || this.disposed) return;
       patchReview(this.pane, { dryRun: "ok", message: null, warnings: res.warnings, conflict: null });
     } catch (e) {
@@ -823,7 +829,7 @@ export class Controller implements DocController {
   async apply(): Promise<void> {
     const r = getUi(this.pane).review;
     if (!r || r.applying) return;
-    const context = currentContext();
+    const context = this.context;
     const ref = this.view.ref;
     const facts = { kind: kindName(ref), name: ref.name, namespace: ref.namespace, context };
     const force = r.conflict === "fieldManager";
@@ -890,7 +896,7 @@ export class Controller implements DocController {
     const stale = () => token !== this.token || this.disposed;
     patchReview(this.pane, { dryRun: "running", message: null });
     try {
-      const ref = toObjRef(view.ref, currentContext());
+      const ref = toObjRef(view.ref, this.context);
       let fresh: string;
       if (view.format === "secret") {
         [this.decoded, this.obj] = await Promise.all([backend.decodeSecret(ref), backend.getJson(ref)]);
@@ -920,9 +926,9 @@ export class Controller implements DocController {
   async suspendFlux(): Promise<void> {
     const owner = getUi(this.pane).review?.flux;
     if (!owner) return;
-    const res = resolveResource(owner.resource);
+    const res = resolveResource(owner.resource, this.context);
     if (!res) return flash(`${owner.resource} is not served by this cluster`, "warn");
-    const context = currentContext();
+    const context = this.context;
     const ref = { context, gvr: res.gvr, namespace: owner.namespace, name: owner.name };
     if (contextFlags(context).protected) {
       const ok = await confirm({

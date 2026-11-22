@@ -4,7 +4,7 @@
 // templates that the previous container run (a one-shot `previous` read, 2000 lines per stream)
 // never printed. When the source pane closes or leaves its logs view the table freezes.
 import { useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent } from "react";
-import { backend, currentContext, engine, PaneSlot, PaneToolbar, paneIndex, useWorkspace, type ViewProps } from "../../foundation";
+import { backend, engine, paneContext, PaneSlot, PaneToolbar, paneIndex, useWorkspace, type ViewProps } from "../../foundation";
 import type { LogLine } from "../../ipc/types";
 import { cleanUntrusted } from "../../ui/untrusted";
 import { EmptyState, runAction, type ToolbarItem } from "../../ui";
@@ -39,7 +39,7 @@ function snapshot(s: LogSession): MineLine[] {
 }
 
 /** Reads the previous container run of every stream (one-shot), as plain text. */
-function readPrevious(s: LogSession, done: (texts: string[]) => void): () => void {
+function readPrevious(s: LogSession, context: string, done: (texts: string[]) => void): () => void {
   const sources = s.sources.slice(0, PREVIOUS_STREAMS);
   const texts: string[] = [];
   let open = sources.length;
@@ -63,7 +63,7 @@ function readPrevious(s: LogSession, done: (texts: string[]) => void): () => voi
     };
     unsubs.push(
       backend.streamLogs(
-        { context: currentContext(), targets: [{ namespace: src.namespace, pod: src.pod, container: src.container }], follow: false, previous: true, tailLines: PREVIOUS_TAIL },
+        { context, targets: [{ namespace: src.namespace, pod: src.pod, container: src.container }], follow: false, previous: true, tailLines: PREVIOUS_TAIL },
         (e) => {
           if (e.type === "lines") for (const l of e.lines as LogLine[]) texts.push(parseAnsi(l.text).text);
           // no previous run ("previous terminated container not found") counts as an empty one
@@ -168,7 +168,7 @@ export default function PatternsView({ pane, view, visible }: ViewProps<"pattern
       }
       if (s.sources.length === 0) return;
       m.previous = "loading";
-      stopPrevious = readPrevious(s, (texts) => {
+      stopPrevious = readPrevious(s, paneContext(pane), (texts) => {
         if (disposed) return;
         m.previousLines = texts.length;
         // no previous run (or nothing in it): nothing is marked NEW

@@ -2,7 +2,7 @@
 // journal, traps, sparklines), C3 (relations, reach). Actions are eager and small (./actions,
 // ./c2-actions, ./c3-actions); views and dialogs load lazily.
 import { useMemo } from "react";
-import { backend, currentContext, defaultCrumbs, openView, registerOverlay, registerView, toast, toasts, type Crumb } from "../foundation";
+import { backend, focusedContext, defaultCrumbs, openView, registerOverlay, registerView, toast, toasts, type Crumb } from "../foundation";
 import { registerTool, registerToolStatus, setToolBuilt, toolById, type ToolSpec, type ToolId } from "../hub/catalog";
 import { clusterStore } from "../store/cluster";
 import { registerActivityGroup } from "../sidepanels/groups";
@@ -168,7 +168,7 @@ export function register(): void {
   installRolloutWatch();
   refineC3();
   setToolBuilt("sparklines");
-  configureSpark((context) => backend.podMetricsHistory(context), currentContext);
+  configureSpark((context) => backend.podMetricsHistory(context), focusedContext);
   initC2((fn) => {
     let last: string | null = null;
     clusterStore.subscribe((s) => {

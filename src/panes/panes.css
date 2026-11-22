@@ -57,6 +57,11 @@
 }
 .pane[data-focused] > .pane-header { box-shadow: inset 0 var(--k-ring) 0 var(--k-accent); }
 .pane[data-focused] > .pane-header .pane-crumb:last-child { color: var(--k-text); }
+/* §8.3: panes of several contexts on screen. A protected context's pane draws the titlebar's
+   protected line (--k-text, not the warn hue) under its header; the focus line stays on top */
+.pane[data-protected] > .pane-header { box-shadow: inset 0 var(--k-ring) 0 transparent, inset 0 calc(-1 * var(--k-ring)) 0 var(--k-text); }
+.pane[data-focused][data-protected] > .pane-header { box-shadow: inset 0 var(--k-ring) 0 var(--k-accent), inset 0 calc(-1 * var(--k-ring)) 0 var(--k-text); }
+.pane-ctx { color: var(--k-text-2); flex: none; gap: var(--k-luft-05); }
 
 .pane-index { color: var(--k-text); flex: none; }
 /* Under pressure the long crumbs (an object name) give way first, down to a readable stub; only

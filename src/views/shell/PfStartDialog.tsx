@@ -5,7 +5,7 @@
 // B2: ports a `k9scli.io/*` annotation asks for are preselected; on Windows "own address" gives the
 // service a stable 127.0.1.x so it keeps its own port.
 import { useEffect, useRef, useState } from "react";
-import { backend, CORE_PODS, currentContext, kindName, toast, toObjRef, type OverlayProps } from "../../foundation";
+import { backend, CORE_PODS, focusedContext, kindName, toast, toObjRef, type OverlayProps } from "../../foundation";
 import type { BackendError, ForwardTarget, ForwardTargetInfo, PodRef, PortHint } from "../../ipc/types";
 import { platform } from "../../keys";
 import { Checkbox, Dialog, Facts, Field, objectFacts, RadioGroup } from "../../ui";
@@ -36,7 +36,7 @@ interface PortOption {
 
 export default function PfStartDialog({ props, close }: OverlayProps<PfStartProps>) {
   const { ref, container } = props;
-  const context = useRef(currentContext()).current;
+  const context = useRef(focusedContext()).current;
   const isPod = ref.gvr.resource === "pods" && ref.gvr.group === "";
   const isService = ref.gvr.resource === "services" && ref.gvr.group === "";
   const canFollow = isService || WORKLOADS.has(ref.gvr.resource);

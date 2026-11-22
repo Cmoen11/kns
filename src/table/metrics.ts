@@ -1,5 +1,6 @@
 // Pod CPU/MEM (docs/ux.md §12.2): backend.podMetrics polled every 15s, only while a pods table
 // that shows them is visible. One poller per (context, namespace), shared by panes.
+import { tagMetrics } from "../diag/spark";
 import { useCallback, useSyncExternalStore } from "react";
 import type { PodMetric } from "../ipc/types";
 import { backend } from "../foundation";
@@ -26,6 +27,7 @@ function poll(key: string, context: string, namespace: string | undefined): void
       e.inflight = false;
       const map = new Map<string, PodMetric>();
       for (const m of list) map.set(metricKey(m.namespace, m.name), m);
+      tagMetrics(map, context);
       e.map = map;
       for (const fn of [...e.subs]) fn();
     },

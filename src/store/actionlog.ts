@@ -3,7 +3,7 @@
 // call; the write gate (actions/ops/write.ts report) covers every confirmed cluster write, and the
 // activity tracker covers forwards, sessions and log streams without touching their features.
 import { useStore } from "zustand";
-import { currentContext } from "./cluster";
+import { focusedContext } from "./layout";
 import { append, capContexts, emptyLog, maxId, sanitizeLog, shouldRecord, toEntry, type LogData, type LogEntry, type RecordInput } from "./actionlog-model";
 import { persistedStore } from "./persist";
 import { getSettings } from "./settings";
@@ -24,13 +24,13 @@ void actionLogStore.hydrated.then(() => {
 });
 
 /**
- * Records one entry in the context's log (the window's context by default). Honours the
+ * Records one entry in the context's log (default: the focused pane's context, the one acted on, §8.3). Honours the
  * "Action log" setting (everything / cluster writes / off). Never pass a secret value: names and
  * verbs only; error text is cleaned here. Returns the entry, or null when not recorded.
  */
 export function recordAction(input: RecordInput, now = Date.now()): LogEntry | null {
   if (!shouldRecord(getSettings().actionLog, input.write ?? false)) return null;
-  const context = input.context ?? currentContext();
+  const context = input.context ?? focusedContext();
   if (!context) return null;
   const e = toEntry(input, ++seq, now);
   if (!e.text) return null;
@@ -41,7 +41,7 @@ export function recordAction(input: RecordInput, now = Date.now()): LogEntry | n
 }
 
 /** Empties the context's log. */
-export function clearActionLog(context = currentContext()): void {
+export function clearActionLog(context = focusedContext()): void {
   actionLogStore.setState((d) => {
     if (!d.byContext[context]?.length) return d;
     return { ...d, byContext: { ...d.byContext, [context]: [] } };

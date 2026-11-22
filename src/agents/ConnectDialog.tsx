@@ -3,7 +3,7 @@
 // and has Rust copy the setup command. The token never reaches the webview.
 import { useState } from "react";
 import type { OverlayProps } from "../foundation";
-import { Checkbox, contextFlags, currentContext, Dialog, Facts, Field, Literal, RadioGroup } from "../foundation";
+import { Checkbox, contextFlags, focusedContext, Dialog, Facts, Field, Literal, RadioGroup } from "../foundation";
 import type { McpPolicy } from "../ipc/types";
 import { addClient, setPolicy, setPort, setServer } from "./actions";
 import { CLIENT_NAME, policyOf } from "./model";
@@ -12,7 +12,7 @@ import "./agents.css";
 
 export default function ConnectDialog({ close }: OverlayProps<Record<string, never>>) {
   const status = getMcpStatus();
-  const context = currentContext();
+  const context = focusedContext();
   const flags = context ? contextFlags(context) : { protected: false, readOnly: false };
   const stored = context ? policyOf(status, context).policy : "off";
   const [name, setName] = useState("claude-code");

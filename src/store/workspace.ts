@@ -53,8 +53,17 @@ export function tableView(gvr: Gvr, namespace: string | "*" = "*", extra: Partia
   return { kind: "table", gvr, namespace, filters: [], faultsOnly: false, sort: null, wide: false, ...extra };
 }
 
-const pane = (id: PaneId, view: ViewState, link?: PaneState["link"]): PaneState =>
-  link ? { id, history: [view], index: 0, link } : { id, history: [view], index: 0 };
+const pane = (id: PaneId, view: ViewState, link?: PaneState["link"], context?: string): PaneState => {
+  const out: PaneState = link ? { id, history: [view], index: 0, link } : { id, history: [view], index: 0 };
+  if (context) out.context = context;
+  return out;
+};
+
+/** A pane's kube context: its own (§8.3), else the workspace's. */
+export const contextOfPane = (ws: Workspace, id: PaneId): string => ws.panes[id]?.context ?? ws.context;
+
+/** True when some pane of the workspace is in another context than the window (§8.3). */
+export const isMixed = (ws: Workspace): boolean => Object.values(ws.panes).some((p) => p.context !== undefined && p.context !== ws.context);
 
 export const currentView = (p: PaneState): ViewState => p.history[p.index];
 export const viewOf = (ws: Workspace, id: PaneId): ViewState | undefined => {
@@ -164,7 +173,7 @@ export function splitPane(ws: Workspace, id: PaneId, edge: Edge, ids: IdGen, vie
   if (leafIds(ws.root).length >= MAX_LEAVES) return { ws, error: CAP_MESSAGE };
   const next = ids();
   const root = insertBeside(ws.root, id, next, edge, ids);
-  const out = touch(ws, { root, panes: { ...ws.panes, [next]: pane(next, view ?? cloneView(src)) } });
+  const out = touch(ws, { root, panes: { ...ws.panes, [next]: pane(next, view ?? cloneView(src), undefined, src.context) } });
   return { ws: focusPane(out, next), pane: next };
 }
 
@@ -188,19 +197,25 @@ export interface OpenBesideResult extends OpResult {
  * to the source is retargeted; pinned panes are never reused; otherwise the source is split.
  * The new pane takes focus, except a following doc pane.
  */
-export function openBeside(ws: Workspace, source: PaneId, view: ViewState, edge: Edge, ids: IdGen, opts: { follow?: boolean } = {}): OpenBesideResult {
+export function openBeside(
+  ws: Workspace, source: PaneId, view: ViewState, edge: Edge, ids: IdGen, opts: { follow?: boolean; context?: string } = {},
+): OpenBesideResult {
   if (!ws.panes[source]) return { ws };
+  // the new pane is in the source's context unless one is asked for (context picker Ctrl/⌘+Enter, §8.3)
+  const context = normalContext(ws, opts.context ?? ws.panes[source].context);
   for (const id of leafIds(ws.root)) {
     const p = ws.panes[id];
-    if (id !== source && p.link?.source === source && p.link.follow && sameTarget(currentView(p), view)) {
+    if (id !== source && p.link?.source === source && p.link.follow && p.context === context && sameTarget(currentView(p), view)) {
       return { ws: replaceView(ws, id, view), pane: id, reused: true };
     }
   }
   if (leafIds(ws.root).length >= MAX_LEAVES) return { ws, error: CAP_MESSAGE };
-  const follow = opts.follow ?? followsByDefault(view);
+  const follow = (opts.follow ?? followsByDefault(view)) && context === ws.panes[source].context;
   const next = ids();
   const root = insertBeside(ws.root, source, next, edge, ids);
-  let out = touch(ws, { root, panes: { ...ws.panes, [next]: pane(next, view, { source, follow }) } });
+  // a pane in another context than its source never follows it: the source's cursor names objects of another cluster
+  const linked = context === ws.panes[source].context ? { source, follow } : { source, follow: false };
+  let out = touch(ws, { root, panes: { ...ws.panes, [next]: pane(next, view, linked, context) } });
   // MRU still records the new pane right behind the source, so closing the source lands on it
   out = follow && keepsSourceFocus(view) ? { ...out, mru: [out.mru[0], next, ...out.mru.slice(1)] } : focusPane(out, next);
   return { ws: out, pane: next };
@@ -408,6 +423,29 @@ export function toggleFollow(ws: Workspace, id: PaneId): OpResult {
   return { ws: setPane(ws, { ...p, link: { ...p.link, follow: !p.link.follow } }), pane: id };
 }
 
+/** The context to store on a pane: undefined for the workspace's own. */
+const normalContext = (ws: Workspace, context: string | undefined): string | undefined => (context && context !== ws.context ? context : undefined);
+
+/**
+ * Puts a pane in another kube context (§8.3). Its history restarts at `view` (default: its current
+ * view, which is re-read there): back must never return to an object of the other cluster. Panes
+ * linked to it are unlinked, and a pane cannot follow one in another context.
+ */
+export function setPaneContext(ws: Workspace, id: PaneId, context: string, view?: ViewState): Workspace {
+  const p = ws.panes[id];
+  if (!p) return ws;
+  const next = normalContext(ws, context);
+  if (next === p.context && !view) return ws;
+  const v = view ?? cloneView(p);
+  const state: PaneState = { id, history: [v], index: 0 };
+  if (p.link) state.link = { source: p.link.source, follow: false };
+  if (p.agent) state.agent = p.agent;
+  if (next) state.context = next;
+  let panes: Record<PaneId, PaneState> = { ...ws.panes, [id]: state };
+  for (const o of Object.values(panes)) if (o.link?.source === id && o.link.follow) panes = { ...panes, [o.id]: { ...o, link: { source: id, follow: false } } };
+  return touch(ws, { panes });
+}
+
 /** The panes that follow `source` right now. */
 export function followers(ws: Workspace, source: PaneId): PaneId[] {
   const out: PaneId[] = [];
@@ -490,6 +528,9 @@ function sanitizePane(raw: unknown, id: PaneId): PaneState | null {
   const out: PaneState = { id, history, index };
   if (typeof raw.last === "number" && raw.last >= 0 && raw.last < history.length) out.last = Math.round(raw.last);
   if (isObj(raw.link)) out.link = { source: typeof raw.link.source === "string" ? raw.link.source : null, follow: raw.link.follow === true };
+  // kept even when the kubeconfig no longer has it: the pane then shows the context as offline
+  // instead of silently showing another cluster
+  if (typeof raw.context === "string" && raw.context !== "") out.context = raw.context;
   return out;
 }
 
@@ -542,7 +583,11 @@ export function sanitizeWorkspace(raw: unknown, context: string): Workspace | nu
   const panes: Record<PaneId, PaneState> = {};
   for (const id of Object.keys(all)) {
     if (!leaves.includes(id)) continue;
-    const p = all[id];
+    let p = all[id];
+    if (p.context === context) {
+      p = { ...p };
+      delete p.context;
+    }
     panes[id] = p.link?.source && !leaves.includes(p.link.source) ? { ...p, link: { source: null, follow: false } } : p;
   }
   const stored = Array.isArray(raw.mru) ? raw.mru.filter((p): p is string => typeof p === "string" && !!panes[p]) : [];

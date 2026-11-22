@@ -1,23 +1,24 @@
-// The namespace picker (docs/ux.md §8.1) and the context picker (§8.2): the palette's list
+// The namespace picker (docs/ux.md §8.1) and the context picker (§8.2, §8.3): the palette's list
 // component, 400 wide, with their own keys (pin a namespace slot, toggle a protected context).
 import { useEffect, useMemo, useState } from "react";
 import { LAYERS } from "../actions";
 import {
-  paneView, refreshContexts, setNamespace, setNamespaceAllPanes, switchContext, toasts, useCluster, useNamespaces, type OverlayProps,
+  openPaneInContext, paneView, refreshContexts, setNamespace, setNamespaceAllPanes, setPaneContext, switchContext, toasts, useCluster, useNamespaces,
+  usePaneContext, type OverlayProps,
 } from "../foundation";
 import { useSettings } from "../store/settings";
 import { toggleProtected } from "./context";
 import { nsSlotOf } from "./favourites/slots";
 import { noteNamespaceUsed, toggleNamespacePin, useFav } from "./favourites/store";
 import { rank } from "./fuzzy";
-import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController } from "./session";
+import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController, type NewPane } from "./session";
 import { first, step, type ListRow } from "./ui/ListBox";
 import { ListOverlay } from "./ui/ListOverlay";
 
-export type PickerProps = { kind: "ns"; allPanes: boolean } | { kind: "ctx" };
+export type PickerProps = { kind: "ns"; allPanes: boolean } | { kind: "ctx"; pane?: boolean };
 
 export default function Picker({ props }: OverlayProps<PickerProps>) {
-  return props.kind === "ns" ? <NamespacePicker allPanes={props.allPanes} /> : <ContextPicker />;
+  return props.kind === "ns" ? <NamespacePicker allPanes={props.allPanes} /> : <ContextPicker paneOnly={props.pane === true} />;
 }
 
 interface Entry {
@@ -37,10 +38,11 @@ function usePickerList(entries: readonly Entry[], text: string) {
 
 function NamespacePicker({ allPanes }: { allPanes: boolean }) {
   const [text, setText] = useState(typedAhead);
-  const { names, synced, forbidden } = useNamespaces();
-  const context = useCluster((s) => s.context ?? "");
-  const slots = useFav((s) => s.nsSlots[context]);
   const pane = currentSnapshot().pane;
+  // the namespaces of the focused pane's context (§8.3)
+  const context = usePaneContext(pane);
+  const { names, synced, forbidden } = useNamespaces(context || undefined);
+  const slots = useFav((s) => s.nsSlots[context]);
   const view = pane ? paneView(pane) : undefined;
   const current = view?.kind === "table" ? view.namespace : undefined;
 
@@ -122,11 +124,19 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
 
 const STATUS_WORD = { idle: "idle", connecting: "connecting", connected: "connected", offline: "offline" } as const;
 
-function ContextPicker() {
+/**
+ * Enter switches the window (§8.2), or with `paneOnly` (leader C, `:pane ctx`) puts the focused
+ * pane in that context. Ctrl/⌘+Enter and Alt+Enter open the focused pane's view beside it, in
+ * that context (§8.3).
+ */
+function ContextPicker({ paneOnly }: { paneOnly: boolean }) {
   const [text, setText] = useState(typedAhead);
   const contexts = useCluster((s) => s.contexts);
-  const active = useCluster((s) => s.context);
-  const status = useCluster((s) => s.status);
+  const pane = currentSnapshot().pane;
+  const paneCtx = usePaneContext(pane);
+  const windowCtx = useCluster((s) => s.context);
+  const active = paneOnly ? paneCtx : windowCtx;
+  const status = useCluster((s) => (active ? (s.conns[active]?.status ?? "idle") : "idle"));
   const flags = useSettings((s) => s.contexts);
 
   // the kubeconfig may have changed since startup
@@ -156,16 +166,18 @@ function ContextPicker() {
   }, [contexts, active, status, flags, text]);
 
   const list = usePickerList(entries, text);
-  const use = (i: number) => {
+  const use = (i: number, newPane: NewPane = null) => {
     const e = entries[i];
     if (!e) return;
     dismiss();
-    switchContext(e.value).catch((err: unknown) => toasts.error(String(err)));
+    if (newPane) openPaneInContext(e.value, newPane, pane ?? undefined);
+    else if (paneOnly) setPaneContext(e.value, { pane: pane ?? undefined });
+    else switchContext(e.value).catch((err: unknown) => toasts.error(String(err)));
   };
   const controller: ListController = {
     down: list.down,
     up: list.up,
-    accept: () => use(list.selected),
+    accept: (newPane) => use(list.selected, newPane),
     close: dismiss,
     complete: () => {
       if (list.ghost) {
@@ -184,7 +196,7 @@ function ContextPicker() {
 
   return (
     <ListOverlay
-      label="Context"
+      label={paneOnly ? "Context, this pane" : "Context"}
       size="picker"
       text={text}
       onText={(t) => {

@@ -3,7 +3,7 @@
 // used" rule needs it) and palette recents. Small and eager: hotkeys must work before any overlay loads.
 import { useStore } from "zustand";
 import {
-  confirm, currentContext, flash, focusedPane, getWorkspace, liveSessions, openView, paneNamespace, paneView, setWorkspace, toast,
+  confirm, focusedContext, windowContext, flash, focusedPane, getWorkspace, liveSessions, openView, paneNamespace, paneView, setWorkspace, toast,
 } from "../../foundation";
 import { PERSIST_KEYS, persistedStore, type PersistedSlice } from "../../store/persist";
 import type { FavoriteView, NsSlot, PaneId, SavedLayout, Slot, TableView } from "../../types";
@@ -97,7 +97,8 @@ export function saveLayout(name: string, slot: Slot | undefined): SavedLayout | 
  */
 export async function recallLayout(layout: SavedLayout): Promise<boolean> {
   const ws = getWorkspace();
-  const context = currentContext();
+  // a layout fills the window's workspace; its panes are all in the window's context
+  const context = windowContext();
   if (!ws || !context) return false;
   if (isLayoutUnedited(ws, layout)) {
     flash(`layout ${layout.name} is already active`);
@@ -131,13 +132,13 @@ export const favouriteList = (kind: FavKind): readonly (FavoriteView | SavedLayo
 
 // ── namespace slots (§8.1) ───────────────────────────────────────────────────
 
-export const nsSlots = (context: string = currentContext()): NsSlot[] => normalizeNsSlots(getFav().nsSlots[context]);
+export const nsSlots = (context: string = focusedContext()): NsSlot[] => normalizeNsSlots(getFav().nsSlots[context]);
 
-/** The namespace in slot 1..9 of the window's context, for the table's digit keys. */
+/** The namespace in slot 1..9 of the focused pane's context (§8.3), for the table's digit keys. */
 export const namespaceInSlot = (slot: number): string | undefined => nsSlots()[slot - 1]?.name;
 
 /** Records a namespace as used: it takes a slot by the §8.1 rule and moves to the front of the recency list. */
-export function noteNamespaceUsed(name: string, context: string = currentContext()): void {
+export function noteNamespaceUsed(name: string, context: string = focusedContext()): void {
   if (!context || !name || name === "*") return;
   favStore.setState((s) => {
     const recent = s.nsRecent[context] ?? [];
@@ -149,7 +150,7 @@ export function noteNamespaceUsed(name: string, context: string = currentContext
   });
 }
 
-export function toggleNamespacePin(name: string, context: string = currentContext()): void {
+export function toggleNamespacePin(name: string, context: string = focusedContext()): void {
   if (!context) return;
   favStore.setState((s) => ({ nsSlots: { ...s.nsSlots, [context]: togglePin(s.nsSlots[context] ?? [], s.nsRecent[context] ?? [], name) } }));
 }

@@ -1,7 +1,7 @@
 // The home view (docs/ux.md §11.10): context, favourites, recent tables and every listable
 // resource in sections. An ordinary pane; at 240 wide it is the rail of §2.3.
 import { useEffect, useMemo, useState } from "react";
-import { backend, engine, getWorkspace, gvrKey, openView, registry, tableView, useCluster, useWorkspace, type ViewProps } from "../../foundation";
+import { backend, engine, getWorkspace, gvrKey, openView, registry, tableView, useConn, useDiscovery, usePaneContext, useWorkspace, type ViewProps } from "../../foundation";
 import { PERSIST_KEYS } from "../../store/persist";
 import { EmptyState } from "../../ui";
 import { ListPane } from "./ListPane";
@@ -34,10 +34,10 @@ function useFavorites(focused: boolean): HomeFavorite[] {
 }
 
 export default function HomeView({ pane, focused }: ViewProps<"home">) {
-  const context = useCluster((s) => s.context);
-  const info = useCluster((s) => s.info);
-  const resources = useCluster((s) => s.resources);
-  const discovered = useCluster((s) => s.discovered);
+  // the pane's context (§8.3)
+  const context = usePaneContext(pane) || null;
+  const info = useConn(context ?? "", (c) => c.info);
+  const { resources, discovered } = useDiscovery(context ?? undefined);
   const favs = useFavorites(focused);
   // a primitive, so layout changes that do not touch the histories re-render nothing here
   const recentsKey = useWorkspace((ws) => recentTables(ws).map(recentKey).join("|"));
