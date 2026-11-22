@@ -44,9 +44,8 @@
 .pf-age { color: var(--k-text-muted); }
 .pf-row[data-focus] .pf-age { color: var(--k-text-3); }
 .pf-state { display: flex; align-items: center; gap: var(--k-luft-1); }
-.pf-state .glyph { color: var(--k-node); }
-.pf-state .glyph[data-state="warn"], .pf-broken { color: var(--k-st-warn); }
-.pf-state .glyph[data-state="progress"], .pf-waiting { color: var(--k-text-3); }
+.pf-broken { color: var(--k-st-error); }
+.pf-waiting { color: var(--k-text-3); }
 .pf-owner { color: var(--k-text-3); }
 .pf-resolved { color: var(--k-text-3); }
 .pf-row[data-focus] .pf-broken { color: var(--k-text); }

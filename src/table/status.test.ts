@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyWord, deriveStatus, isFault, leadingInt, parseRatio, type StatusInput } from "./status";
+import vectors from "./__fixtures__/fault-vectors.json";
 
 const input = (resource: string, cells: Record<string, string>, extra: Partial<StatusInput> = {}): StatusInput => ({
   resource, get: (c) => cells[c], ageSec: 3600, ...extra,
@@ -89,4 +90,14 @@ describe("helpers", () => {
     expect(classifyWord("Terminating")).toBe("terminating");
     expect(classifyWord("something-new")).toBe("unknown");
   });
+});
+
+// The shared vectors: src-tauri/src/nshealth.rs checks the same file (namespace health counts).
+
+describe("fault vectors shared with Rust", () => {
+  for (const v of vectors.vectors as unknown as { resource: string; cells: Record<string, string>; ageSec: number; deleting?: boolean; state: string }[]) {
+    it(`${v.resource} ${JSON.stringify(v.cells)} ${v.ageSec}s -> ${v.state}`, () => {
+      expect(deriveStatus(input(v.resource, v.cells, { ageSec: v.ageSec, deleting: v.deleting }))?.state).toBe(v.state);
+    });
+  }
 });

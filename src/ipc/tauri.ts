@@ -10,6 +10,7 @@ import { diagTauri } from "./tauri/diag";
 import { diffTauri } from "./tauri/diff";
 import { eventsTauri } from "./tauri/events";
 import { fwdTauri } from "./tauri/fwd";
+import { healthTauri } from "./tauri/health";
 import { logsTauri } from "./tauri/logs";
 import { packTauri } from "./tauri/pack";
 import type { Backend, ExecEvent, ExecSession, TableEvent, Unsubscribe } from "./types";
@@ -89,4 +90,5 @@ export const tauriBackend: Backend = {
   ...packTauri,
   ...agentsTauri,
   ...eventsTauri,
+  ...healthTauri,
 };

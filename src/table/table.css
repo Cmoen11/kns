@@ -66,7 +66,11 @@
 .tbl-noglyph { flex: none; width: var(--k-glyph); }
 .status-word[data-state="warn"] { color: var(--k-st-warn); }
 .status-word[data-state="error"] { color: var(--k-st-error); }
-.status-word[data-state="done"], .status-word[data-state="terminating"], .status-word[data-state="unknown"] { color: var(--k-text-muted); }
+/* heat (heat.ts): READY / RESTARTS that explain a fault; hue only on b1/b2 rows (§9.3) */
+.tbl-row .cell[data-heat="warn"] { color: var(--k-st-warn); }
+.tbl-row .cell[data-heat="error"] { color: var(--k-st-error); }
+.tbl-row[data-focus] .cell[data-heat], .tbl-row[data-marked] .cell[data-heat], .tbl-row .cell[data-heat][data-delta] { color: var(--k-text); }
+.status-word[data-state="done"],.status-word[data-state="terminating"], .status-word[data-state="unknown"] { color: var(--k-text-muted); }
 .tbl-gone { flex: none; margin-left: var(--k-luft-1); color: var(--k-text-3); }
 
 /* filter match: background step + underline (§1) */

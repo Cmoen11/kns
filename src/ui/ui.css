@@ -2,8 +2,7 @@
 
 /* ── glyphs (§9.5, §9.6) ── */
 .glyph { width: var(--k-glyph); height: var(--k-glyph); color: var(--k-node); fill: currentColor; }
-.glyph[data-state="warn"] { color: var(--k-st-warn); }
-.glyph[data-state="error"] { color: var(--k-st-error); }
+/* glyph hues: tokens.css (one rule for every glyph) */
 .k-nodelinje { color: var(--k-node); fill: currentColor; }
 
 /* ── key chip (§11.4) ── */
@@ -135,6 +134,10 @@
   display: flex; align-items: flex-start; gap: var(--k-luft-15); padding: var(--k-luft-15) var(--k-luft-2);
   color: var(--k-text-2); pointer-events: auto;
 }
+/* a 2px edge in the toast's status hue (the glyph shape and the text still say it) */
+.k-toast[data-kind="ok"] { box-shadow: inset var(--k-ring) 0 0 var(--k-st-ok); }
+.k-toast[data-kind="warn"] { box-shadow: inset var(--k-ring) 0 0 var(--k-st-warn); }
+.k-toast[data-kind="error"] { box-shadow: inset var(--k-ring) 0 0 var(--k-st-error); }
 .k-toast .glyph { margin-top: var(--k-luft-1); }   /* centres the 8px glyph on the 17px first line */
 .k-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .k-toast-action { display: inline-flex; align-items: center; gap: var(--k-luft-1); color: var(--k-text-2); flex: none; height: 17px; }

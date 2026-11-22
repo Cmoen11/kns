@@ -7,6 +7,7 @@ import { CLIP_DELAY, clipTip, Glyph, tip, type GlyphState } from "../ui";
 import { columnText, type CellContext } from "./cells";
 import type { FitCol } from "./columns";
 import type { Matcher } from "./filter";
+import { cellHeat, rowTint } from "./heat";
 import type { Status, StatusState } from "./status";
 
 export interface RowProps {
@@ -74,6 +75,9 @@ export const TableRow = memo(function TableRow(p: RowProps) {
   const { row, cols, ctx, matcher, delta } = p;
   const muted = p.stale || p.held || !!row.deleting;
   const hasStatus = cols.some((c) => c.spec.role === "status");
+  // status colour on the cells that explain a fault, and the faint tint (setting) of failing rows
+  const status = ctx.statusOf(row);
+  const tint = rowTint(status, muted);
   return (
     <div
       className="row tbl-row t-cell"
@@ -84,6 +88,7 @@ export const TableRow = memo(function TableRow(p: RowProps) {
       data-focus={p.cursor || undefined}
       data-marked={p.marked || undefined}
       data-muted={muted || undefined}
+      data-tint={tint}
       data-appended={p.appended || undefined}
       style={{ transform: `translateY(${p.top}px)`, width: p.width }}
     >
@@ -98,7 +103,7 @@ export const TableRow = memo(function TableRow(p: RowProps) {
         if (s.role === "status") {
           return (
             <div className="cell tbl-status" role="gridcell" key={s.id} style={{ width: c.width }} data-delta={changed || undefined}>
-              <StatusCell status={ctx.statusOf(row)} text={text} glyphOnly={c.glyphOnly} held={p.held && !c.glyphOnly} />
+              <StatusCell status={status} text={text} glyphOnly={c.glyphOnly} held={p.held && !c.glyphOnly} />
             </div>
           );
         }
@@ -128,6 +133,7 @@ export const TableRow = memo(function TableRow(p: RowProps) {
             key={s.id}
             style={{ width: c.width }}
             data-delta={changed || undefined}
+            data-heat={s.role === "name" ? undefined : cellHeat(s.id, text, status)}
             // the whole name, only while the cell cuts it
             {...(s.role === "name" ? clipTip(text) : undefined)}
           >

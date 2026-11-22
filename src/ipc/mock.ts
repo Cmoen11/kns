@@ -13,6 +13,7 @@ import { fwdMock, mockExtraObjects, mockRollout } from "./mock/fwd";
 import { logsMock } from "./mock/logs";
 import { packMock } from "./mock/pack";
 import { MOCK_CONTEXT_FLAGS, delay, mockState as state } from "./mock/shared";
+import { deriveStatus, isFault } from "../table/status";
 import type {
   ApiResource,
   Backend,
@@ -21,6 +22,8 @@ import type {
   ExecSession,
   Gvr,
   Json,
+  NsHealth,
+  NsHealthSnapshot,
   ObjRef,
   PodRef,
   Row,
@@ -232,6 +235,48 @@ function rowsFor(q: TableQuery): Row[] {
   const selected = q.labelSelector || q.fieldSelector;
   if (!q.namespace && !selected) return all;
   return all.filter((x) => (!q.namespace || !x.namespace || x.namespace === q.namespace) && matchesLabels(q.labelSelector, x.labels) && matchesFields(q.fieldSelector, x));
+}
+
+/**
+ * Namespace health of the mock cluster (contract/health.ts), derived from the same rows the tables
+ * show with the table's own fault rule, so a badge counts what the faults view of that namespace lists.
+ */
+export function mockNsHealth(context: string): NsHealthSnapshot {
+  const by = new Map<string, NsHealth>();
+  const at = (ns: string) => by.get(ns) ?? (by.set(ns, { namespace: ns, podsFailing: 0, podsWarn: 0, workloads: [] }), by.get(ns)!);
+  let pods = 0;
+  let workloads = 0;
+  for (const resource of ["pods", "deployments", "statefulsets", "daemonsets"] as const) {
+    const gvr = { group: resource === "pods" ? "" : "apps", version: "v1", resource };
+    const names = (COLUMNS[resource] ?? DEFAULT_COLUMNS).map((c) => c.name.toLowerCase());
+    for (const row of rowsFor({ context, gvr })) {
+      if (!row.namespace) continue;
+      if (resource === "pods") pods++;
+      else workloads++;
+      const created = row.created ? Date.parse(row.created) : NaN;
+      const ageSec = Number.isFinite(created) ? Math.max(0, Math.floor((Date.now() - created) / 1000)) : null;
+      const get = (c: string) => {
+        const i = names.indexOf(c);
+        const v = i >= 0 ? row.cells[i] : undefined;
+        return v === undefined || v === null ? undefined : String(v);
+      };
+      const s = deriveStatus({ resource, get, deleting: !!row.deleting, ageSec });
+      if (!isFault(s)) continue;
+      const h = at(row.namespace);
+      const error = s!.state === "error";
+      if (resource === "pods") {
+        if (error) h.podsFailing++;
+        else h.podsWarn++;
+      } else {
+        let w = h.workloads.find((x) => x.kind === resource);
+        if (!w) h.workloads.push((w = { kind: resource, down: 0, degraded: 0 }));
+        if (error) w.down++;
+        else w.degraded++;
+      }
+    }
+  }
+  const namespaces = [...by.values()].sort((a, b) => a.namespace.localeCompare(b.namespace));
+  return { context, state: "live", namespaces, pods, workloads };
 }
 
 const sameGvr = (a: Gvr, b: Gvr) => a.group === b.group && a.resource === b.resource;
@@ -468,4 +513,24 @@ export const mockBackend: Backend = {
   ...packMock,
   ...agentsMock,
   ...eventsMock,
+
+  // namespace health: a first `syncing`, then the counts every 3s when they changed (the real
+  // backend sends at most one per second, only on change)
+  subscribeNsHealth: (context, onSnapshot) => {
+    let last = "";
+    const send = () => {
+      const s = mockNsHealth(context);
+      const key = JSON.stringify(s);
+      if (key === last) return;
+      last = key;
+      onSnapshot(s);
+    };
+    onSnapshot({ context, state: "syncing", namespaces: [], pods: 0, workloads: 0 });
+    const first = setTimeout(send, 300);
+    const t = setInterval(send, 3000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  },
 };

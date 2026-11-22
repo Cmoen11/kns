@@ -106,9 +106,25 @@
 [data-rows="28"] { --k-h-row: 28px; }
 [data-mono="jetbrains"] { --k-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace; }
 
-/* Status hues: hardcoded, with the syntax hues below the only ones. Same for all themes. Glyphs and words only. */
-[data-modus="mork"] { --k-st-warn: #dfb162; --k-st-error: #ec8a80; }
-[data-modus="lys"]  { --k-st-warn: #734d00; --k-st-error: #a3342d; }
+/*
+ * Status hues ("støttefarger" for status, docs/ux.md §9.3 / §9.5): hardcoded, with the syntax hues
+ * below the only ones. Same for all themes. Glyphs, words, small badges and a faint row tint only;
+ * never a surface. Each is at least 4.5:1 on b1-b2 and 3:1 on b3-b4 in all six theme x mode blocks
+ * (worst case: ok 5.14 / 4.33 on b2 / b3 in Lys). OKLCH: ok L0.80 C0.13 h150 (Lys L0.44 h148),
+ * progress L0.78 C0.10 h245 (Lys L0.42 h250). info shares the progress hue; unknown is muted text.
+ * Colour never stands alone: the glyph shape and the word carry the state.
+ */
+[data-modus="mork"] { --k-st-warn: #dfb162; --k-st-error: #ec8a80; --k-st-ok: #7cd591; --k-st-progress: #7fbef3; }
+[data-modus="lys"]  { --k-st-warn: #734d00; --k-st-error: #a3342d; --k-st-ok: #006523; --k-st-progress: #0e4f86; }
+:root {
+  --k-st-info: var(--k-st-progress);
+  --k-st-unknown: var(--k-text-muted);
+  /* the faint row tint of failing rows (setting "Row tint"): mixed into the row's own surface */
+  --k-tint-error: color-mix(in srgb, var(--k-st-error) 9%, transparent);
+  --k-tint-warn: color-mix(in srgb, var(--k-st-warn) 6%, transparent);
+}
+/* setting "Status colours: quiet": only warn and error keep a hue, as before (src/status) */
+[data-status="quiet"] { --k-st-ok: var(--k-node); --k-st-progress: var(--k-node); }
 
 /*
  * Syntax hues [ours]: Tet has one hue per theme, too few to tell keys, strings, numbers and
@@ -148,6 +164,18 @@
 .cell[data-delta] .status-word,
 .cell[data-delta] .glyph,
 .line[data-match-current] .level { color: var(--k-text); }
+
+/* Status glyph hues (one rule for every glyph in the app). The word keeps --k-text-2 for ok and
+   progress: only the 8px node is coloured, so a healthy table stays calm. */
+.glyph[data-state="ok"]       { color: var(--k-st-ok); }
+.glyph[data-state="progress"] { color: var(--k-st-progress); }
+.glyph[data-state="warn"]     { color: var(--k-st-warn); }
+.glyph[data-state="error"]    { color: var(--k-st-error); }
+
+/* Failing-row tint (setting, default on): faint, under the row's own state colours; the cursor
+   and marked rows keep their surface (their b3/b4 step is the stronger signal). */
+[data-tint="on"] .row[data-tint="error"]:not([data-focus]):not([data-marked]) { background-image: linear-gradient(var(--k-tint-error), var(--k-tint-error)); }
+[data-tint="on"] .row[data-tint="warn"]:not([data-focus]):not([data-marked]) { background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
 
 @media (forced-colors: active) {
   :root { --k-focus: Highlight; --k-frame: CanvasText; --k-accent: Highlight; }

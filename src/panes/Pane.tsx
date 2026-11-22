@@ -155,7 +155,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
       <span className="pane-slot pane-labels t-label" ref={setLabels} />
       <span className="pane-slot pane-count t-ui" ref={setCount} />
       {watch && (
-        <span className="pane-watch" {...tip(watch.word, { reason: status.message })}>
+        <span className="pane-watch" data-watch={status.watch ?? undefined} {...tip(watch.word, { reason: status.message })}>
           <Nodelinje state={watch.glyph} />
           <span className="sr-only">{watch.word}</span>
         </span>

@@ -53,6 +53,8 @@ pub mod debug;
 pub mod pack;
 // H1 / H2 / H3
 pub mod mcp;
+// status colours: namespace health
+pub mod nshealth;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -212,6 +214,8 @@ pub fn run() {
             mcp::cmd::mcp_client_revoke,
             mcp::cmd::mcp_policy_set,
             mcp::cmd::mcp_audit_tail,
+            // status colours
+            nshealth::cmd::subscribe_ns_health,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

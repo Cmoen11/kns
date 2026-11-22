@@ -18,6 +18,15 @@ const MODES: readonly { value: Mode; label: string }[] = [
   { value: "lys", label: "Light" },
   { value: "mork", label: "Dark" },
 ];
+const STATUS_COLORS: readonly { value: "full" | "quiet"; label: string }[] = [
+  { value: "full", label: "Full" },
+  { value: "quiet", label: "Quiet" },
+];
+const ACTION_LOG: readonly { value: "all" | "writes" | "off"; label: string }[] = [
+  { value: "all", label: "Everything" },
+  { value: "writes", label: "Cluster writes" },
+  { value: "off", label: "Off" },
+];
 const ROWS: readonly { value: 20 | 28; label: string }[] = [
   { value: 20, label: "Compact 20" },
   { value: 28, label: "Roomy 28" },
@@ -106,6 +115,10 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[], name
     choice("mono", "Mono font", "logs, YAML, terminal", MONO, s.mono, (mono) => setSettings({ mono })),
     toggle("hints", "Key hints", "the hint row at the bottom", s.hints, (hints) => setSettings({ hints })),
     toggle("openBeside", "Open beside", "logs, describe, YAML and shells open in a pane next to the table", s.openBeside, (openBeside) => setSettings({ openBeside })),
+    choice("statusColors", "Status colours", "Full: ok and in-progress glyphs coloured too; Quiet: only warnings and errors", STATUS_COLORS, s.statusColors, (statusColors) => setSettings({ statusColors })),
+    toggle("rowTint", "Row tint", "a faint warn / error tint behind failing table rows", s.rowTint, (rowTint) => setSettings({ rowTint })),
+    toggle("nsHealth", "Namespace health", "badges with failing pods and degraded workloads per namespace (one cluster-wide watch)", s.nsHealth, (nsHealth) => setSettings({ nsHealth })),
+    choice("actionLog", "Action log", "what Recent in the activity panel records (never secret values)", ACTION_LOG, s.actionLog, (actionLog) => setSettings({ actionLog })),
 
     { type: "group", key: "g:keys", label: "Keys" },
     toggle("singleKeys", "Single-character keys", "off: only chords and named keys act", s.singleKeys, (singleKeys) => setSettings({ singleKeys })),

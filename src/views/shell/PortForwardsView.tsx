@@ -69,7 +69,7 @@ const Row = memo(function Row({ pane, index, f, focus, top, now, named }: RowPro
       )}
       <span className="pf-cell num truncate" role="cell">{remoteText(f)}</span>
       <span className="pf-cell pf-state truncate" role="cell" {...(broken || waiting ? tip(broken ? "Error" : "Waiting", { reason: f.message }) : undefined)}>
-        <Glyph state={broken ? "warn" : waiting ? "progress" : "ok"} />
+        <Glyph state={broken ? "error" : waiting ? "progress" : "ok"} />
         <span className={broken ? "status-word pf-broken" : waiting ? "status-word pf-waiting" : "status-word"}>{broken ? "Error" : waiting ? "Waiting" : "Active"}</span>
       </span>
       <span className="pf-cell pf-age muted num" role="cell">{ageText(now - (m?.at ?? f.startedAt))}</span>

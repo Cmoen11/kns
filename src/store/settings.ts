@@ -28,6 +28,10 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardClearSeconds: 60,
   logsStructured: true,
   agentForwardIdleMinutes: 15,
+  statusColors: "full",
+  rowTint: true,
+  nsHealth: true,
+  actionLog: "all",
 };
 
 const oneOf = <T,>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
@@ -73,6 +77,10 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
     clipboardClearSeconds: int(r.clipboardClearSeconds, 0, 600, d.clipboardClearSeconds),
     logsStructured: bool(r.logsStructured, d.logsStructured),
     agentForwardIdleMinutes: int(r.agentForwardIdleMinutes, 0, 1440, d.agentForwardIdleMinutes),
+    statusColors: oneOf(r.statusColors, ["full", "quiet"] as const, d.statusColors),
+    rowTint: bool(r.rowTint, d.rowTint),
+    nsHealth: bool(r.nsHealth, d.nsHealth),
+    actionLog: oneOf(r.actionLog, ["all", "writes", "off"] as const, d.actionLog),
   };
 }
 

@@ -128,3 +128,7 @@
 @container app (max-height: 480px) {
   .bottom-hints, .bottom-more { display: none; }
 }
+
+/* connection state in colour: live is quiet, reconnecting warns, offline is an error (word stays) */
+.bottom-conn[data-state="reconnecting"] .k-nodelinje { color: var(--k-st-warn); }
+.bottom-conn[data-state="offline"] .k-nodelinje { color: var(--k-st-error); }

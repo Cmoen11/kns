@@ -9,7 +9,7 @@ import { GLYPH_FOR, toasts, type Toast } from "./toast";
 
 const ToastItem = memo(function ToastItem({ t, ownsUndoKey }: { t: Toast; ownsUndoKey: boolean }) {
   return (
-    <div className="k-toast k-overlay" role={t.kind === "error" ? "alert" : "status"}>
+    <div className="k-toast k-overlay" data-kind={t.kind} role={t.kind === "error" ? "alert" : "status"}>
       <Glyph state={GLYPH_FOR[t.kind]} />
       <span className="k-toast-text t-body selectable">{t.text}</span>
       {t.undo && (

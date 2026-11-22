@@ -7,5 +7,6 @@ export * from "./diag";
 export * from "./diff";
 export * from "./events";
 export * from "./fwd";
+export * from "./health";
 export * from "./logs";
 export * from "./pack";

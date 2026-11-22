@@ -297,6 +297,14 @@ export interface Settings {
   logsStructured: boolean;
   /** agent-owned forwards stop after this many idle minutes (0 = never; plan-features §5.5) */
   agentForwardIdleMinutes: number;
+  /** status hues: full colours ok/progress glyphs too; quiet keeps only warn and error (src/status) */
+  statusColors: "full" | "quiet";
+  /** faint tint behind failing table rows */
+  rowTint: boolean;
+  /** namespace health badges in the context sidebar and the titlebar summary (a cluster-wide watch) */
+  nsHealth: boolean;
+  /** what the Recent action log records: everything, cluster writes only, or nothing */
+  actionLog: "all" | "writes" | "off";
 }
 
 export type NsSlot = { name: string; pinned: boolean } | null;

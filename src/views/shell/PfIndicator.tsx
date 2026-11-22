@@ -13,7 +13,7 @@ export function PfIndicator() {
   if (count === 0) return null;
   return (
     <button type="button" className="pf-indicator t-ui" tabIndex={-1} {...actionTip("pf.open", "Port-forwards")} aria-label={`Port-forwards, ${count}`} onMouseDown={keepFocus} onClick={() => engine.run("pf.open", { source: "pointer" })}>
-      {broken && <Glyph state="warn" />}
+      {broken && <Glyph state="error" />}
       pf {count}
     </button>
   );

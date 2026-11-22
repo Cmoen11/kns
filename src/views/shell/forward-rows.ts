@@ -22,7 +22,7 @@ export interface ForwardRowOptions {
   stopSet: (id: string, name: string) => unknown;
 }
 
-const glyphOf = (f: Forward): GlyphState => (f.status === "error" ? "warn" : f.status === "waiting" ? "progress" : "ok");
+const glyphOf = (f: Forward): GlyphState => (f.status === "error" ? "error" : f.status === "waiting" ? "progress" : "ok");
 
 /** One forward. */
 export function forwardRow(f: Forward, o: ForwardRowOptions): PanelRow {
@@ -62,7 +62,7 @@ export function forwardPanelRows(list: readonly Forward[], o: ForwardRowOptions)
       section: "forwards",
       label: `dev set ${name}`,
       detail: `${fs.length} forward${fs.length === 1 ? "" : "s"}${waiting ? " · waiting" : ""} · x stops the set`,
-      glyph: bad ? "warn" : waiting ? "progress" : "ok",
+      glyph: bad ? "error" : waiting ? "progress" : "ok",
       activate: () => o.openSet(id),
       stop: () => o.stopSet(id, name),
     });

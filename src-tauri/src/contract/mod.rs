@@ -8,6 +8,7 @@ pub mod diag;
 pub mod diff;
 pub mod events;
 pub mod fwd;
+pub mod health;
 pub mod logs;
 pub mod pack;
 
@@ -18,6 +19,7 @@ pub use diag::*;
 pub use diff::*;
 pub use events::*;
 pub use fwd::*;
+pub use health::*;
 pub use logs::*;
 pub use pack::*;
 

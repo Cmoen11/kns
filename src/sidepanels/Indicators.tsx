@@ -39,7 +39,7 @@ export function ActivityToggle() {
   const state = useActionState("activity.toggle");
   return (
     <button type="button" className="side-toggle t-ui" tabIndex={-1} onMouseDown={keepFocus} aria-pressed={shown} {...actionTip("activity.toggle", "Activity", state.reason)} aria-label={`Activity, ${total} live`} onClick={() => engine.run("activity.toggle", { source: "pointer" })}>
-      {broken && <Glyph state="warn" />}
+      {broken && <Glyph state="error" />}
       {total > 0 && <span className="num">{total}</span>}
       <PanelIcon side="right" open={shown} />
     </button>
@@ -61,7 +61,7 @@ export function ActivityIndicator() {
   const parts: [string, number][] = [["pf", c.forwards], ["sh", c.sessions], ["log", c.logs], ["op", c.operations]];
   return (
     <button type="button" className="side-indicator t-ui" tabIndex={-1} onMouseDown={keepFocus} {...actionTip("activity.focus", "Show activity")} aria-label={`Activity, ${c.total} live`} onClick={() => engine.run("activity.focus", { source: "pointer" })}>
-      {c.broken && <Glyph state="warn" />}
+      {c.broken && <Glyph state="error" />}
       {parts
         .filter(([, n]) => n > 0)
         .map(([word, n]) => (

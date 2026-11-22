@@ -106,8 +106,6 @@
   color: var(--k-node);
 }
 .side-gutter[data-current]::after { content: ""; width: var(--k-glyph-quiet); height: var(--k-glyph-quiet); margin-right: var(--k-luft-05); background: var(--k-mark); }
-.side-gutter .glyph[data-state="warn"] { color: var(--k-st-warn); }
-.side-gutter .glyph[data-state="error"] { color: var(--k-st-error); }
 .side-row[data-focus] .side-gutter .glyph { color: var(--k-text); }
 
 .side-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -156,7 +154,5 @@
 .side-toggle:hover, .side-toggle[aria-pressed="true"] { color: var(--k-text); }
 .side-toggle:hover { background: var(--k-row-marked); }
 .side-toggle:active { background: var(--k-row-focus); }
-.side-toggle .glyph { color: var(--k-st-warn); }
 .side-indicator { display: inline-flex; align-items: center; gap: var(--k-luft-15); color: inherit; }
 .side-indicator:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
-.side-indicator .glyph { color: var(--k-st-warn); }

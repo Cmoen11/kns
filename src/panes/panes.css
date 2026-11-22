@@ -150,3 +150,8 @@ button.pane-crumb-pick:hover { text-decoration: none; }
 .stub-row { display: flex; gap: var(--k-luft-2); height: var(--k-h-row); align-items: center; padding-inline: var(--k-luft-15); color: var(--k-text-2); white-space: nowrap; }
 .stub-row > span { overflow: hidden; text-overflow: ellipsis; }
 .stub-note { flex: none; padding: var(--k-luft-05) var(--k-luft-15); color: var(--k-text-muted); }
+
+/* watch state in colour (docs/ux.md §9.6): live stays the quiet node colour; trouble takes a status hue, the shape and the tooltip word still carry it */
+.pane-watch[data-watch="reconnecting"] .k-nodelinje, .pane-watch[data-watch="forbidden"] .k-nodelinje { color: var(--k-st-warn); }
+.pane-watch[data-watch="syncing"] .k-nodelinje { color: var(--k-st-progress); }
+.pane-watch[data-watch="error"] .k-nodelinje { color: var(--k-st-error); }

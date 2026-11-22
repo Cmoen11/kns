@@ -13,6 +13,7 @@ import type {
   DiffBackend,
   EventsBackend,
   FwdBackend,
+  HealthBackend,
   LogsBackend,
   PackBackend,
 } from "./contract";
@@ -309,4 +310,5 @@ export type Backend = BaseBackend &
   DebugBackend &
   PackBackend &
   AgentsBackend &
-  EventsBackend;
+  EventsBackend &
+  HealthBackend;
