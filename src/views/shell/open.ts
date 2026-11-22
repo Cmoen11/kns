@@ -121,7 +121,8 @@ export async function reconnect(pane: PaneId | null = focusedPane()): Promise<vo
     return;
   }
   if (overLimit()) return;
-  const ref = view.target.by === "object" ? view.target.ref : getSelection(view.target.pane).focused;
+  // §8.3: never a cursor of a pane in another context
+  const ref = view.target.by === "object" ? view.target.ref : paneContext(view.target.pane) === paneContext(pane) ? getSelection(view.target.pane).focused : null;
   if (!ref) {
     if (view.target.by === "paneSelection") flash(`waiting for a selection in pane ${paneIndex(view.target.pane) || "?"}`);
     return;

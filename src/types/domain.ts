@@ -232,6 +232,8 @@ export interface SavedLayout {
   views: Record<PaneId, ViewState>;
   focused: PaneId;
   links: Record<PaneId, { source: PaneId; follow: boolean }>;
+  /** §8.3: the kube context of each pane that had its own; recalled in another window context, a pane named here keeps it */
+  contexts?: Record<PaneId, string>;
 }
 
 /** Canonical chord string, see src/keys/chord.ts: 'Ctrl+K', 'g', 'Shift+Space', 'leader'. */

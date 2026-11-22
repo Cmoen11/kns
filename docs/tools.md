@@ -61,6 +61,8 @@ Every view lives in a pane. Split, zoom, move, close, and open anything beside t
 - **Keys:** `+` before a key opens its view beside instead of in place (`+ d` = describe to the right). `leader r` / `leader d` split, `leader z` zooms, `Mod+W` closes, `leader o` closes the others, `leader m` moves.
 - **Commands:** `:split r`, `:split d`, `:close`, `:only`.
 - **Mouse:** split, zoom and close buttons in each pane header; `Ctrl+click` on a row or a button opens beside; drag a divider to resize.
+- **Panes in other contexts:** in the context picker (`Mod+Shift+K`) `Ctrl+Enter` opens the focused pane's view beside it in the picked context (`Alt+Enter`: below); `leader C` (`:pane ctx`) changes only the focused pane's context; `:pods @staging` opens staging's pods in the pane. While more than one context is on screen each pane header starts with its context, a protected context's pane is underlined, and the titlebar shows the focused pane's context. Reads, permissions, confirms (protected = type the name) and the action log follow each pane's context.
+- **Example:** `:deploy`, then `Mod+Shift+K`, type `staging`, `Ctrl+Enter`: the same Deployments list of staging opens to the right.
 
 <a id="logs"></a>
 ### Logs

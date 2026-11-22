@@ -94,10 +94,10 @@ const entries: ToolEntry[] = [
     summary: "Split, zoom, move and close panes; open anything beside the current one",
     help: {
       answers: "Every view lives in a pane. Press `+` before a key to open its view beside the current pane instead of in place.",
-      example: "`+ d` on a pod row: describe opens to the right and follows the cursor.",
+      example: "`+ d` on a pod row: describe opens to the right and follows the cursor. In the context picker, `Ctrl+Enter` opens the same view beside it in another context (staging next to prod).",
     },
-    actions: ["pane.splitRight", "pane.splitDown", "pane.zoom", "pane.close", "pane.closeOthers", "pane.moveMode"],
-    commands: [":split r", ":split d", ":close", ":only"],
+    actions: ["pane.splitRight", "pane.splitDown", "pane.zoom", "pane.close", "pane.closeOthers", "pane.moveMode", "context.pickPane"],
+    commands: [":split r", ":split d", ":close", ":only", ":pane ctx"],
     try: { action: "pane.splitRight", needs: "none" },
   }),
   tool({

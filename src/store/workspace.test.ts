@@ -443,3 +443,17 @@ describe("pane context (§8.3)", () => {
     expect(W.sanitizeWorkspace(own, "default")!.panes[a].context).toBeUndefined();
   });
 });
+
+describe("follow across contexts (§8.3)", () => {
+  it("leader f refuses a source in another context, and followers stay in their context", () => {
+    const { ids, ws } = start();
+    const a = ws.focused;
+    const r = W.openBeside(ws, a, doc("web"), "right", ids, { context: "staging" });
+    const t = W.toggleFollow(r.ws, r.pane!);
+    expect(t.error).toBe("the source pane is in another context");
+    expect(t.ws.panes[r.pane!].link?.follow).toBe(false);
+    // a stale follow link to a pane in another context is not a follower
+    const forced = { ...r.ws, panes: { ...r.ws.panes, [r.pane!]: { ...r.ws.panes[r.pane!], link: { source: a, follow: true } } } };
+    expect(W.followers(forced, a)).toEqual([]);
+  });
+});

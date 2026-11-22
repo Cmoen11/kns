@@ -9,7 +9,7 @@
 import type { ObjectRef, PaneId, ViewKind } from "../types";
 import { getWorkspace } from "./layout";
 import { getSelection, onAnySelection, type PaneSelection } from "./selection";
-import { currentView } from "./workspace";
+import { contextOfPane, currentView } from "./workspace";
 
 export interface CurrentObject {
   /** the pane whose cursor it is */
@@ -129,5 +129,8 @@ export function currentObject(): CurrentObject | null {
   const ws = getWorkspace();
   for (const id of [...cache.keys()]) if (!ws?.panes[id]) cache.delete(id);
   if (lastTable && !ws?.panes[lastTable]) lastTable = null;
-  return resolveCurrent({ focused: ws?.focused ?? null, selection: getSelection, entry: entryOf, cache, lastTable });
+  // §8.3: the last table only counts when it shows the focused pane's context; "this pod" of
+  // another cluster would be handed to :pack, the hub or an agent under the wrong context
+  const sameContext = ws && lastTable ? contextOfPane(ws, lastTable) === contextOfPane(ws, ws.focused) : false;
+  return resolveCurrent({ focused: ws?.focused ?? null, selection: getSelection, entry: entryOf, cache, lastTable: sameContext ? lastTable : null });
 }

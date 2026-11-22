@@ -1,7 +1,7 @@
 // Shell and attach view (docs/ux.md §13.4). The component is only the terminal's parking spot: the
 // Terminal and its exec live in ./sessions and outlive this component.
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { LAYERS, paneIndex, PaneSlot, PaneToolbar, setPaneStatus, useScopeLayer, useSelection, type ViewProps } from "../../foundation";
+import { LAYERS, paneIndex, PaneSlot, PaneToolbar, setPaneStatus, usePaneContext, useScopeLayer, useSelection, type ViewProps } from "../../foundation";
 import { BarInput, EmptyState, keepFocus, Keys, runAction, usePaneId, type ToolbarItem } from "../../ui";
 import { debounce } from "./bytes";
 import { attach, blurSession, fitSession, focusSession } from "./sessions";
@@ -45,9 +45,13 @@ function Reconnect({ label }: { label: string }) {
 }
 
 /** A shell view with no session behind it: restored from a saved workspace, reopened, or never started. */
-function NotConnected({ view }: ViewProps<"shell" | "attach">) {
+function NotConnected({ pane, view }: ViewProps<"shell" | "attach">) {
   const source = view.target.by === "paneSelection" ? view.target.pane : null;
-  const waiting = useSelection(source ?? "").focused === null && source !== null;
+  // §8.3: a source pane in another context never provides the target
+  const sourceCtx = usePaneContext(source ?? pane);
+  const ownCtx = usePaneContext(pane);
+  const sel = useSelection(source ?? "");
+  const waiting = source !== null && (sourceCtx !== ownCtx || sel.focused === null);
   if (waiting) return <EmptyState compact>waiting for a selection in pane {paneIndex(source) || "?"}</EmptyState>;
   return (
     <EmptyState compact>

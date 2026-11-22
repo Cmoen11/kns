@@ -420,6 +420,8 @@ export function toggleFollow(ws: Workspace, id: PaneId): OpResult {
   const kind = currentView(p).kind;
   if (kind === "shell" || kind === "attach") return { ws, error: "a shell cannot follow" };
   if (!p.link || p.link.source === null || !ws.panes[p.link.source]) return { ws, error: "this pane has no source pane" };
+  // §8.3: the source's cursor names objects of another cluster
+  if (contextOfPane(ws, id) !== contextOfPane(ws, p.link.source)) return { ws, error: "the source pane is in another context" };
   return { ws: setPane(ws, { ...p, link: { ...p.link, follow: !p.link.follow } }), pane: id };
 }
 
@@ -449,7 +451,8 @@ export function setPaneContext(ws: Workspace, id: PaneId, context: string, view?
 /** The panes that follow `source` right now. */
 export function followers(ws: Workspace, source: PaneId): PaneId[] {
   const out: PaneId[] = [];
-  for (const p of Object.values(ws.panes)) if (p.link?.source === source && p.link.follow) out.push(p.id);
+  const ctx = contextOfPane(ws, source);
+  for (const p of Object.values(ws.panes)) if (p.link?.source === source && p.link.follow && contextOfPane(ws, p.id) === ctx) out.push(p.id);
   return out;
 }
 

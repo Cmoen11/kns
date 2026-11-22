@@ -3,7 +3,7 @@
 // configuration, header labels, the search bar and the jump control.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
-  backend, engine, getSelection, paneIndex, PaneSlot, PaneToolbar, patchView, replaceView, setPaneStatus, subscribeSelection, usePaneContext, type ViewProps,
+  backend, engine, getSelection, paneIndex, PaneSlot, PaneToolbar, patchView, replaceView, setPaneStatus, subscribeSelection, paneContext, usePaneContext, type ViewProps,
 } from "../../foundation";
 import { getSettings } from "../../store/settings";
 import type { LogSince, PaneId } from "../../types";
@@ -98,6 +98,8 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
   useEffect(() => {
     if (!sourcePane) return;
     const resolve = () => {
+      // §8.3: a source pane in another context names objects of another cluster: keep waiting
+      if (paneContext(sourcePane) !== paneContext(pane)) return;
       const ref = getSelection(sourcePane).focused;
       if (!ref) return;
       replaceView(pane, (v) => (v.kind === "logs" && v.target.by === "paneSelection" ? { ...v, target: { by: "object", ref } } : v));

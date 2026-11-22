@@ -143,3 +143,21 @@ describe("isLayoutUnedited", () => {
     expect(isLayoutUnedited(cursor, l)).toBe(true);
   });
 });
+
+describe("layouts and pane contexts (§8.3)", () => {
+  it("a pane saved in its own context comes back in it", () => {
+    const ws = workspace();
+    const mixed: Workspace = { ...ws, panes: { ...ws.panes, b: { ...ws.panes.b, context: "staging" } } };
+    const l = toSavedLayout(mixed, "L1", "prod | staging");
+    expect(l.contexts).toEqual({ b: "staging" });
+    expect(toSavedLayout(ws, "L2", "plain").contexts).toBeUndefined();
+    const [back] = sanitizeLayouts(JSON.parse(JSON.stringify([l])));
+    expect(back.contexts).toEqual({ b: "staging" });
+    let n = 0;
+    const again = fromSavedLayout(back, "default", () => `x${++n}`);
+    expect(Object.values(again.panes).filter((p) => p.context === "staging")).toHaveLength(1);
+    // recalled in the window's own context of that pane: stored as the workspace's own
+    const inStaging = fromSavedLayout(back, "staging", () => `y${++n}`);
+    expect(Object.values(inStaging.panes).some((p) => p.context !== undefined)).toBe(false);
+  });
+});
