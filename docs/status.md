@@ -85,7 +85,7 @@ Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test` (the stdio
 
 ## Status colours, namespace health, action log (integrated 2026-11-22)
 
-Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, and in the mock in a browser. No real-cluster run of these is recorded yet.
+Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`. No click-through in the mock and no real-cluster run is recorded; the titlebar summary and row tint do render in the mock (README screenshots).
 
 - **Status colours:** one palette for state in every theme and mode (ok, in progress, warning, error, unknown), glyph and word always carry the state too; READY/RESTARTS heat; faint tint behind failing rows; Full or Quiet setting.
 - **Namespace health:** a badge per namespace in the context sidebar, a total on "all namespaces", a titlebar summary ("3 failing"); `!` on a namespace row opens its faults view, `s` sorts problems first, `:faults [namespace]`. Counted in Rust from one cluster-wide watch per connected context.
