@@ -108,8 +108,8 @@ function ordersReport(): EnvReport {
       secret("DB_PASSWORD", "secret/orders-db:password"),
       secret("PRICING_API_KEY", "secret/orders-keys:PRICING_API_KEY"),
       secret("SHIPPING_TOKEN", "secret/orders-keys:SHIPPING_TOKEN"),
-      secret("VW_CLIENT_SECRET", "secret/orders-keys:VW_CLIENT_SECRET"),
-      secret("OWM_API_KEY", "secret/orders-keys:OWM_API_KEY"),
+      secret("OAUTH_CLIENT_SECRET", "secret/orders-keys:OAUTH_CLIENT_SECRET"),
+      secret("MAPS_API_KEY", "secret/orders-keys:MAPS_API_KEY"),
       secret("PAYMENT_PASSWORD", "secret/orders-keys:PAYMENT_PASSWORD"),
     ],
     deps: [

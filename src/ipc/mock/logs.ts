@@ -43,8 +43,8 @@ export const TEMPLATES: readonly Template[] = [
   (r) => {
     const trace = hexOf(r, 16);
     return {
-      text: `{"level":"error","msg":"request failed","traceId":"${trace}","status":500,"path":"/api/charge"}`,
-      level: "error", msg: "request failed", fields: [["traceId", trace], ["status", "500"], ["path", "/api/charge"]],
+      text: `{"level":"error","msg":"request failed","traceId":"${trace}","status":500,"path":"/api/checkout"}`,
+      level: "error", msg: "request failed", fields: [["traceId", trace], ["status", "500"], ["path", "/api/checkout"]],
     };
   },
   (r) => {
