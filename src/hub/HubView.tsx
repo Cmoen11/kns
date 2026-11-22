@@ -35,6 +35,9 @@ const subscribeCatalog = (fn: () => void) => {
 };
 const useCatalogVersion = () => useSyncExternalStore(subscribeCatalog, () => catalogVersion);
 
+/** Joins bindings into one string for a store selector; "|" is itself a key (favourites). */
+const SEP = "\u0001";
+
 /** The first key of a tool's first built action that has one. */
 function firstBinding(t: ToolEntry, bindingsFor: (id: ActionId) => Binding[]): Binding | undefined {
   for (const id of t.actions) {
@@ -105,10 +108,10 @@ function FilterBar({ value, onChange }: { value: string; onChange: (v: string) =
 }
 
 function ActionKeys({ id }: { id: ActionId }) {
-  const bindings = useEngineValue((e) => e.bindingsFor(id).map((b) => b.join(" ")).join("|"));
+  const bindings = useEngineValue((e) => e.bindingsFor(id).map((b) => b.join(" ")).join(SEP));
   const def = registry.get(id);
   if (!def?.built) return null;
-  const list = bindings ? bindings.split("|").map((b) => b.split(" ")) : [];
+  const list = bindings ? bindings.split(SEP).map((b) => b.split(" ")) : [];
   return (
     <li className="hub-how-row">
       <span className="hub-how-label">{def.label}</span>
@@ -280,9 +283,9 @@ export default function HubView({ pane, view, focused }: ViewProps<"hub">) {
   const current = index >= 0 ? (rows[index] as Extract<HubRow, { type: "item" }>).tool : undefined;
 
   // one subscription for every row's key chip
-  const keySig = useEngineValue((e) => TOOLS.map((t) => firstBinding(t, (id) => e.bindingsFor(id))?.join(" ") ?? "").join("|"));
+  const keySig = useEngineValue((e) => TOOLS.map((t) => firstBinding(t, (id) => e.bindingsFor(id))?.join(" ") ?? "").join(SEP));
   const bindings = useMemo(() => {
-    const parts = keySig.split("|");
+    const parts = keySig.split(SEP);
     return new Map<ToolId, Binding | undefined>(TOOLS.map((t, i) => [t.id, parts[i] ? (parts[i].split(" ") as Binding) : undefined]));
   }, [keySig]);
 

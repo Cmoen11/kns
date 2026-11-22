@@ -45,7 +45,7 @@ An action that is not built has no handler: it is absent from hints, palette, he
 
 ### Feature wave 1 (`docs/plan-features.md`, integrated 2026-11-22, mock only)
 
-Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, and by clicking through the mock in a browser. **Nothing of wave 1 has run against a real cluster or inside the Tauri webview yet**; the test script for namespace `kns-spike` is in plan-features §6.5.
+Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, and by clicking through the mock in a browser. In the Windows release build against a real cluster (namespace `kns-spike`) only this was run: Tools hub, `W` on a crash-looping pod, a Service forward surviving a rollout restart, the env view of a Deployment, and the MCP server (401 without token, 403 with `Origin`, `get_status`, `explain_why`, masked Secret from `get_object`). The rest of the script in plan-features §6.5 is still open.
 
 - **Tools hub** (`Ctrl/⌘+Shift+H`, `leader g`, `:tools`, titlebar button) with every tool, its keys, mouse paths, live status, "Try it" and `docs/tools.md`.
 - **Debug:** `:why` (`W`) for pods, workloads and Services with evidence you can follow; crash card columns in the containers view.
