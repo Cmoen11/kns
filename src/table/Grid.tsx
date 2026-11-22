@@ -34,34 +34,98 @@ export function Grid({ model, source, focused, visible }: GridProps) {
   useSyncExternalStore(model.subscribe, model.getVersion);
   const prefs = usePrefs(source.prefsKey);
   const rowH = useSettings((s) => s.rowHeight);
+  const view = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  // w: the scroller's client width; h: the height the table may use; bar: the horizontal scrollbar
+  const [size, setSize] = useState({ w: 0, h: 0, bar: 0 });
   const [now, setNow] = useState(() => Date.now());
 
+  // The viewport ends on a row edge: the scroller is the header plus a whole number of rows (plus
+  // its horizontal scrollbar), so the last row is never cut. What is left over (< one row) stays
+  // empty below it.
+  const fullRows = Math.floor((size.h - HEADER_H - size.bar) / rowH);
   model.rowH = rowH;
-  model.viewH = Math.max(0, size.h - HEADER_H);
+  model.viewH = fullRows >= 1 ? fullRows * rowH : Math.max(0, size.h - HEADER_H - size.bar);
   const d = model.derive(source, prefs, size.w, now);
   const { order, fit } = d;
 
   // one ResizeObserver per pane, coalesced per frame (§12.1)
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el) return;
+    const box = view.current;
+    if (!el || !box) return;
     model.el = el;
-    setSize({ w: el.clientWidth, h: el.clientHeight });
+    // the height comes from the wrapper (the scroller's own height is the snapped one), the width
+    // from the scroller (without its vertical scrollbar)
+    const measure = () => ({ w: el.clientWidth, h: box.clientHeight, bar: el.offsetHeight - el.clientHeight });
+    setSize(measure());
     let frame = 0;
     const ro = new ResizeObserver(() => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        setSize((s) => (s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
+        const m = measure();
+        setSize((s) => (s.w === m.w && s.h === m.h && s.bar === m.bar ? s : m));
       });
     });
+    ro.observe(box);
     ro.observe(el);
     return () => {
       ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
       model.el = null;
+    };
+  }, [model]);
+
+  // Scrolling moves by whole rows, so the viewport starts and ends on a row edge. The wheel steps
+  // rows at once (no smooth-scroll animation, §16; pixel deltas of a trackpad add up to rows), and
+  // whatever else scrolls (the scrollbar, autoscroll, touch) settles on a row when it ends. CSS
+  // scroll snap cannot do this: it snaps to rendered rows only, and the list is virtualized.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    let acc = 0;
+    const aligned = (top: number) => Math.max(0, Math.min(Math.round(top / model.rowH) * model.rowH, el.scrollHeight - el.clientHeight));
+    const onWheel = (e: WheelEvent) => {
+      // sideways, zoom and Shift+wheel stay native
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (el.scrollHeight <= el.clientHeight) return;
+      e.preventDefault();
+      const h = model.rowH;
+      const px = e.deltaMode === 1 ? e.deltaY * h : e.deltaMode === 2 ? e.deltaY * Math.max(h, model.viewH - h) : e.deltaY;
+      if (acc !== 0 && Math.sign(px) !== Math.sign(acc)) acc = 0;
+      acc += px;
+      const rows = Math.trunc(acc / h);
+      if (rows === 0) return;
+      acc -= rows * h;
+      const top = aligned(el.scrollTop + rows * h);
+      if (top !== el.scrollTop) el.scrollTop = top;
+    };
+    let settled = -1;
+    const onScrollEnd = () => {
+      const top = aligned(el.scrollTop);
+      // the tolerance covers device-pixel rounding under zoom; never set the same target twice
+      if (Math.abs(top - el.scrollTop) < 1 || top === settled) return;
+      settled = top;
+      el.scrollTop = top;
+    };
+    // a webview without `scrollend` (WKWebView before Safari 26): settle once scrolling has been idle
+    const native = "onscrollend" in window;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      if (Math.abs(el.scrollTop - settled) >= 1) settled = -1;
+      if (native) return;
+      clearTimeout(idle);
+      idle = setTimeout(onScrollEnd, 120);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    if (native) el.addEventListener("scrollend", onScrollEnd);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      clearTimeout(idle);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("scrollend", onScrollEnd);
+      el.removeEventListener("scroll", onScroll);
     };
   }, [model]);
 
@@ -187,11 +251,14 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     const hit = rowAt(e);
     if (!hit) return;
     e.preventDefault();
+    const ns = hit.el.querySelector("[data-ns]")?.getAttribute("data-ns") ?? null;
+    const at = { x: e.clientX, y: e.clientY };
+    // a right-click on an unmarked row acts on that row: the marks are dropped first and come back
+    // when the menu closes without a pick, however it closes (the menu reports every such close)
     const kept = model.markedRefs().length > 0 && !model.marks.has(hit.uid) ? new Set(model.marks) : null;
     if (kept) model.clearMarks();
     const restore = kept ? () => model.restoreMarks(kept) : undefined;
-    const ns = hit.el.querySelector("[data-ns]")?.getAttribute("data-ns") ?? null;
-    if (!model.point(hit.uid) || !openMenu({ at: { x: e.clientX, y: e.clientY }, items: rowMenu(ns), pane, onCancel: restore })) restore?.();
+    if (!model.point(hit.uid) || !openMenu({ at, items: rowMenu(ns), pane, onCancel: restore })) restore?.();
   };
   // the one row action bar follows the pointer; the hovered row keeps its hover look under the bar
   const hover = (el: Element | null) => {
@@ -245,7 +312,9 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     } else if (filtered) {
       empty = (
         <EmptyState compact={compact} title="No matches">
-          {d.total} {source.resource} hidden by the filter. <ActionHint action="filter.clear" label="remove the last chip" />
+          {d.total} {source.resource} hidden by the filter.{" "}
+          {/* while the input is open Esc drops what is typed; after that it removes the last chip */}
+          {model.filter.open ? <ActionHint action="filter.cancel" label="cancel the filter" /> : <ActionHint action="filter.clear" label="remove the last chip" />}
         </EmptyState>
       );
     } else {
@@ -292,69 +361,76 @@ export function Grid({ model, source, focused, visible }: GridProps) {
       </PaneSlot>
       <PaneSlot name="count">{markedCount > 0 ? `${markedCount} marked` : source.synced ? `${order.length}/${d.total}` : ""}</PaneSlot>
 
-      <div
-        className="tbl-scroll"
-        ref={scroller}
-        role="grid"
-        aria-rowcount={order.length + 1}
-        aria-multiselectable={source.marks}
-        onScroll={(e) => {
-          model.scrollTop = e.currentTarget.scrollTop;
-        }}
-      >
-        {fit.cols.length > 0 && (
-          <Header
-            model={model}
-            cols={fit.cols}
-            sort={d.sort}
-            selected={model.selectedCol}
-            width={width}
-            kind={source.kind}
-            wide={source.wide}
-            marks={source.marks && order.length > 0}
-            marked={markedCount === 0 ? 0 : markedCount >= order.length ? 2 : 1}
-          />
-        )}
-        {empty ? (
-          <div className="tbl-empty">{empty}</div>
-        ) : (
-          <div
-            className="tbl-body"
-            style={{ height: order.length * rowH, width }}
-            onClick={onClick}
-            onDoubleClick={onDoubleClick}
-            onAuxClick={onAuxClick}
-            onContextMenu={onContextMenu}
-            onMouseOver={onMouseOver}
-            onMouseLeave={onMouseLeave}
-          >
-            {items.map((it) => {
-              const uid = order[it.index];
-              const row = uid === undefined ? undefined : d.rows.get(uid);
-              if (!row) return null;
-              return (
-                <TableRow
-                  key={uid}
-                  row={row}
-                  cols={fit.cols}
-                  ctx={d.ctx}
-                  matcher={d.matcher}
-                  index={it.index}
-                  top={it.index * rowH}
-                  width={width}
-                  cursor={uid === d.cursor}
-                  marked={marks.has(uid)}
-                  held={uid === d.held}
-                  stale={source.stale}
-                  appended={it.index === firstAppended}
-                  delta={model.deltaOf(uid)}
-                />
-              );
-            })}
-            {/* after the rows: it paints over them, and under the sticky header */}
-            <RowBar ref={bar} model={model} pane={pane} width={size.w} rowH={rowH} />
-          </div>
-        )}
+      <div className="tbl-view" ref={view}>
+        <div
+          className="tbl-scroll"
+          ref={scroller}
+          style={order.length > 0 && fullRows >= 1 ? { height: HEADER_H + fullRows * rowH + size.bar } : undefined}
+          role="grid"
+          aria-rowcount={order.length + 1}
+          aria-multiselectable={source.marks}
+          onScroll={(e) => {
+            model.scrollTop = e.currentTarget.scrollTop;
+          }}
+        >
+          {/* before the server's columns arrive only the synthetic ones exist (NAMESPACE, CPU, MEM):
+              an empty header bar then, so no column shows up just to move a moment later */}
+          {source.columns.length === 0 && !source.synced ? (
+            <div className="tbl-head" role="row" aria-rowindex={1} style={{ width }} />
+          ) : fit.cols.length > 0 ? (
+            <Header
+              model={model}
+              cols={fit.cols}
+              sort={d.sort}
+              selected={model.selectedCol}
+              width={width}
+              kind={source.kind}
+              wide={source.wide}
+              marks={source.marks && order.length > 0}
+              marked={markedCount === 0 ? 0 : markedCount >= order.length ? 2 : 1}
+            />
+          ) : null}
+          {empty ? (
+            <div className="tbl-empty">{empty}</div>
+          ) : (
+            <div
+              className="tbl-body"
+              style={{ height: order.length * rowH, width }}
+              onClick={onClick}
+              onDoubleClick={onDoubleClick}
+              onAuxClick={onAuxClick}
+              onContextMenu={onContextMenu}
+              onMouseOver={onMouseOver}
+              onMouseLeave={onMouseLeave}
+            >
+              {items.map((it) => {
+                const uid = order[it.index];
+                const row = uid === undefined ? undefined : d.rows.get(uid);
+                if (!row) return null;
+                return (
+                  <TableRow
+                    key={uid}
+                    row={row}
+                    cols={fit.cols}
+                    ctx={d.ctx}
+                    matcher={d.matcher}
+                    index={it.index}
+                    top={it.index * rowH}
+                    width={width}
+                    cursor={uid === d.cursor}
+                    marked={marks.has(uid)}
+                    held={uid === d.held}
+                    stale={source.stale}
+                    appended={it.index === firstAppended}
+                    delta={model.deltaOf(uid)}
+                  />
+                );
+              })}
+              {/* after the rows: it paints over them, and under the sticky header */}
+              <RowBar ref={bar} model={model} pane={pane} width={size.w} rowH={rowH} />
+            </div>
+          )}
+        </div>
       </div>
       {markedCount > 0 && (
         <div className="tbl-bulk" role="group" aria-label="Marked rows">

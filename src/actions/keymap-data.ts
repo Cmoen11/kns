@@ -75,7 +75,7 @@ function rows() {
     a("messages.open", "global", "", "errors", { command: "errors" }),
     a("conn.reconnect", "global", "F5", "reconnect", { command: "reconnect" }),
     a("hints.toggle", "global", "Mod+E", "toggle hints"),
-    a("settings.open", "global", "Mod+,", "settings", { menu: "App/Settings" }),
+    a("settings.open", "global", "Mod+,", "settings", { command: "settings", menu: "App/Settings" }),
     a("ui.zoomIn", "global", "Mod++", "zoom in"),
     a("ui.zoomOut", "global", "Mod+-", "zoom out"),
     a("ui.zoomReset", "global", "Mod+0", "reset zoom"),
@@ -303,8 +303,13 @@ function rows() {
     // Vim keys in the doc editors (src/views/doc). The `vim` scope is a layer that is live while a
     // vim editor has DOM focus: plain keys go to vim, these two hand over keys the app would keep.
     (g("Vim"), a("app.vim", "global", "", "vim keys on|off", { command: "vim" })),
-    a("vim.escape", "vim", "Esc", "vim: leave mode", { when: "editing, or vim is in insert or visual mode or has pending keys" }),
-    a("vim.keys", "vim", "Ctrl+R | Ctrl+D | Ctrl+U | Ctrl+O | Ctrl+B | Ctrl+F | Ctrl+W", "vim: redo, scroll, jump back, delete word", { repeat: true }),
+    a("vim.escape", "vim", "Esc", "vim: leave mode", { when: "vim is in insert or visual mode or has pending keys, or the edit has unsaved changes" }),
+    // Windows: Ctrl+B (sidebar) and Ctrl+F (search) stay the app's, and Ctrl+W is vim's only while
+    // typing (vimTakesChord in src/views/doc/vim-state.ts). macOS: the app's are ⌘ chords, so vim has them all.
+    a("vim.keys", "vim", "Ctrl+R | Ctrl+D | Ctrl+U | Ctrl+O | Ctrl+W", "vim: redo, scroll, jump back; delete word while typing", {
+      mac: "Ctrl+R | Ctrl+D | Ctrl+U | Ctrl+O | Ctrl+B | Ctrl+F | Ctrl+W",
+      repeat: true,
+    }),
 
     (g("Review"), a("review.apply", "review", "Enter", "apply", { write: true, hint: 1 })),
     a("review.back", "review", "Esc", "back to edit", { hint: 2 }),

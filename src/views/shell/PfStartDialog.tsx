@@ -8,6 +8,11 @@ import { startForward } from "./forwards";
 import type { PfStartProps } from "./open";
 import { containerPorts, forwardHost, parseLocalPort, parsePort, portLabel, validAddress, type ContainerPort } from "./ports";
 
+import "./pf.css";
+
+// The fields are prefilled (the container port, its mirror, 127.0.0.1): the dialog selects a
+// field's value on keyboard focus (focusField in src/ui/Dialog.tsx), so typing replaces it.
+
 const MAX_PODS = 12;
 const CUSTOM = "custom";
 
@@ -28,6 +33,13 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
   // the local port follows the remote one until the user edits it
   const localTouched = useRef(false);
   const remoteTouched = useRef(false);
+  const remoteInput = useRef<HTMLInputElement>(null);
+
+  // the container port arrives after the dialog took focus: select the prefill then too
+  useEffect(() => {
+    const el = remoteInput.current;
+    if (el && !remoteTouched.current && el === document.activeElement) el.select();
+  }, [ports]);
 
   useEffect(() => {
     let alive = true;
@@ -131,26 +143,32 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
           }}
         />
       )}
-      <Field
-        label={ports && ports.length === 0 ? "Remote port (the pod declares none)" : "Remote port"}
-        inputMode="numeric"
-        value={remote}
-        onChange={(e) => {
-          remoteTouched.current = true;
-          changeRemote(e.target.value);
-        }}
-        error={remote.trim() !== "" && remotePort === null ? "1-65535" : undefined}
-      />
-      <Field
-        label="Local port (empty = any free port)"
-        inputMode="numeric"
-        value={local}
-        onChange={(e) => {
-          localTouched.current = true;
-          setLocal(e.target.value);
-        }}
-        error={localPort === null ? "1-65535" : undefined}
-      />
+      {/* remote and local side by side: they are a pair, and the dialog stays short enough for a small window */}
+      <div className="pf-ports">
+        <Field
+          ref={remoteInput}
+          label="Remote port"
+          inputMode="numeric"
+          placeholder={ports && ports.length === 0 ? "the pod declares none" : undefined}
+          value={remote}
+          onChange={(e) => {
+            remoteTouched.current = true;
+            changeRemote(e.target.value);
+          }}
+          error={remote.trim() !== "" && remotePort === null ? "1-65535" : undefined}
+        />
+        <Field
+          label="Local port"
+          inputMode="numeric"
+          placeholder="any free port"
+          value={local}
+          onChange={(e) => {
+            localTouched.current = true;
+            setLocal(e.target.value);
+          }}
+          error={localPort === null ? "1-65535, or empty for any free port" : undefined}
+        />
+      </div>
       <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} error={addressOk ? undefined : "an IP address or localhost"} />
       {error && (
         <p className="t-ui-multi" role="alert">

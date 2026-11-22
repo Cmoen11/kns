@@ -7,7 +7,7 @@ import type { ColumnPrefs, Filter, ObjectRef, PaneId, Sort } from "../types";
 import { engine, flash, setSelection } from "../foundation";
 import { ageSeconds, tickPeriodMs } from "./age";
 import { columnSortKey, columnText, searchTexts, textsOf, type CellContext } from "./cells";
-import { buildSpecs, fitColumns, idealWidth, orderSpecs, WIDTH_STEP, MIN_USER_WIDTH, type ColSpec, type Fit } from "./columns";
+import { buildSpecs, fitColumns, idealWidth, orderSpecs, titleWidth, WIDTH_STEP, MIN_USER_WIDTH, type ColSpec, type Fit } from "./columns";
 import { compileFilters, nextMode, parseFilterInput, sameFilter, INPUT_MODES, type InputMode, type Matcher } from "./filter";
 import { cursorAfterRemoval, EMPTY_ORDER, reconcile, sortAll, type OrderState } from "./order";
 import { resetPrefs, updatePrefs } from "./prefs";
@@ -116,6 +116,8 @@ export class TableModel {
   rowH = 20;
   scrollTop = 0;
   viewH = 0;
+  /** the width the columns were last fitted to */
+  private paneW = 0;
   /** scroll correction to apply after the next render (anchoring, §12.3) */
   pendingScroll = 0;
   ensureCursor = false;
@@ -176,6 +178,7 @@ export class TableModel {
   // ── derivation ───────────────────────────────────────────────────────────
 
   derive(src: GridSource, prefs: ColumnPrefs, width: number, nowMs: number): Display {
+    this.paneW = width;
     this.src = src;
     this.prefs = prefs;
     this.nowMs = nowMs;
@@ -202,6 +205,9 @@ export class TableModel {
     const metricsOn = src.metrics !== null;
     if (changed(m.specKey, (m.specKey = [src.columns, src.resource, src.flux, src.namespaceColumn, metricsOn]))) {
       m.specs = buildSpecs({ resource: src.resource, flux: src.flux, columns: src.columns, namespaceColumn: src.namespaceColumn, metrics: metricsOn });
+      // another column set (the server's columns arrived, metrics came or went): the count of
+      // the previous fit says nothing about it, so the next fit has no hysteresis
+      m.fitCount = -1;
     }
     const specs = m.specs!;
 
@@ -217,10 +223,11 @@ export class TableModel {
     if (changed(m.idealKey, (m.idealKey = [specs, src.synced, this.resortEpoch]))) {
       const sample = src.rows.length > IDEAL_SAMPLE ? src.rows.slice(0, IDEAL_SAMPLE) : src.rows;
       m.ideal = specs.map((s) => {
-        if (s.role === "name" || sample.length === 0) return s;
-        let chars = s.title.length;
+        if (sample.length === 0) return s;
+        let chars = 0;
         for (const r of sample) chars = Math.max(chars, columnText(r, s, ctx).length);
-        return { ...s, ideal: idealWidth(s, chars) };
+        // the content, and at least the full header title (UP-TO-DATE, not UPD, once there is room)
+        return { ...s, ideal: Math.max(idealWidth(s, chars), Math.min(titleWidth(s.title), 160)) };
       });
     }
     if (changed(m.orderedKey, (m.orderedKey = [m.ideal, prefs.order]))) m.ordered = orderSpecs(m.ideal!, prefs.order);
@@ -228,7 +235,9 @@ export class TableModel {
 
     if (changed(m.fitKey, (m.fitKey = [ordered, width, src.wide, prefs.hidden, prefs.pinned, prefs.widths]))) {
       m.fit = fitColumns({ specs: ordered, width, wide: src.wide, prevCount: m.fitCount, overrides: prefs });
-      m.fitCount = m.fit.count;
+      // the render before the pane is measured (width 0) is not a layout the user saw: hysteresis
+      // starts from the first real fit, or a column that fits exactly would need 24px more
+      if (width > 0) m.fitCount = m.fit.count;
     }
     const fit = m.fit!;
 
@@ -656,6 +665,16 @@ export class TableModel {
   }
   setColumnWidth(id: string, width: number): void {
     const w = Math.max(MIN_USER_WIDTH, Math.round(width));
+    // A width on the column that takes the spare width (NAME) is a floor. Narrower than what the
+    // pane gives it anyway, it would change nothing now and pin the column in a narrower pane
+    // later: that is not stored, the column goes back to fitted.
+    const d = this.display;
+    const spec = d?.specs.find((x) => x.id === id);
+    if (d && spec?.grow && !this.src.wide) {
+      const overrides = { ...this.prefs, widths: { ...this.prefs.widths, [id]: w } };
+      const got = fitColumns({ specs: d.specs, width: this.paneW, wide: false, prevCount: this.m.fitCount, overrides }).cols.find((c) => c.spec.id === id);
+      if (got && got.width > w) return this.fitColumn(id);
+    }
     updatePrefs(this.src.prefsKey, (p) => (p.widths[id] === w ? p : { ...p, widths: { ...p.widths, [id]: w } }));
   }
 

@@ -11,6 +11,7 @@ import {
 } from "../../foundation";
 import type { Json } from "../../ipc/types";
 import type { KeyEventLike } from "../../keys/chord";
+import { platform } from "../../keys/instance";
 import { contextFlags, getSettings, settingsStore } from "../../store/settings";
 import { gvrKey } from "../../store/aliases";
 import type { DocView, PaneId, ViewState } from "../../types";
@@ -21,7 +22,7 @@ import { conflictMarkerLines, merge3 } from "./merge3";
 import { SEARCH_MODES, findMatches, matchAtOrAfter, stepMatch, type Match } from "./search-match";
 import { clearUi, controllers, freshEdits, getUi, patchReview, patchUi, type DocController } from "./session";
 import type { VimHost } from "./vim";
-import { PROMPT_LAYER, vimLayer } from "./vim-state";
+import { PROMPT_LAYER, vimLayer, vimOwnsEscape, vimTakesChord } from "./vim-state";
 import {
   classifyConflict, errorLines, errorText, fluxOwner, maskSecretPair, parseSecretEdit, secretDoc, secretManifest, toJsonText,
   yamlSyntaxError, type Decoded,
@@ -66,6 +67,11 @@ export class Controller implements DocController {
   private shownKey = "";
   /** the buffer is an edit buffer (mode edit or review) */
   private editing = false;
+  /**
+   * The edit buffer differs from what was loaded. The controller's own copy of `DocUi.dirty`:
+   * what decides whether leaving asks first must not depend on a UI store that a remount clears.
+   */
+  private bufDirty = false;
   private original = "";
   private originalText: Text = Text.empty;
   private obj: Json | null = null;
@@ -123,7 +129,7 @@ export class Controller implements DocController {
     this.syncLayer(null);
     vimMod?.setVimHost(this.cm, null);
     // a closed pane keeps its draft (§4.6); secrets have no draft key
-    if (this.editing && this.draft && getUi(this.pane).dirty) saveDraft(this.draft, this.cm.state.doc.toString());
+    if (this.editing && this.draft && this.bufDirty) saveDraft(this.draft, this.cm.state.doc.toString());
     if (controllers.get(this.pane) === this) {
       controllers.delete(this.pane);
       clearUi(this.pane);
@@ -225,12 +231,18 @@ export class Controller implements DocController {
     return this.vimOn && !!vimMod && vimMod.isBusy(this.cm);
   }
   /**
-   * Esc belongs to vim: while it has something to leave, and in EDIT always. An Esc from an idle
-   * normal mode must never open the discard dialog (Esc Esc :w Enter would discard); leaving is :q.
+   * Esc belongs to vim while it has something to leave. From an idle normal mode the pane gets
+   * it, as without vim (back, or leave a clean edit); a dirty edit keeps it with vim, so
+   * Esc Esc :w Enter can never reach the discard dialog (vimOwnsEscape in vim-state.ts).
    */
   vimOwnsEsc(): boolean {
     if (!vimMod || !this.vimFocused()) return false;
-    return (this.view.mode === "edit" && this.editing) || vimMod.isBusy(this.cm);
+    return vimOwnsEscape({ busy: vimMod.isBusy(this.cm), edit: this.view.mode === "edit" && this.editing, dirty: this.bufDirty });
+  }
+  /** Whether a chord of vim.keys is vim's right now (vimTakesChord): the app keeps its own. */
+  vimTakes(chord: string | undefined): boolean {
+    if (!this.vimOn || !vimMod) return false;
+    return vimTakesChord(chord, vimMod.vimState(this.cm)?.mode, platform === "mac");
   }
   /** A vim editor holds the DOM focus (its layer is pushed): vim.keys and vim.escape are live. */
   vimFocused(): boolean {
@@ -240,7 +252,7 @@ export class Controller implements DocController {
     if (!this.vimOn || !vimMod) return;
     if (vimMod.isBusy(this.cm)) return vimMod.sendKey(this.cm, e, "<Esc>");
     if (this.view.mode !== "edit") return;
-    // idle normal mode in EDIT: the pane's Esc ladder without its last step
+    // idle normal mode in a dirty EDIT: the pane's Esc ladder without its last step
     const ui = getUi(this.pane);
     if (ui.searchInput || ui.query) return this.closeSearch();
     const sel = this.cm.state.selection;
@@ -248,7 +260,7 @@ export class Controller implements DocController {
       this.cm.dispatch({ selection: EditorSelection.single(sel.main.anchor, sel.main.head) });
       return;
     }
-    flash(":w review · :q leave the edit · :q! discard");
+    flash("unsaved changes · :w review · :q leave (asks) · :q! discard");
   }
   vimKey(e: KeyEventLike | undefined, fallback?: string): void {
     if (this.vimOn && vimMod) vimMod.sendKey(this.cm, e, fallback);
@@ -318,8 +330,8 @@ export class Controller implements DocController {
   private readonly onUpdate = (u: ViewUpdate): void => {
     if (u.docChanged) {
       if (this.editing) {
-        const dirty = !u.state.doc.eq(this.originalText);
-        patchUi(this.pane, { dirty });
+        this.bufDirty = !u.state.doc.eq(this.originalText);
+        patchUi(this.pane, { dirty: this.bufDirty });
         this.scheduleDraft();
       }
       if (getUi(this.pane).query) this.scheduleSearch(false);
@@ -658,7 +670,8 @@ export class Controller implements DocController {
       this.shownKey = "";
       this.wantKey = "";
       this.reset(buffer, true);
-      patchUi(this.pane, { loading: false, loadError: null, dirty: buffer !== text, revealed: 0 });
+      this.bufDirty = buffer !== text;
+      patchUi(this.pane, { loading: false, loadError: null, dirty: this.bufDirty, revealed: 0 });
       if (this.focused) this.cm.focus();
     } catch (e) {
       if (!stale()) fail(errorText(e));
@@ -671,7 +684,7 @@ export class Controller implements DocController {
     this.draftTimer = setTimeout(() => {
       this.draftTimer = null;
       if (!this.draft || !this.editing) return;
-      if (getUi(this.pane).dirty) saveDraft(this.draft, this.cm.state.doc.toString());
+      if (this.bufDirty) saveDraft(this.draft, this.cm.state.doc.toString());
       else deleteDraft(this.draft);
     }, DRAFT_MS);
   }
@@ -712,14 +725,14 @@ export class Controller implements DocController {
       this.cm.dispatch({ selection: EditorSelection.single(sel.main.anchor, sel.main.head) });
       return;
     }
-    if (ui.dirty) patchUi(this.pane, { discardAsk: true });
+    if (this.bufDirty) patchUi(this.pane, { dirty: true, discardAsk: true });
     else this.exitEdit();
   }
   /** Leaves the edit without the Esc ladder (vim's :q, a click on the leave button): asks when dirty. */
   quit(): void {
     if (this.view.mode !== "edit" || !this.editing) return;
     if (getUi(this.pane).searchInput) this.cancelSearch();
-    if (getUi(this.pane).dirty) patchUi(this.pane, { discardAsk: true });
+    if (this.bufDirty) patchUi(this.pane, { dirty: true, discardAsk: true });
     else this.exitEdit();
   }
   discard(): void {
@@ -737,6 +750,7 @@ export class Controller implements DocController {
     if (this.draftTimer) clearTimeout(this.draftTimer);
     this.draftTimer = null;
     this.secretDiff = null;
+    this.bufDirty = false;
     patchUi(this.pane, { dirty: false, review: null, discardAsk: false, apiError: null, diffGutter: false });
     setPaneScope(this.pane, null);
     if (this.returnTo === "back" && canGoBack(this.pane)) {
@@ -882,7 +896,8 @@ export class Controller implements DocController {
       this.original = fresh;
       this.originalText = textOf(fresh);
       this.replaceDoc(merged.text);
-      patchUi(this.pane, { dirty: merged.text !== fresh });
+      this.bufDirty = merged.text !== fresh;
+      patchUi(this.pane, { dirty: this.bufDirty });
       if (getUi(this.pane).diffGutter) this.cm.dispatch({ effects: diffConf.reconfigure(diffExt(fresh)) });
       if (merged.conflicts > 0) {
         this.backToEdit();

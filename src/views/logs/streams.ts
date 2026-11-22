@@ -381,6 +381,7 @@ export class StreamManager {
   private report(): void {
     let watch: PaneWatch | null = null;
     let text = this.phaseMessage;
+    let ended = false;
     if (this.phase === "resolving") watch = "syncing";
     else if (this.phase === "error") watch = "error";
     else if (this.phase === "streaming") {
@@ -398,7 +399,10 @@ export class StreamManager {
         text = failed;
       } else if (live > 0) watch = "live";
       else if (connecting > 0) watch = "syncing";
+      // nothing live, connecting or retrying: every stream ran to its end
+      else ended = this.streams.size > 0;
     }
+    this.session.setEnded(ended);
     this.deps.report({ watch, message: text });
   }
 }

@@ -42,6 +42,7 @@
 .titlebar-switch-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .titlebar-switch .k-icon { color: var(--k-text-muted); }
 .titlebar-switch:hover { background: var(--k-row-marked); }
+.titlebar-switch:active { background: var(--k-row-focus); }
 .titlebar-switch:hover .k-icon { color: var(--k-text); }
 .titlebar-switch[aria-disabled] { opacity: 0.5; }
 /* the palette field: looks like a search box, opens the palette */
@@ -52,6 +53,8 @@
 }
 .titlebar-palette-text { min-width: calc(4 * var(--k-luft-7)); text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .titlebar-palette:hover { color: var(--k-text); border-color: var(--k-frame); }
+.titlebar-palette:active { background: var(--k-row-marked); }
+.titlebar-palette[aria-disabled] { opacity: 0.5; }
 .titlebar-buttons { display: inline-flex; align-items: center; gap: var(--k-luft-05); flex: none; }
 .titlebar-buttons .k-abtn { height: var(--k-h-row); min-width: var(--k-h-row); }
 .titlebar-flag { display: inline-flex; align-items: center; gap: var(--k-luft-1); color: var(--k-text); }
@@ -88,13 +91,17 @@
 }
 .bottom-hint { height: var(--k-h-bottom); flex: none; }
 .bottom-hint:hover { color: var(--k-text); }
-.bottom-more { flex: none; }
-.bottom-more:hover { color: var(--k-text); }
+.bottom-hint:hover .k-chip { color: var(--k-text); }
+.bottom-hint[aria-disabled], .bottom-hint[aria-disabled]:hover { color: var(--k-disabled); }
+.bottom-hint[aria-disabled] .k-keys { opacity: 0.5; }
+.bottom-more { flex: none; padding-inline: var(--k-luft-05); border-radius: var(--k-radius); }
+.bottom-more:hover { color: var(--k-text); background: var(--k-row-marked); }
 .bottom-message { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bottom-fill { flex: 1; min-width: 0; }
 .bottom-item, .bottom-errors, .bottom-conn { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none; color: var(--k-text-3); }
 .bottom-item:empty { display: none; }
 .bottom-errors { color: var(--k-st-error); }
+.bottom-errors:hover, .bottom-conn[data-retry]:hover { text-decoration: underline; text-underline-offset: 3px; }
 .bottom-conn[data-state="offline"] .bottom-conn-word { color: var(--k-text); }
 
 /* ── responsiveness (§15) ── */

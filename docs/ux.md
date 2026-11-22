@@ -1236,8 +1236,9 @@ Row heights are a line box plus a Luft inset on each side: 20 = 16 + 2 + 2, 28 =
 - Crumb separator is a plain ` / ` in `--k-text-muted`.
 - Count is `shown/total`; with marks, `3 marked`.
 - Focused: 2px accent line on the top edge (drawn inside the 20px, in the top inset), title in `--k-text`. Unfocused: title in `--k-text-3`.
-- Collapse order under width pressure: `FAV`, chips fold to `2 FILTERS`, crumbs truncate to the last segment, count. The watch glyph never hides.
-- Logs add state labels (`FOLLOW`, `WRAP`, `TS`, container, since) in the same row; there is no separate log toolbar.
+- Collapse order under width pressure: `FAV`, chips fold to `2 FILTERS`, crumbs truncate to the last segment, count. The watch glyph never hides. Crumbs: long ones (over 8 characters, an object name) shorten first, to a 5-character stub; no crumb shrinks below 3 characters (never a bare separator); from 420px down only the last two crumbs show (`web-7d9 / logs`), from 280px the last one. The `FOLLOW` word of the link hides under 560px (the source pane's number stays).
+- Header buttons (mouse parity: back / forward, the view's toolbar, split, zoom, pane menu, close) are always visible and clickable; on a pane with neither focus nor pointer they are `--k-text-muted`. Only the colour changes.
+- Logs show state labels only for what differs from a plain followed tail of every container: `PAUSED +128`, `ENDED`, `FILTER`, `PREVIOUS`, the container, the time range. Follow, wrap and timestamps are pressed buttons of the logs toolbar.
 
 ### 11.2 Table row and cells
 
@@ -1308,7 +1309,9 @@ Text: name in `--k-text`; other cells `--k-text-2`; age and counts `--k-text-mut
 - Fact block: kind, name, namespace, context in mono on `--k-bg-input`, padding 8.
 - Footer right-aligned, 12px gap: tertiary Cancel, then the primary.
 - Propagation is a radio group; Force and dry run are checkboxes.
-- **Keys.** Focus starts in the text field if there is one, else on the primary. `Tab` / `Shift+Tab` move through field, radio group, checkboxes and buttons. `↑` `↓` change the radio. `Space` toggles a checkbox. `Enter` confirms from anywhere; `Esc` cancels.
+- The body scrolls when the window is short; the title and the buttons stay on screen.
+- The text to type on tier 2 and 3 is shown as written inside the upper-case label (`TYPE web TO CONFIRM`): names are case-sensitive.
+- **Keys.** Focus starts in the text field if there is one, else on the primary. A prefilled text field is selected when the keyboard puts the focus in it (the dialog opening, `Tab`), so typing replaces the value; a click places the caret. `Tab` / `Shift+Tab` move through field, radio group, checkboxes and buttons. `↑` `↓` change the radio. `Space` toggles a checkbox. `Enter` confirms from anywhere; `Esc` cancels.
 
 ### 11.8 Buttons [verify visuals]
 
@@ -1335,7 +1338,8 @@ The destructive confirm is the primary button, not a red one. Danger is carried 
 - **Tab strip** (fold and zoom): 20px, `--k-bg-header`, items `index + last crumb` in UI XS with a 12px gap. Active item: `--k-text` plus a 2px accent underline. Others `--k-text-3`. Leader + index picks an item.
 - **Divider:** §3.3.
 - **Help overlay (`?`):** 720 wide (max 90vw), max height 80vh, same surface as the palette. A search input, then actions grouped by scope in two columns, rows 20px. It shows remapped keys, the reason for disabled actions, and ends with the text list of k9s actions not built yet.
-- **Context menu (`Shift+F10`, Menu key, right-click):** the same list component, 240 wide, rows 20px. It holds the actions of the hint row with their key chips.
+- **Context menu (`Shift+F10`, Menu key, right-click):** the same list component, 240 wide, rows 20px. It holds the actions of the hint row with their key chips. A pointer menu (row menu, pane menu, a toolbar's overflow) lists its own actions in groups with a 1px `--k-line` rule between them (5px); it is as tall as the window allows and scrolls only on a short window. The pointer moves the selection (one highlight, no separate hover). A disabled row keeps its whole label; its reason is cut first and is in the row's tooltip.
+- **Tooltip:** one themed tooltip for the window (`--k-bg-overlay`, frame): the control's label, the key chip from the live keymap, and the reason on a second line when the control is disabled. Opens after 300ms, at once when the pointer comes from another control; closes on a key, a click, the wheel or a scroll, and stays closed until the pointer really moves again. Never takes focus. A cut-off name (table NAME cell, folded tab) shows its full text after 600ms, as written, only while it is cut. No native `title` anywhere.
 - **Empty state:** nodelinje block, 28px gap, Concrette 28px title, Brødtekst line with the one-key fix (`Esc clears the filter`). Shown in panes of at least 320×240; smaller panes show the text line only. While the first snapshot is pending, the text is `syncing`, never "no resources".
 - **Home view:** a list in sections (Favourites, Layouts, Recent, Workloads, Network, Config, Storage, Cluster, Flux, CRDs). Rows 20px, group labels Etikett XS. Keys: `j` `k`, `g` `G`, `/` filters, `Enter` opens, `+` or `Ctrl/⌘+Enter` opens beside. As a rail it is an ordinary pane 240 wide, which is also the pane minimum.
 - **Aliases view:** a table of alias, resource and group, with the same keys as home.
@@ -1370,7 +1374,12 @@ Pods (widths include cell padding; thresholds include the 8px right inset):
 - In all namespaces, NAMESPACE (96, header `NS`) joins tier 1 and shifts every threshold by 96.
 - **No metrics-server.** When `metrics.k8s.io` is absent, CPU, MEM and the percentage columns are removed from the kind's column set, not left blank. Later tiers move down by the freed width. They return when the API appears.
 - **Algorithm:** add tiers while the sum of minimums fits; grow columns toward `ideal`; give the rest to NAME. Pure arithmetic on cached specs.
-- **Hysteresis:** a tier appears at threshold + 24px and hides below the threshold. The change lands in one frame. NAME is left-anchored, so the eye's anchor does not move.
+  - Grow order: the status word first, then NAME to its content width (sampled, at most 320), then the other columns in priority order; what is left goes to NAME, so the table always fills the pane.
+  - `ideal` is the content width and at least the full header title, so a column shows `READY` / `UP-TO-DATE` instead of `RDY` / `UPD` once there is room.
+  - **Tier 4 waits for a readable NAME** [ours]: the tier 4 thresholds of the tables here assume names that fit 120px. With longer names tier 4 joins only when NAME can also have its content width, up to 220px (`NAME_COMFORT`), so a pane just past 684 does not show NODE next to names cut to a dozen characters. A width the user set on NAME turns this off.
+  - A user width on NAME is a floor, not a cap: spare width still goes to it. Dragging NAME narrower than what the pane gives it anyway stores nothing.
+- **Hysteresis:** a tier appears at threshold + 24px and hides below the threshold. The change lands in one frame. NAME is left-anchored, so the eye's anchor does not move. It counts from the first measured fit of a column set (not from the unmeasured first render, and not across a changed set: the server's columns arriving, metrics coming or going).
+- **Whole rows.** The viewport is the header plus a whole number of rows; what is left (under one row) stays empty below. The wheel steps whole rows at once (trackpad pixel deltas add up to rows); any other scroll settles on a row edge when it ends. Until the server's columns arrive the header bar is empty (no placeholder column that then moves).
 
 Other built-in kinds. Tier 0 is always the mark gutter and NAME, plus the 20px status glyph where the kind has a status. Tier 5 shows only with wide on.
 
@@ -1501,7 +1510,8 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 - Line: mono 12/16, padding-inline 8. Optional gutters in order: timestamp (muted), pod/container (`--k-text-3`, middle ellipsis, fixed width).
 - Only the level token is coloured, with the warn or error hue. The message stays in `--k-text-2`. On the current match line (b5) the level loses its hue.
 - ANSI SGR colours map onto the two status hues and the text levels, not raw ANSI [ours].
-- Follow is on by default. Scrolling up pauses; the header shows `PAUSED +128`. `End` or `G` resumes. A paused viewport never moves.
+- Follow is on by default. Scrolling up pauses; the header shows `PAUSED +128`. `End` or `G` resumes. A paused viewport never moves. When every stream of the target has ended the header says `ENDED`.
+- The viewport is a whole number of lines with 2px above the first; the slack sits at the bottom, so a followed list never shows half a line under the header.
 - Search (`/`) highlights without hiding lines. `Tab` picks `RE`, `NOT` or `FUZZY`. `Shift+Enter` in the input, or `F` afterwards, turns the search into filter-lines; the header then shows `FILTER`.
 - Buffer: `logBufferLines` per pane, default 10 000. When it wraps, a muted Etikett row at the top says `older lines dropped`.
 - Mark (`m`): a 1px `--k-divider` rule with a timestamp. Gap marker after reattach: a muted Etikett row.
@@ -1535,8 +1545,8 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 
 | Tier | Examples | Flow |
 |---|---|---|
-| 0 | Restart, scale, cordon, trigger, Flux reconcile and suspend, stop a port-forward | No dialog. Toast; undo where reversible (scale, cordon, suspend) |
-| 1 | Delete a controller-managed pod; apply an edit (REVIEW is the dialog); end a live shell | Dialog; `Enter` confirms, primary focused |
+| 0 | Scale, cordon, trigger, Flux reconcile and suspend, stop a port-forward | No dialog. Toast; undo where reversible (scale, cordon, suspend) |
+| 1 | Restart (a rolling restart is one click away on a row button, so it asks); delete a controller-managed pod; apply an edit (REVIEW is the dialog); end a live shell | Dialog; `Enter` confirms, primary focused |
 | 2 | Delete a Deployment, StatefulSet or PVC; drain; any cluster write on a protected context; `:protect off`; `:kill on` | Type the name; primary disabled until it matches |
 | 3 | Delete a Namespace or CRD | As tier 2, plus the dependent count and the error glyph in the title |
 

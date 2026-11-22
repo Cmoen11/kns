@@ -1,6 +1,7 @@
 // Filter chip (docs/ux.md §11.4): Etikett XS mode + UI XS value on --k-bg-chip, no frame.
 import { memo } from "react";
 import { Icon } from "./Glyph";
+import { tip } from "./Tooltip";
 
 export interface FilterChipProps {
   /** RE, NOT, LABEL, FUZZY, FAULTS ... */
@@ -22,7 +23,7 @@ export const FilterChip = memo(function FilterChip({ mode, value, focused, onRem
       // the click must not blur a filter input next to the chip (that would close it mid-click)
       onMouseDown={onRemove ? (e) => e.preventDefault() : undefined}
       onClick={onRemove}
-      title={onRemove ? "Remove filter" : undefined}
+      {...(onRemove ? tip("Remove filter") : undefined)}
     >
       <span className="t-label">{mode}</span>
       {value !== undefined && value !== "" && <span className="k-fchip-value t-ui">{value}</span>}

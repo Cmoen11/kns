@@ -15,3 +15,4 @@ export * from "./action-state";
 export * from "./ActionButton";
 export * from "./Toolbar";
 export * from "./menu";
+export * from "./Tooltip";

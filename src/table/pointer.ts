@@ -26,19 +26,38 @@ export const ROW_ACTIONS: readonly ToolbarAction[] = [
   i("res.delete"),
 ];
 
-/** Right-click on a row, and the row bar's "more": everything that acts on a row. */
-export const ROW_MENU: readonly MenuEntry[] = [
-  "nav.open", "res.describe", "res.yaml", "res.edit", "res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "pf.start",
-  "workload.scale", "workload.restart", "cronjob.trigger", "cronjob.suspend", "flux.reconcile", "flux.reconcileWithSource",
-  "flux.suspendResume", "secret.decode", "deploy.replicaSets", "res.owner", "pod.node", "node.cordon", "node.uncordon",
-  "namespace.use", "copy.name", "copy.namespace", "mark.toggle", "res.delete", "pod.kill",
+/**
+ * Right-click on a row, and the row bar's "more": everything that acts on a row, as groups.
+ * Open and read first, then what runs against the object, what changes it, where it leads,
+ * the clipboard and marks, and the destructive actions last.
+ */
+export const ROW_MENU_GROUPS: readonly (readonly ActionId[])[] = [
+  ["nav.open", "res.describe", "res.yaml", "res.edit"],
+  ["res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "pf.start", "secret.decode"],
+  [
+    "workload.scale", "workload.restart", "cronjob.trigger", "cronjob.suspend", "flux.reconcile", "flux.reconcileWithSource",
+    "flux.suspendResume", "node.cordon", "node.uncordon",
+  ],
+  ["deploy.replicaSets", "res.owner", "pod.node", "namespace.use"],
+  ["copy.name", "copy.namespace", "mark.toggle"],
+  ["res.delete", "pod.kill"],
 ];
+/** the group that leads somewhere else: "show only this namespace" joins it */
+const RELATED = 3;
 
-/** The row menu of a row in an all-namespaces table: plus "show only this namespace" (`namespace.pick <ns>`). */
+/**
+ * The row menu: the groups with a rule between them (a group none of whose actions applies to
+ * this kind leaves no rule behind). In an all-namespaces table it has "show only this namespace"
+ * (`namespace.pick <ns>`).
+ */
 export function rowMenu(ns: string | null): readonly MenuEntry[] {
-  if (ns === null) return ROW_MENU;
-  const at = ROW_MENU.indexOf("copy.name");
-  return [...ROW_MENU.slice(0, at), { action: "namespace.pick", label: `show only namespace ${ns}`, args: [ns], binding: -1 }, ...ROW_MENU.slice(at)];
+  const out: MenuEntry[] = [];
+  ROW_MENU_GROUPS.forEach((group, g) => {
+    if (g > 0) out.push("|");
+    out.push(...group);
+    if (g === RELATED && ns !== null) out.push({ action: "namespace.pick", label: `show only namespace ${ns}`, args: [ns], binding: -1 });
+  });
+  return out;
 }
 
 /** The bulk bar: only actions that apply to every marked row (logs, describe, shell take one row). */
@@ -73,7 +92,7 @@ export function paneToolbar(faultsOnly: boolean, wide: boolean): ToolbarItem[] {
 }
 
 /** How many row-bar buttons a pane of this width shows before "more". */
-export const rowBarMax = (width: number): number => (width < 320 ? 2 : width < 480 ? 4 : width < 720 ? 6 : 8);
+export const rowBarMax = (width: number): number => (width < 320 ? 2 : width < 480 ? 3 : width < 640 ? 4 : width < 880 ? 6 : 8);
 
 /** px from a row's left edge that count as its checkbox: the 12px gutter plus the name cell's padding */
 export const CHECK_HIT = 18;

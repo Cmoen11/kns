@@ -1,12 +1,13 @@
 // A button bound to an action id (mouse parity, docs/frontend.md §17). It shows the registry's
-// state live (absent, disabled + reason), its tooltip is `label  key` from the live keymap, and a
+// state live (absent, disabled + reason), its tooltip is the label and the key from the live keymap, and a
 // click runs the action through the engine with source "pointer". It never takes keyboard focus.
 import { memo, type MouseEvent, type ReactNode } from "react";
 import { registry, type ActionId } from "../actions/registry";
 import type { PaneId } from "../types";
-import { actionTitle, keepFocus, runAction, useActionState, usePaneId, useShownBinding } from "./action-state";
+import { keepFocus, runAction, useActionState, usePaneId, useShownBinding } from "./action-state";
 import { Icon, type IconName } from "./Glyph";
 import { KeyChip } from "./KeyChip";
+import { actionTip } from "./Tooltip";
 
 /** Default icons, so a toolbar can be declared as a list of action ids. No entry = the label is shown. */
 export const ACTION_ICONS: Partial<Record<ActionId, IconName>> = {
@@ -77,6 +78,8 @@ export interface ActionButtonProps {
   active?: boolean;
   /** keep the button (disabled) while the action is absent, so a fixed row of buttons never shifts */
   keep?: boolean;
+  /** false: no tooltip unless it is disabled (the label and the key are already on the button) */
+  tooltip?: boolean;
   className?: string;
   children?: ReactNode;
   "data-tb"?: number;
@@ -88,7 +91,7 @@ function Chip({ action }: { action: ActionId }) {
 }
 
 export const ActionButton = memo(function ActionButton(props: ActionButtonProps) {
-  const { action, label, showLabel, showKeys, args, newPane, before, active, keep, className, children } = props;
+  const { action, label, showLabel, showKeys, args, newPane, before, active, keep, tooltip = true, className, children } = props;
   const own = usePaneId();
   const pane = props.pane === undefined ? own : props.pane;
   const state = useActionState(action, { pane, args, newPane });
@@ -97,6 +100,7 @@ export const ActionButton = memo(function ActionButton(props: ActionButtonProps)
   const name = label ?? def?.label ?? action;
   const disabled = !state.present || !state.enabled;
   const icon = props.icon === null ? undefined : (props.icon ?? ACTION_ICONS[action]);
+  const reason = state.present ? state.reason : "not available here";
   const onClick = (e: MouseEvent) => {
     e.stopPropagation();
     const beside = newPane !== undefined ? newPane : def?.opens === "view" && (e.ctrlKey || e.metaKey) ? (e.shiftKey ? "down" : "right") : null;
@@ -107,7 +111,7 @@ export const ActionButton = memo(function ActionButton(props: ActionButtonProps)
       type="button"
       className={className ? `k-abtn ${className}` : "k-abtn"}
       tabIndex={-1}
-      title={state.present ? actionTitle(state, name) : `${name} (not available here)`}
+      {...(tooltip || reason ? actionTip(action, name, reason) : undefined)}
       aria-label={name}
       aria-disabled={disabled || undefined}
       aria-pressed={active === undefined ? undefined : active}
@@ -135,7 +139,7 @@ export const ActionButton = memo(function ActionButton(props: ActionButtonProps)
 export function ActionHint({ action, label, args, pane }: { action: ActionId; label?: string; args?: readonly string[]; pane?: PaneId | null }) {
   const text = label ?? registry.target(action)?.label ?? action;
   return (
-    <ActionButton action={action} label={label} args={args} pane={pane} className="k-ahint" icon={null} keep>
+    <ActionButton action={action} label={label} args={args} pane={pane} className="k-ahint" icon={null} keep tooltip={false}>
       <Chip action={action} />
       <span className="k-abtn-label">{text}</span>
     </ActionButton>

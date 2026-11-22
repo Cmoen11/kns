@@ -42,7 +42,7 @@ export function useObjectItems(pane: PaneId | null): Item[] {
             key: `obj:${id}:${row.namespace ?? ""}/${row.name}`,
             group: kind,
             label: row.name,
-            detail: row.namespace,
+            scope: row.namespace ?? "",
             keywords: [kind, row.namespace ?? ""].filter(Boolean),
             run: (newPane) => {
               openView(tableView(r.gvr, r.namespaced ? (row.namespace ?? "*") : "*", { cursorUid: row.uid }), { pane: pane ?? undefined, newPane });

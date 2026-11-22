@@ -18,20 +18,25 @@ export interface ListOverlayProps {
   rows: readonly ListRow[];
   selected: number;
   onPick: (index: number, newPane: NewPane) => void;
+  /** the pointer moved onto a row (ListBox.onHover) */
+  onHover?: (index: number) => void;
   /** shown with the error glyph under the input */
   error?: string | null;
-  /** shown when there are no rows */
-  empty?: string;
+  /** shown when there are no rows: a line, with the keys that fix it where there are any */
+  empty?: ReactNode;
   /** dialogs opened from the overlay (rename) */
   children?: ReactNode;
 }
 
-export function ListOverlay({ label, size, text, onText, ghost, rows, selected, onPick, error, empty, children }: ListOverlayProps) {
+export function ListOverlay({ label, size, text, onText, ghost, rows, selected, onPick, onHover, error, empty, children }: ListOverlayProps) {
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const pick = useRef(onPick);
   pick.current = onPick;
   const stablePick = useCallback((i: number, newPane: NewPane) => pick.current(i, newPane), []);
+  const hover = useRef(onHover);
+  hover.current = onHover;
+  const stableHover = useCallback((i: number) => hover.current?.(i), []);
 
   useEffect(() => {
     const el = input.current;
@@ -88,7 +93,7 @@ export function ListOverlay({ label, size, text, onText, ghost, rows, selected, 
         )}
         {rows.length > 0 ? (
           <div id={`${id}-list`}>
-            <ListBox rows={rows} selected={selected} onPick={stablePick} id={`${id}-row`} label={label} />
+            <ListBox rows={rows} selected={selected} onPick={stablePick} onHover={stableHover} id={`${id}-row`} label={label} />
           </div>
         ) : (
           empty && <div className="pal-empty t-row">{empty}</div>

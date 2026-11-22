@@ -1,6 +1,7 @@
 // One row of the log list. The outer element only carries the position, so a shift of the whole
 // list (head dropped, follow) re-renders no line content; RowBody is memoized on primitives.
 import { memo, type ReactNode } from "react";
+import { CLIP_DELAY, tip } from "../../ui";
 import { detectLevel } from "./level";
 import type { Matcher } from "./match";
 import { buildSegments, TRUNCATE_SLACK, wrapSegments, type Seg } from "./segments";
@@ -100,7 +101,7 @@ const RowBody = memo(function RowBody({ entry, matcher, wrapped, cols, maxUnits,
     >
       {timestamps && <span className="logs-ts">{formatClock(entry.ms)}</span>}
       {label !== null && (
-        <span className="logs-src" title={source ?? undefined}>
+        <span className="logs-src" {...tip(source, { plain: true, delay: CLIP_DELAY })}>
           {label}
         </span>
       )}

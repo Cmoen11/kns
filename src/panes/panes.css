@@ -59,9 +59,14 @@
 .pane[data-focused] > .pane-header .pane-crumb:last-child { color: var(--k-text); }
 
 .pane-index { color: var(--k-text); flex: none; }
+/* Under pressure the long crumbs (an object name) give way first, down to a readable stub; only
+   then do the short ones ("default", "pods") start to shorten, instead of every crumb being cut
+   to a letter at once. Each one ends in an ellipsis; the last crumb, the view's name, stays whole. */
 .pane-crumbs { display: flex; align-items: center; gap: var(--k-luft-1); min-width: 0; flex: 0 1 auto; overflow: hidden; }
-.pane-crumb { color: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.pane-crumb:last-child { flex-shrink: 0; max-width: 100%; }
+/* never down to nothing: a crumb squeezed to zero leaves bare separators ("/ / name") */
+.pane-crumb { color: inherit; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.pane-crumb-long { flex-shrink: 1000; min-width: 5ch; }
+.pane-crumb:last-child { flex-shrink: 0; min-width: 0; max-width: 100%; }
 button.pane-crumb:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
 .pane-crumb-sep { color: var(--k-text-muted); flex: none; }
 /* a crumb that opens a picker (namespace, resource): the caret says it is a control */
@@ -73,8 +78,9 @@ button.pane-crumb:hover { color: var(--k-text); text-decoration: underline; text
 button.pane-crumb-pick:hover { text-decoration: none; }
 
 /* header buttons (mouse parity): back/forward left, the view's toolbar, pane operations right.
-   Their space is always reserved (no layout shift); they show on the focused pane and on the pane
-   under the pointer, so four panes do not show four rows of buttons. */
+   Always there and always clickable (a click needs no hover first); on a pane that has neither
+   the focus nor the pointer they are quiet, so four panes do not shout four rows of buttons.
+   Only the colour changes: nothing moves. */
 .pane-nav, .pane-ops { display: inline-flex; align-items: center; flex: none; }
 /* the toolbar gives way before the crumbs do: a shrink factor so large that the crumbs' share of
    the squeeze is under a layout unit (any share at all would ellipsize the last crumb) */
@@ -82,8 +88,7 @@ button.pane-crumb-pick:hover { text-decoration: none; }
 .pane-toolbar .k-toolbar { flex: 1 1 auto; }
 /* a toolbar squeezed to nothing keeps its "more" button inside its own box (not over the pane buttons) */
 .pane-toolbar:has(.k-toolbar-more) { min-width: calc(var(--k-h-chip) + var(--k-luft-05)); }
-.pane-reveal { visibility: hidden; }
-.pane[data-focused] > .pane-header .pane-reveal, .pane:hover > .pane-header .pane-reveal { visibility: visible; }
+.pane:not([data-focused]):not(:hover) > .pane-header .pane-reveal .k-abtn:not([data-disabled]) { color: var(--k-text-muted); }
 .pane-slot { display: inline-flex; align-items: center; gap: var(--k-luft-1); min-width: 0; }
 .pane-slot:empty { display: none; }
 .pane-chips { flex: 0 1 auto; overflow: hidden; }
@@ -94,8 +99,14 @@ button.pane-crumb-pick:hover { text-decoration: none; }
 .pane-watch { display: inline-flex; align-items: center; justify-content: flex-end; width: var(--k-luft-5); }
 
 /* collapse order under width pressure (§11.1): labels, chips, crumbs to the last segment, count */
+/* the source pane's number stays; the word is also the pressed link button of the toolbar */
+@container (max-width: 560px) {
+  .pane-link .pane-tag { display: none; }
+}
 @container (max-width: 420px) {
   .pane-labels { display: none; }
+  /* the path shortens to its end: the object and the view ("web-7d9 / logs"), whole enough to read */
+  .pane-crumbs > :not(:nth-last-child(-n+3)) { display: none; }
   /* split and zoom move into the pane menu ("more") */
   .pane-ops .pane-op-wide { display: none; }
 }

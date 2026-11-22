@@ -198,6 +198,25 @@ describe("StreamManager", () => {
     expect(t.texts()).toEqual(["a/main: previous terminated container not found"]);
   });
 
+  it("says when every stream ran to its end (previous logs read), and not while one is live", async () => {
+    const t = setup();
+    t.streams.configure(cfgFor("pods", "a", { previous: true }));
+    await t.settle();
+    expect(t.session.ended).toBe(false);
+    t.opened[0].emit({ type: "lines", lines: [t.line(1, "last words")] });
+    expect(t.session.ended).toBe(false);
+    t.opened[0].emit({ type: "end", pod: "a", container: "main" });
+    expect(t.session.ended).toBe(true);
+    // back to the running instance: live again
+    t.streams.configure(cfgFor("pods", "a"));
+    await t.settle();
+    expect(t.session.ended).toBe(false);
+    // a followed stream that ends is retried, not finished
+    t.opened[1].emit({ type: "lines", lines: [t.line(2, "serving")] });
+    t.opened[1].emit({ type: "end", pod: "a", container: "main" });
+    expect(t.session.ended).toBe(false);
+  });
+
   it("re-resolves a workload: a pod that goes away never restarts the others", async () => {
     const t = setup();
     t.setPods([pod("web-1"), pod("web-2")]);

@@ -7,7 +7,7 @@ import {
 } from "../../foundation";
 import { getSettings } from "../../store/settings";
 import type { LogSince, PaneId } from "../../types";
-import { EmptyState, FilterChip, Hint, Icon, keepFocus, runAction, type MenuEntry, type ToolbarItem } from "../../ui";
+import { ActionHint, EmptyState, FilterChip, Hint, Icon, keepFocus, runAction, tip, type MenuEntry, type ToolbarItem } from "../../ui";
 import { LogList } from "./LogList";
 import { MODE_LABEL } from "./match";
 import { SearchBar } from "./SearchBar";
@@ -34,14 +34,43 @@ function sinceMenu(current: LogSince): MenuEntry[] {
   ];
 }
 
-/** What to say while there is no line to show. */
-function emptyText(s: LogSession, connected: boolean): string {
-  if (!connected) return "Not connected.";
+const RANGE_TEXT: Record<LogSince, string> = {
+  tail: "", head: "", "1m": " in the last minute", "5m": " in the last 5 minutes", "15m": " in the last 15 minutes",
+  "30m": " in the last 30 minutes", "1h": " in the last hour",
+};
+
+/**
+ * What to say while there is no line to show, and the one action that helps (docs/ux.md §11.10:
+ * a line with the one-key fix). The actions are the ones their keys run.
+ */
+function Empty({ s, connected, since, previous }: { s: LogSession; connected: boolean; since: LogSince; previous: boolean }) {
+  if (!connected) return <>Not connected.</>;
   const { phase, message } = s.status;
-  if (phase === "error") return message ?? "Could not resolve the target.";
-  if (phase === "empty") return message ?? "No pods match this target.";
-  if (phase === "streaming") return s.ring.size > 0 ? "No lines match the filter." : "No log lines yet.";
-  return "syncing";
+  if (phase === "error") return <>{message ?? "Could not resolve the target."}</>;
+  if (phase === "empty") return <>{message ?? "No pods match this target."}</>;
+  if (phase !== "streaming") return <>syncing</>;
+  if (s.ring.size > 0) {
+    return (
+      <>
+        No lines match the filter. <ActionHint action="logs.filterLines" label="show all lines" />
+      </>
+    );
+  }
+  if (previous) {
+    return (
+      <>
+        {s.ended ? "The previous instance left no log lines." : "Reading the previous instance."}{" "}
+        <ActionHint action="logs.previous" label="back to the running one" />
+      </>
+    );
+  }
+  const range = RANGE_TEXT[since];
+  return (
+    <>
+      {s.ended ? `The stream ended without log lines${range}.` : `No log lines${range} yet.`}{" "}
+      {range ? <ActionHint action="logs.tail" label="tail" /> : <ActionHint action="logs.previous" label="previous instance" />}
+    </>
+  );
 }
 
 export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
@@ -106,18 +135,21 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
   const searching = s.searchOpen || view.match !== undefined;
   const toolbar = useMemo<ToolbarItem[]>(
     () => [
+      // how the list behaves: the three a narrow pane keeps before "more"
       { action: "logs.autoscroll", icon: follow ? "pause" : "play", label: follow ? "pause (stop following)" : "follow" },
       { action: "logs.wrap", active: view.wrap },
       { action: "logs.timestamps", active: view.timestamps },
+      "|",
+      // what is read: the time range, the instance, the container
       { menu: sinceMenu(view.since), label: "Time range: tail, head or since", text: view.since, icon: "clock" },
+      { action: "logs.previous", active: view.previous, label: "previous instance" },
+      "logs.containerPicker",
+      "|",
       { action: "filter.open", icon: "search", label: "search", active: searching },
       // kept (disabled) without a search to step through, so the buttons after them never move
       { action: "search.previous", icon: "up", keep: true },
       { action: "search.next", icon: "caret", keep: true },
-      { action: "logs.filterLines", icon: "filter", label: "filter lines", active: view.filterLines },
-      "|",
-      { action: "logs.previous", active: view.previous, label: "previous instance" },
-      "logs.containerPicker",
+      { action: "logs.filterLines", icon: "filter", label: "filter lines", active: view.filterLines, keep: true },
       "|",
       "logs.copy",
       { action: "logs.clear", icon: "clear" },
@@ -136,14 +168,23 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       </PaneSlot>
       <PaneSlot name="labels">
         <span className="logs-labels">
-          {s.follow ? <span>follow</span> : <span className="logs-paused">paused{s.unread > 0 ? ` +${s.unread}` : ""}</span>}
-          {view.wrap && <span>wrap</span>}
-          {view.timestamps && <span>ts</span>}
+          {/* Only what differs from a plain followed tail of every container. Wrap and timestamps
+              show in the lines themselves and as pressed buttons; "follow", "all" and "tail" are
+              the defaults and said nothing. */}
+          {s.ended ? (
+            <span className="logs-paused">ended</span>
+          ) : (
+            !s.follow && (
+              <span className="logs-paused">
+                paused{s.unread > 0 && <span className="num"> +{s.unread}</span>}
+              </span>
+            )
+          )}
           {s.filtering && <span>filter</span>}
           {view.previous && <span>previous</span>}
-          {view.container === "*" ? <span>all</span> : <span className="logs-plain t-ui">{view.container}</span>}
-          <span>{view.since}</span>
-          {s.skipped > 0 && <span>buffer full +{s.skipped}</span>}
+          {view.container !== "*" && <span className="logs-plain t-ui">{view.container}</span>}
+          {view.since !== "tail" && <span>{view.since}</span>}
+          {s.skipped > 0 && <span className="num">buffer full +{s.skipped}</span>}
         </span>
       </PaneSlot>
       <PaneSlot name="count">{count}</PaneSlot>
@@ -158,13 +199,15 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       ) : (
         s.rowCount === 0 && (
           <div className="logs-empty">
-            <EmptyState compact>{emptyText(s, context !== null)}</EmptyState>
+            <EmptyState compact>
+              <Empty s={s} connected={context !== null} since={view.since} previous={view.previous} />
+            </EmptyState>
           </div>
         )
       )}
 
-      {!s.follow && s.rowCount > 0 && (
-        <button type="button" className="logs-jump" tabIndex={-1} title="Jump to the latest line and follow" onMouseDown={keepFocus} onClick={() => runAction("logs.resumeFollow", { pane })}>
+      {!s.follow && !s.ended && s.rowCount > 0 && (
+        <button type="button" className="logs-jump" tabIndex={-1} {...tip("Jump to the latest line and follow")} onMouseDown={keepFocus} onClick={() => runAction("logs.resumeFollow", { pane })}>
           <Icon name="follow" />
           <Hint action="logs.resumeFollow" label={s.unread > 0 ? `${s.unread} new · latest` : "latest"} />
         </button>

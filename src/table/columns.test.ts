@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Column } from "../ipc/types";
-import { buildSpecs, fitColumns, HYSTERESIS, orderSpecs, statusColumnId, threshold, type ColSpec } from "./columns";
+import { buildSpecs, fitColumns, HYSTERESIS, NAME_COMFORT, orderSpecs, statusColumnId, threshold, type ColSpec } from "./columns";
 
 const col = (name: string, type = "string", priority = 0): Column => ({ name, type, format: "", description: "", priority });
 const PODS = [col("Name"), col("Ready"), col("Status"), col("Restarts"), col("Age"), col("IP", "string", 1), col("Node", "string", 1), col("Nominated Node", "string", 1)];
 const pods = (o: { ns?: boolean; metrics?: boolean } = {}) =>
   buildSpecs({ resource: "pods", flux: false, columns: PODS, namespaceColumn: !!o.ns, metrics: o.metrics ?? true });
+/** names that fit the 120px minimum: the plain thresholds of the §12.2 table (no NAME_COMFORT reserve) */
+const shortNames = (specs: ColSpec[]): ColSpec[] => specs.map((c) => (c.role === "name" ? { ...c, ideal: c.min } : c));
 const ids = (specs: ColSpec[], width: number, wide = false, prevCount = -1) =>
   fitColumns({ specs, width, wide, prevCount }).cols.map((c) => (c.glyphOnly ? `${c.spec.id}*` : c.spec.id));
 
@@ -51,7 +53,7 @@ describe("buildSpecs", () => {
 });
 
 describe("fitColumns (pods thresholds of §12.2)", () => {
-  const s = pods();
+  const s = shortNames(pods());
   it("thresholds: 228 STATUS, 272 READY, 356 RST+AGE, 460 CPU+MEM, 684 NODE+IP", () => {
     expect(threshold(s, 1)).toBe(228);
     expect(threshold(s, 2)).toBe(272);
@@ -85,7 +87,7 @@ describe("fitColumns (pods thresholds of §12.2)", () => {
     expect(threshold(n, 5)).toBe(356 + 96);
   });
   it("no metrics: later tiers move down by the freed width", () => {
-    const n = pods({ metrics: false });
+    const n = shortNames(pods({ metrics: false }));
     expect(threshold(n, 6)).toBe(684 - 48 - 56);
   });
   it("hysteresis: a column appears at threshold + 24 and hides below the threshold", () => {
@@ -100,6 +102,38 @@ describe("fitColumns (pods thresholds of §12.2)", () => {
     expect(fit.cols.find((c) => c.spec.id === "status")?.width).toBe(140);
     expect(fit.total).toBe(560);
     expect(fit.cols.reduce((n, c) => n + c.width, 0)).toBe(560 - 20);
+  });
+  it("tier 4 (IP, NODE) waits until NAME can show its content, up to NAME_COMFORT", () => {
+    const long = s.map((c) => (c.id === "name" ? { ...c, ideal: 300 } : c));
+    // 684 fits every minimum, but the names would be cut to 120px: IP and NODE stay out
+    expect(ids(long, 684 - 120 + NAME_COMFORT - 120 - 1)).toEqual(["name", "ready", "status", "restarts", "age", "@cpu", "@mem"]);
+    expect(ids(long, 684 + NAME_COMFORT - 120 - 1)).not.toContain("node");
+    expect(ids(long, 684 + NAME_COMFORT - 120)).toContain("node");
+    // names of 160px need 40 more, not the whole reserve
+    const mid = s.map((c) => (c.id === "name" ? { ...c, ideal: 160 } : c));
+    expect(ids(mid, 684 + 39)).not.toContain("node");
+    expect(ids(mid, 684 + 40)).toContain("node");
+    // a width the user set on NAME is the user's call: no reserve
+    const o = { order: [], hidden: [], pinned: [], widths: { name: 120 } };
+    expect(fitColumns({ specs: long, width: 684, wide: false, prevCount: -1, overrides: o }).cols.map((c) => c.spec.id)).toContain("node");
+  });
+  it("NAME reaches its content width before the other columns grow", () => {
+    const withIdeal = s.map((c) => (c.id === "name" ? { ...c, ideal: 200 } : c.id === "node" ? { ...c, ideal: 300 } : c));
+    // 700: without IP and NODE (NAME could not reach 200 next to them) the rest uses 460, NAME takes its 200
+    expect(fitColumns({ specs: withIdeal, width: 700, wide: false, prevCount: -1 }).cols.find((c) => c.spec.id === "name")?.width).toBeGreaterThanOrEqual(200);
+    const fit = fitColumns({ specs: withIdeal, width: 900, wide: false, prevCount: -1 });
+    expect(fit.cols.find((c) => c.spec.id === "name")?.width).toBe(200);
+    expect(fit.cols.find((c) => c.spec.id === "node")?.width).toBe(120 + 900 - 684 - 80);
+    expect(fit.total).toBe(900);
+  });
+  it("a user width on NAME is a floor: the spare width still goes to it", () => {
+    const o = { order: [], hidden: [], pinned: [], widths: { name: 130 } };
+    const narrow = fitColumns({ specs: s, width: 694, wide: false, prevCount: -1, overrides: o });
+    expect(narrow.cols.find((c) => c.spec.id === "name")?.width).toBe(130);
+    const fit = fitColumns({ specs: s, width: 1200, wide: false, prevCount: -1, overrides: o });
+    expect(fit.total).toBe(1200);
+    expect(fit.cols.reduce((n, c) => n + c.width, 0)).toBe(1200 - 20);
+    expect(fit.cols.find((c) => c.spec.id === "name")?.width).toBe(130 + 1200 - 694);
   });
   it("overrides: hidden, pinned (tier 0) and user widths", () => {
     const o = { order: [], hidden: ["ready"], pinned: ["node"], widths: { status: 100 } };

@@ -39,9 +39,19 @@ export function BarInput({ label, chip, error, className, ref, ...rest }: BarInp
   );
 }
 
+/**
+ * Text the user has to type exactly, inside a label: mono and as written. A label is upper case
+ * (Etikett), which would hide the case of a resource name.
+ *
+ *   <Field label={<>Type <Literal>{name}</Literal> to confirm</>} />
+ */
+export function Literal({ children }: { children: ReactNode }) {
+  return <span className="k-literal t-mono">{children}</span>;
+}
+
 export interface FieldProps extends NativeInput {
-  /** Etikett above the field */
-  label: string;
+  /** Etikett above the field; wrap text to type in <Literal> */
+  label: ReactNode;
   /** shown below with the error glyph */
   error?: string;
   ref?: Ref<HTMLInputElement>;

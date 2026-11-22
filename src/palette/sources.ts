@@ -21,6 +21,8 @@ export interface Item {
   /** also matched: short names, ids, command words */
   keywords?: readonly string[];
   detail?: string;
+  /** an object's namespace ("" = cluster-scoped): the row reads namespace/name, kind at the right */
+  scope?: string;
   slot?: string;
   bindings?: readonly Binding[];
   disabled?: boolean;
@@ -158,7 +160,7 @@ export interface Built {
 }
 
 const toRow = (it: Item, positions: readonly number[], tag?: string): ListRow => ({
-  key: it.key, label: it.label, positions, detail: it.detail, slot: it.slot, bindings: it.bindings, disabled: it.disabled, reason: it.reason, tag,
+  key: it.key, label: it.label, positions, detail: it.detail, scope: it.scope, slot: it.slot, bindings: it.bindings, disabled: it.disabled, reason: it.reason, tag,
 });
 
 const RECENT_ROWS = 6;
@@ -168,7 +170,7 @@ const RECENT_ROWS = 6;
  * With a query: one flat list ranked by fuzzy score plus a recency bonus, each row tagged with
  * its section.
  */
-export function buildRows(items: readonly Item[], query: string, recents: readonly string[] | null): Built {
+export function buildRows(items: readonly Item[], query: string, recents: readonly string[] | null, untagged?: string): Built {
   const rows: ListRow[] = [];
   const out: (Item | null)[] = [];
   const q = query.trim();
@@ -179,7 +181,8 @@ export function buildRows(items: readonly Item[], query: string, recents: readon
       return a === undefined ? 0 : Math.max(2, 16 - a);
     };
     for (const r of rank(items, q, { text: (it) => it.label, keywords: (it) => it.keywords, bonus })) {
-      rows.push(toRow(r.item, r.positions, r.item.group.toLowerCase()));
+      // `untagged`: the section the whole list is about (">" lists actions) needs no tag per row
+      rows.push(toRow(r.item, r.positions, r.item.group === untagged ? undefined : r.item.group.toLowerCase()));
       out.push(r.item);
     }
     return { rows, items: out };

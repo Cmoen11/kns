@@ -35,6 +35,18 @@ export function topDialog(): OpenDialog | undefined {
 
 const FOCUSABLE = 'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const NOT_TEXT = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "image", "hidden"]);
+
+/**
+ * Keyboard focus on a dialog control. A text field gets its content selected, as a native dialog
+ * does: typing replaces the value. Only for focus moved by a key (Tab, the dialog opening), never
+ * for a click, which places the caret.
+ */
+export function focusField(el: HTMLElement): void {
+  el.focus();
+  if (el instanceof HTMLInputElement && !NOT_TEXT.has(el.type) && el.value !== "") el.select();
+}
+
 /** Tab stops of a dialog: a radio group counts once (its checked option). */
 export function dialogTabStops(el: HTMLElement): HTMLElement[] {
   const seen = new Set<string>();
@@ -65,7 +77,8 @@ export function Dialog(props: DialogProps) {
     const pop = engine.pushScope(LAYERS.dialog);
     // focus starts in the text field if there is one, else on the primary
     const field = ref.current?.querySelector<HTMLElement>('input[type="text"]:not([disabled]), textarea:not([disabled])');
-    (field ?? primary.current ?? ref.current)?.focus();
+    const first = field ?? primary.current ?? ref.current;
+    if (first) focusField(first);
     return () => {
       pop();
       const i = stack.indexOf(me);

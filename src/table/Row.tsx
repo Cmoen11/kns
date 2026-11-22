@@ -3,7 +3,7 @@
 // body delegates pointer events by data-index).
 import { memo, type ReactNode } from "react";
 import type { Row } from "../ipc/types";
-import { Glyph, type GlyphState } from "../ui";
+import { CLIP_DELAY, clipTip, Glyph, tip, type GlyphState } from "../ui";
 import { columnText, type CellContext } from "./cells";
 import type { FitCol } from "./columns";
 import type { Matcher } from "./filter";
@@ -116,7 +116,7 @@ export const TableRow = memo(function TableRow(p: RowProps) {
           // Alt+click on the namespace scopes the pane to it (delegated by the body: data-ns); a
           // plain click selects the row like anywhere else, and the row menu has the same entry
           body = (
-            <span className="truncate tbl-ns" data-ns={row.namespace} title={`${row.namespace} (Alt+click: show only this namespace)`}>
+            <span className="truncate tbl-ns" data-ns={row.namespace} {...tip(row.namespace, { plain: true, reason: "Alt+click: show only this namespace", delay: CLIP_DELAY })}>
               {marked(text, ranges)}
             </span>
           );
@@ -128,7 +128,8 @@ export const TableRow = memo(function TableRow(p: RowProps) {
             key={s.id}
             style={{ width: c.width }}
             data-delta={changed || undefined}
-            title={s.role === "name" ? text : undefined}
+            // the whole name, only while the cell cuts it
+            {...(s.role === "name" ? clipTip(text) : undefined)}
           >
             {body}
             {s.role === "name" && p.held && !hasStatus && <span className="tbl-gone t-label">GONE</span>}

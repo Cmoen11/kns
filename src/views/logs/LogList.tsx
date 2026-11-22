@@ -12,6 +12,8 @@ import { CLOCK_CHARS } from "./time";
 const LINE_PX = 16;
 /** padding-inline of a line (--k-luft-15) */
 const PAD_PX = 8;
+/** room above the first line, so it never touches the pane header (--k-luft-05) */
+const HEAD_PX = 2;
 const OVERSCAN = 12;
 const PROBE = "0".repeat(200);
 
@@ -20,6 +22,8 @@ interface Box {
   h: number;
   /** width of one mono character in CSS px */
   cw: number;
+  /** what is left of the pane's height after whole lines: kept under the list, as a terminal does */
+  slack: number;
 }
 
 export interface LogListProps {
@@ -31,7 +35,7 @@ export interface LogListProps {
 export function LogList({ session: s, wrap, timestamps }: LogListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
-  const [box, setBox] = useState<Box>({ w: 0, h: 0, cw: 0 });
+  const [box, setBox] = useState<Box>({ w: 0, h: 0, cw: 0, slack: 0 });
   const [topUnit, setTopUnit] = useState(0);
   /** scrollTop after our own last write: a scroll event at this position is not the user */
   const expected = useRef(0);
@@ -41,14 +45,21 @@ export function LogList({ session: s, wrap, timestamps }: LogListProps) {
     const el = scroller.current;
     const p = probe.current;
     if (!el || !p) return;
+    const frame = el.parentElement ?? el;
     const measure = () => {
-      const next = { w: el.clientWidth, h: el.clientHeight, cw: p.offsetWidth / PROBE.length };
-      setBox((b) => (b.w === next.w && b.h === next.h && b.cw === next.cw ? b : next));
+      // The viewport is a whole number of lines: a list that sticks to the bottom (follow) would
+      // otherwise show its top line cut off under the pane header at most pane heights.
+      const room = Math.max(0, frame.clientHeight - HEAD_PX);
+      const slack = room >= LINE_PX ? room % LINE_PX : 0;
+      const next = { w: el.clientWidth, h: room - slack, cw: p.offsetWidth / PROBE.length, slack };
+      setBox((b) => (b.w === next.w && b.h === next.h && b.cw === next.cw && b.slack === next.slack ? b : next));
     };
     measure();
-    // the probe is observed too: the mono font may arrive after the first layout
+    // the probe is observed too: the mono font may arrive after the first layout; the frame,
+    // because the list's own height only changes in whole lines
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    ro.observe(frame);
     ro.observe(p);
     return () => ro.disconnect();
   }, []);
@@ -166,7 +177,7 @@ export function LogList({ session: s, wrap, timestamps }: LogListProps) {
       className="logs-scroll t-mono selectable"
       role="log"
       aria-label="Log lines"
-      style={{ "--logs-gutter": `${gutter}ch` } as CSSProperties}
+      style={{ "--logs-gutter": `${gutter}ch`, top: HEAD_PX, bottom: box.slack } as CSSProperties}
       onScroll={onScroll}
       onClick={onClick}
     >

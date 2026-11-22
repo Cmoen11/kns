@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Propagation } from "../../ipc/types";
 import type { OverlayProps } from "../../foundation";
-import { Checkbox, Dialog, Facts, Field, RadioGroup } from "../../ui";
+import { Checkbox, Dialog, Facts, Field, Literal, RadioGroup } from "../../ui";
 import type { AskRequest, AskResult } from "./ask";
 import "./ops.css";
 
@@ -76,9 +76,8 @@ export default function OpDialog({ props, close }: OverlayProps<AskRequest>) {
         <Field
           label={opts.replicas.current != null ? `Replicas (now ${opts.replicas.current})` : "Replicas"}
           inputMode="numeric"
+          // typing replaces the current count: the dialog selects a prefilled field on keyboard focus
           value={replicas}
-          // typing replaces the current count
-          onFocus={(e) => e.target.select()}
           error={replicas !== "" && !replicasOk ? "A whole number, 0 or more" : undefined}
           onChange={(e) => setReplicas(e.target.value.trim())}
         />
@@ -99,7 +98,18 @@ export default function OpDialog({ props, close }: OverlayProps<AskRequest>) {
           <Checkbox label="Force (grace period 0)" checked={force} onChange={(e) => setForce(e.target.checked)} />
         </>
       )}
-      {needsText && <Field label={`Type ${opts.typeToConfirm} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} />}
+      {needsText && (
+        <Field
+          // the text to type as written (a label is upper case, a name is case-sensitive)
+          label={
+            <>
+              Type <Literal>{opts.typeToConfirm}</Literal> to confirm
+            </>
+          }
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+      )}
     </Dialog>
   );
 }

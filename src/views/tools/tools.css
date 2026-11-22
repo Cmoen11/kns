@@ -42,7 +42,12 @@
 /* on / off: the square of the mark gutter, filled when on (shape first, the word says it too) */
 .tl-switch { width: var(--k-glyph-quiet); height: var(--k-glyph-quiet); box-shadow: inset 0 0 0 var(--k-hair) var(--k-text-3); flex: none; }
 .tl-switch[data-on] { background: var(--k-mark); box-shadow: none; }
-.tl-scroll[data-click="open"] .tl-row.row { cursor: pointer; }
+.tl-scroll[data-click="open"] .tl-row.row, .tl-row[data-toggle] { cursor: pointer; }
+/* settings: one value column. A choice keeps room for its "next" arrow after the value; rows
+   without one (on / off, plain values) leave the same room, so every value sits on one axis. */
+.tl[data-view="settings"] .tl-value:last-child { margin-right: var(--k-luft-35); }
+.tl-value { text-align: center; }
+.tl[data-view="settings"] span.tl-value { min-width: var(--k-luft-8); padding-inline: var(--k-luft-1); }
 
 /* home: name, then a narrow muted column */
 .tl[data-view="home"] .tl-cell + .tl-cell { flex: 0 1 auto; max-width: 50%; }
@@ -54,7 +59,9 @@
 
 /* ── help overlay: the dialog surface at 720 wide, two columns of 20px rows ── */
 .help .k-dialog { width: 720px; max-width: 90%; max-height: 80%; overflow: hidden; }
-.help .k-dialog-body { min-height: 0; flex: 1; }
+/* the list is the scroller here (the search field stays), not the dialog body */
+.help .k-dialog-body { min-height: 0; flex: 1; overflow: hidden; margin-right: 0; padding-right: 0; }
+.help .k-dialog-body > .help-list { flex: 0 1 auto; }
 .help-list { overflow: auto; min-height: 0; columns: 2; column-gap: var(--k-luft-4); padding-right: var(--k-luft-1); }
 /* no content-visibility here: inside a multi-column box it stacks the groups on top of each other */
 .help-group { break-inside: avoid; margin-bottom: var(--k-luft-2); }

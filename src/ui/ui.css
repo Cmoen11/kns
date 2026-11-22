@@ -65,7 +65,9 @@
   display: flex; align-items: center; gap: var(--k-luft-1); color: var(--k-st-error); flex: none;
 }
 .k-field { display: flex; flex-direction: column; gap: var(--k-luft-1); min-width: 0; }
-.k-field-label { color: var(--k-text-3); }
+.k-field-label { color: var(--k-text-3); overflow-wrap: anywhere; }
+/* text to type exactly, inside an upper-case label: as written */
+.k-literal { text-transform: none; letter-spacing: 0; color: var(--k-text); user-select: text; -webkit-user-select: text; }
 .k-field-box {
   display: flex; align-items: center; height: var(--k-h-control);
   background: var(--k-bg-input); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius);
@@ -102,10 +104,18 @@
 .k-dialog {
   /* % of the fixed scrim, not vw/vh: viewport units overshoot under CSS zoom */
   width: 400px; max-width: calc(100% - var(--k-luft-6)); max-height: calc(100% - var(--k-luft-11));
-  padding: var(--k-luft-3); display: flex; flex-direction: column; gap: var(--k-luft-2); overflow: auto;
+  padding: var(--k-luft-3); display: flex; flex-direction: column; gap: var(--k-luft-2); overflow: hidden;
 }
 .k-dialog-title { display: flex; align-items: center; gap: var(--k-luft-15); color: var(--k-text); }
-.k-dialog-body { color: var(--k-text-2); display: flex; flex-direction: column; gap: var(--k-luft-2); }
+/* the body scrolls, the title and the buttons stay: in a short window Cancel and the primary are
+   always on screen. The negative margin keeps the scrollbar in the dialog's padding. */
+.k-dialog-title, .k-dialog-footer { flex: none; }
+.k-dialog-body {
+  color: var(--k-text-2); display: flex; flex-direction: column; gap: var(--k-luft-2);
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  margin-right: calc(-1 * var(--k-luft-2)); padding-right: var(--k-luft-2);
+}
+.k-dialog-body > * { flex-shrink: 0; }
 /* wraps: in a narrow pane (a 240px edit pane) the primary button must not be pushed out of the dialog */
 .k-dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--k-luft-2); }
 .k-facts {
@@ -140,6 +150,7 @@
   white-space: nowrap; min-width: 0; box-shadow: none; border-bottom: var(--k-ring) solid transparent;
   padding-top: var(--k-ring);
 }
+.k-tab:hover { color: var(--k-text-2); }
 .k-tab[aria-selected="true"] { color: var(--k-text); border-bottom-color: var(--k-accent); }
 .k-tab-label { overflow: hidden; text-overflow: ellipsis; }
 
@@ -161,7 +172,10 @@
   border-radius: var(--k-radius); color: var(--k-text-2); white-space: nowrap; flex: none;
 }
 .k-abtn:hover { color: var(--k-text); background: var(--k-row-marked); }
-.k-abtn[aria-pressed="true"] { color: var(--k-text); background: var(--k-bg-chip); }
+.k-abtn:active { background: var(--k-row-focus); }
+/* a toggle that is on: one step above the hover surface, so on and hovered never look the same */
+.k-abtn[aria-pressed="true"] { color: var(--k-text); background: var(--k-row-focus); }
+.k-abtn[aria-pressed="true"]:hover, .k-abtn[aria-pressed="true"]:active { background: var(--k-cell-delta); }
 .k-abtn[data-disabled], .k-abtn[data-disabled]:hover { color: var(--k-disabled); background: none; }
 .k-abtn-label { padding-inline: var(--k-luft-05); }
 /* an action named in prose (empty states): key chip + underlined label */
@@ -176,7 +190,28 @@
   position: relative; height: var(--k-h-chip); min-width: 0; flex: 0 1 auto; overflow: hidden;
 }
 .k-toolbar-sep { width: var(--k-hair); height: var(--k-luft-2); margin-inline: var(--k-luft-05); background: var(--k-divider); flex: none; }
+/* items that stay together (ToolbarAction.join): one flex item, so the run wraps as a whole */
+.k-toolbar-join { display: inline-flex; align-items: center; flex: none; column-gap: var(--k-luft-05); }
 .k-toolbar-more { margin-left: var(--k-luft-05); }
 .k-tab-wrap { display: inline-flex; align-items: center; height: 100%; min-width: 0; }
-.k-tab-close { visibility: hidden; }
-.k-tab-wrap:hover .k-tab-close, .k-tab-wrap[data-selected] .k-tab-close { visibility: visible; }
+/* always there (a tap without hover must hit it), quiet until its tab is hovered or selected */
+.k-tab-close { color: var(--k-text-muted); height: var(--k-h-chip); min-width: var(--k-h-chip); }
+.k-tab-wrap:hover .k-tab-close, .k-tab-wrap[data-selected] .k-tab-close { color: var(--k-text-2); }
+.k-tab-wrap .k-tab-close:hover { color: var(--k-text); }
+
+/* ── tooltip (Tooltip.tsx): overlay surface, label + key chips, the disabled reason below ── */
+.k-tip {
+  position: fixed; left: 0; top: 0; z-index: 300; visibility: hidden; pointer-events: none;
+  display: flex; flex-direction: column; max-width: 280px;
+  padding: var(--k-luft-05) var(--k-luft-1); color: var(--k-text); white-space: nowrap;
+}
+.k-tip-head { display: flex; align-items: center; gap: var(--k-luft-1); min-width: 0; height: var(--k-h-line); }
+.k-tip-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* registry labels are lower case ("split right"), hand-written ones are not: one look */
+.k-tip-label::first-letter { text-transform: uppercase; }
+.k-tip-reason { color: var(--k-text-3); white-space: normal; overflow-wrap: anywhere; padding-bottom: var(--k-luft-05); }
+/* the full text of a cut-off name (clipTip): as written (names are case-sensitive), wrapped, whole */
+.k-tip[data-plain] { max-width: 420px; }
+.k-tip[data-plain] .k-tip-head { height: auto; min-height: var(--k-h-line); }
+.k-tip[data-plain] .k-tip-label { white-space: normal; overflow-wrap: anywhere; }
+.k-tip[data-plain] .k-tip-label::first-letter { text-transform: none; }

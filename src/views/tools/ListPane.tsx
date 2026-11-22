@@ -8,7 +8,7 @@ import type { ActionId } from "../../actions";
 import { LAYERS, PaneSlot, engine, focusedPane, focusPane, useScopeLayer } from "../../foundation";
 import { useSettings } from "../../store/settings";
 import type { PaneId } from "../../types";
-import { BarInput, EmptyState, FilterChip, Glyph, Icon, KeyChip, keepFocus, useTip, type IconName } from "../../ui";
+import { actionTip, BarInput, CLIP_DELAY, EmptyState, FilterChip, Glyph, Icon, KeyChip, keepFocus, tip, type IconName, type TipProps } from "../../ui";
 import { setController, type ListController } from "./controllers";
 import { countItems, cursorIndex, filterRows, moveCursor, nearestItem, type ItemRow, type ListRow } from "./list-model";
 import "./tools.css";
@@ -43,30 +43,29 @@ const ACTS = {
   beside: { action: "nav.open", icon: "split-right", newPane: "right" },
 } as const satisfies Record<string, { action: ActionId; icon?: IconName; newPane?: "right" }>;
 type Act = keyof typeof ACTS;
-type Tips = Readonly<Record<Act, string>>;
-
-function useTips(): Tips {
-  const prev = useTip("settings.cyclePrev");
-  const next = useTip("settings.cycleNext");
-  const change = useTip("settings.change");
-  const rebind = useTip("keymap.rebind");
-  const unbind = useTip("keymap.clear");
-  const reset = useTip("keymap.reset", "reset to the default keys");
-  const open = useTip("nav.open");
-  return useMemo(() => ({ prev, next, change, rebind, unbind, reset, open, beside: "open beside  Ctrl+click" }), [prev, next, change, rebind, unbind, reset, open]);
-}
+/** Tooltips of the row buttons: the action's label and, when the tooltip opens, its live key. Nothing per row. */
+const TIPS: Readonly<Record<Act, TipProps>> = {
+  prev: actionTip("settings.cyclePrev"),
+  next: actionTip("settings.cycleNext"),
+  change: actionTip("settings.change"),
+  rebind: actionTip("keymap.rebind"),
+  unbind: actionTip("keymap.clear"),
+  reset: actionTip("keymap.reset", "reset to the default keys"),
+  open: actionTip("nav.open"),
+  beside: tip("open beside", { reason: "also Ctrl+click on the row" }),
+};
 
 /** A plain button (a row must not subscribe to the engine): the list's click handler reads data-act. */
-function Act({ act, tip, off, className, children }: { act: Act; tip: string; off?: boolean; className?: string; children?: ReactNode }) {
+function Act({ act, off, className, children }: { act: Act; off?: boolean; className?: string; children?: ReactNode }) {
   const icon = (ACTS[act] as { icon?: IconName }).icon;
   return (
-    <button type="button" className={className ?? "k-abtn"} tabIndex={-1} title={tip} aria-label={tip} data-act={act} data-disabled={off || undefined} onMouseDown={keepFocus}>
+    <button type="button" className={className ?? "k-abtn"} tabIndex={-1} {...TIPS[act]} aria-label={TIPS[act]["data-tip"]} data-act={act} data-disabled={off || undefined} onMouseDown={keepFocus}>
       {children ?? (icon && <Icon name={icon} />)}
     </button>
   );
 }
 
-const Row = memo(function Row({ row, index, top, focus, tips, launcher }: { row: ListRow; index: number; top: number; focus: boolean; tips: Tips; launcher?: boolean }) {
+const Row = memo(function Row({ row, index, top, focus, launcher }: { row: ListRow; index: number; top: number; focus: boolean; launcher?: boolean }) {
   if (row.type === "group") {
     return (
       <div className="tl-row tl-group t-label" style={{ top }} data-index={index} role="presentation">
@@ -75,7 +74,17 @@ const Row = memo(function Row({ row, index, top, focus, tips, launcher }: { row:
     );
   }
   return (
-    <div className="tl-row row t-cell" style={{ top }} data-index={index} data-focus={focus || undefined} role="option" aria-selected={focus} title={row.title}>
+    <div
+      className="tl-row row t-cell"
+      style={{ top }}
+      data-index={index}
+      data-focus={focus || undefined}
+      data-toggle={row.control === "toggle" || undefined}
+      role="option"
+      aria-selected={focus}
+      // the full text of the row (a message, an action id), unhurried: the pointer crosses rows all the time
+      {...tip(row.title, { plain: true, delay: CLIP_DELAY })}
+    >
       {row.glyph && <Glyph state={row.glyph} />}
       {row.cells.map((c, i) => (
         <span key={i} className={i === 0 ? "tl-cell" : "tl-cell muted"}>
@@ -84,34 +93,34 @@ const Row = memo(function Row({ row, index, top, focus, tips, launcher }: { row:
       ))}
       {row.actionId ? (
         // keymap row: the keys are the rebind button
-        <Act act="rebind" tip={tips.rebind} className="tl-keybtn">
+        <Act act="rebind" className="tl-keybtn">
           {row.keys && row.keys.length > 0 ? row.keys.map((b, i) => <KeyChip key={i} binding={b as string[]} />) : <span className="tl-nokey t-ui">no key</span>}
         </Act>
       ) : (
         row.keys?.map((b, i) => <KeyChip key={i} binding={b as string[]} />)
       )}
-      {row.control === "choice" && <Act act="prev" tip={tips.prev} className="k-abtn tl-reveal" />}
+      {row.control === "choice" && <Act act="prev" className="k-abtn tl-reveal" />}
       {row.value !== undefined &&
         (row.control ? (
-          <Act act="change" tip={tips.change} className="tl-value tl-valuebtn">
+          <Act act="change" className="tl-value tl-valuebtn">
             {row.control === "toggle" && <span className="tl-switch" data-on={row.value === "on" || undefined} aria-hidden="true" />}
             {row.value}
           </Act>
         ) : (
           !(row.actionId && row.value === "no key") && <span className="tl-value">{row.value}</span>
         ))}
-      {row.control === "choice" && <Act act="next" tip={tips.next} className="k-abtn tl-reveal" />}
+      {row.control === "choice" && <Act act="next" className="k-abtn tl-reveal" />}
       {row.actionId && (
         <span className="tl-acts tl-reveal">
-          <Act act="rebind" tip={tips.rebind} />
-          <Act act="unbind" tip={tips.unbind} off={!row.keys || row.keys.length === 0} />
-          <Act act="reset" tip={tips.reset} off={!row.edited} />
+          <Act act="rebind" />
+          <Act act="unbind" off={!row.keys || row.keys.length === 0} />
+          <Act act="reset" off={!row.edited} />
         </span>
       )}
       {row.open && !launcher && (
         <span className="tl-acts tl-reveal">
-          <Act act="open" tip={tips.open} />
-          <Act act="beside" tip={tips.beside} />
+          <Act act="open" />
+          <Act act="beside" />
         </span>
       )}
     </div>
@@ -234,17 +243,19 @@ export function ListPane({ pane, focused, name, rows, head, empty, onCurrent, in
     if (act) return runAct(act, rowAt(e));
     const row = shown[rowAt(e)];
     if (openOnClick && row?.type === "item" && row.open) openAt(rowAt(e), e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null);
+    // an on / off row is one switch: a click anywhere on it flips it, like a checkbox's label
+    else if (row?.type === "item" && row.control === "toggle") runAct("change", rowAt(e));
     else goTo(rowAt(e));
   };
   const onDoubleClick = (e: MouseEvent) => {
     const row = shown[rowAt(e)];
     // a double-click on a row button is two clicks on the button, nothing more
-    if (row?.type !== "item" || openOnClick || actAt(e)) return;
+    // ... and on an on / off row it is two flips (the two clicks did them)
+    if (row?.type !== "item" || openOnClick || actAt(e) || row.control === "toggle") return;
     if (row.open) openAt(rowAt(e), null);
     else if (row.change) row.change();
     else if (row.actionId) runAct("rebind", rowAt(e));
   };
-  const tips = useTips();
 
   const total = useMemo(() => countItems(rows), [rows]);
   const matched = filter ? countItems(shown) : total;
@@ -275,7 +286,7 @@ export function ListPane({ pane, focused, name, rows, head, empty, onCurrent, in
         <div ref={scroll} className="tl-scroll" tabIndex={-1} role="listbox" data-click={openOnClick ? "open" : undefined} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={(e) => goTo(rowAt(e))}>
           <div className="tl-inner" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((v) => (
-              <Row key={shown[v.index].key} row={shown[v.index]} index={v.index} top={v.start} focus={v.index === index} tips={tips} launcher={openOnClick} />
+              <Row key={shown[v.index].key} row={shown[v.index]} index={v.index} top={v.start} focus={v.index === index} launcher={openOnClick} />
             ))}
           </div>
         </div>

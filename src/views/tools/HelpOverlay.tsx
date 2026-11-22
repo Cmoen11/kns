@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { registry, type ActionDef } from "../../actions";
 import type { OverlayProps } from "../../foundation";
 import { keymap, platform, type AvailableAction } from "../../keys";
-import { Dialog, Field, KeyChip } from "../../ui";
+import { CLIP_DELAY, Dialog, Field, KeyChip, tip } from "../../ui";
 import "./tools.css";
 
 export interface HelpProps {
@@ -74,7 +74,7 @@ export default function HelpOverlay({ props, close }: OverlayProps<HelpProps>) {
             <section className="help-group" key={g.name}>
               <h3 className="help-group-label t-label">{g.name}</h3>
               {g.rows.map((r) => (
-                <div className="help-row t-row" role="listitem" key={r.def.id} data-disabled={r.reason ? true : undefined} title={r.def.id}>
+                <div className="help-row t-row" role="listitem" key={r.def.id} data-disabled={r.reason ? true : undefined} {...tip(r.def.id, { plain: true, delay: CLIP_DELAY })}>
                   <span className="help-label">{r.def.label}</span>
                   <span className="help-reason t-ui">
                     {r.reason ?? (r.def.command && r.bindings.length === 0 ? `:${r.def.command}` : overrides[r.def.id] ? "remapped" : "")}

@@ -31,7 +31,10 @@
   display: flex; align-items: center; gap: var(--k-luft-1); flex: none;
   min-height: var(--k-h-row); padding-inline: var(--k-luft-2); color: var(--k-st-error);
 }
-.pal-empty { height: 20px; padding-inline: var(--k-luft-2); color: var(--k-text-muted); display: flex; align-items: center; flex: none; }
+.pal-empty {
+  height: 20px; padding-inline: var(--k-luft-2); color: var(--k-text-3); display: flex; align-items: center; gap: var(--k-luft-1); flex: none;
+  white-space: nowrap; overflow: hidden;
+}
 
 /* ── list: 20px rows, padding-inline 12, at most 14 visible ── */
 .pal-list { overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; contain: strict; }
@@ -42,8 +45,12 @@
   padding-inline: var(--k-luft-2); white-space: nowrap;
 }
 .pal-group { color: var(--k-text-3); }
-.pal-row { color: var(--k-text-2); }
-.pal-row:hover { background: var(--k-row-hover); }
+/* a rule between two groups of a menu (ListRow.separator): 5px = 2 + hairline + 2 */
+.pal-sep { position: absolute; top: 0; left: 0; right: 0; height: 5px; }
+.pal-sep::after { content: ""; position: absolute; left: 0; right: 0; top: var(--k-luft-05); height: var(--k-hair); background: var(--k-line); }
+.pal-row { color: var(--k-text-2); cursor: default; }
+/* no :hover surface: the pointer moves the selection (ListBox.onHover), so the list never shows
+   a hovered row and a selected row at once */
 /* selected: background step plus the 2px accent bar (two signals, §9.4) */
 .pal-row[data-selected] {
   background: var(--k-row-focus); box-shadow: inset var(--k-ring) 0 0 var(--k-accent);
@@ -60,6 +67,10 @@
 .pal-detail { color: var(--k-text-muted); flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pal-fill { flex: 1; min-width: 0; }
 .pal-reason, .pal-kind { color: var(--k-text-3); flex: none; }
+/* object rows (name search) read namespace/name, as kubectl writes them: the namespace is the
+   muted prefix, the name keeps the text colour and the match underline, the kind is the tag */
+.pal-scope { color: var(--k-text-3); }
+.pal-kind[data-col] { color: var(--k-text-2); }
 .pal-tag { color: var(--k-text-2); flex: none; }
 
 
@@ -67,6 +78,10 @@
 .pal-menu-scrim { position: fixed; inset: 0; z-index: 100; }
 .pal-menu { position: absolute; width: 240px; margin: var(--k-luft-1) 0 0 var(--k-luft-2); }
 .pal-menu:focus-visible { outline: none; }
+/* 240px is narrow: a disabled row keeps its whole label, the reason gives way (the tooltip has it in full) */
+.pal-menu .pal-label { flex-shrink: 0; max-width: 100%; }
+.pal-menu .pal-reason { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pal-menu .pal-fill { min-width: var(--k-luft-1); }
 
 /* ── which-key (§5.5): anchored above the bottom row ── */
 .pal-which {

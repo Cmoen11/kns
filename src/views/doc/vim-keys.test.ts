@@ -6,7 +6,7 @@ import { viewScopes } from "../../actions/scopes";
 import type { Stroke } from "../../keys/chord";
 import { createEngine } from "../../keys/engine";
 import { createKeymap } from "../../keys/keymap";
-import { PROMPT_LAYER, exBang, vimBadge, vimBusy, vimLayer } from "./vim-state";
+import { PROMPT_LAYER, exBang, vimBadge, vimBusy, vimLayer, vimOwnsEscape, vimTakesChord } from "./vim-state";
 
 function k(chord: string): Stroke {
   const typing = !chord.includes("+") && [...chord].length === 1;
@@ -17,9 +17,8 @@ function setup() {
   const registry = createRegistry();
   const engine = createEngine({ registry, keymap: createKeymap(registry), platform: "win" });
   const ran: ActionId[] = [];
-  let busy = false;
-  // what the real handlers read from the controller: vim.escape owns Esc, editor.leave declines
-  let ownsEsc = false;
+  // what the real handlers read from the controller, decided by the same pure rules
+  const vim = { busy: false, edit: false, dirty: false, mode: "normal" };
   const build = (ids: ActionId[], extra: HandlerMap = {}) => {
     const map: HandlerMap = {};
     for (const id of ids) map[id] = () => void ran.push(id);
@@ -29,15 +28,16 @@ function setup() {
     [
       "res.edit", "doc.wrap", "doc.copy", "doc.foldToggle", "filter.open", "command.open", "nav.down", "nav.top", "nav.pageDown",
       "pane.next", "nav.crumbUp", "secret.revealKey", "help.overlay", "pane.focusLeft", "pane.focusDown", "pane.focusUp",
-      "pane.focusRight", "pane.splitRight", "palette.open", "editor.review", "editor.find", "nav.back", "vim.keys", "pane.close",
+      "pane.focusRight", "pane.splitRight", "palette.open", "editor.review", "editor.find", "nav.back", "pane.close",
       "sidebar.toggle", "editor.selectNextOccurrence",
     ],
     {
-      "vim.escape": { when: () => busy || ownsEsc, run: () => void ran.push("vim.escape") },
-      "editor.leave": { when: () => !ownsEsc, run: () => void ran.push("editor.leave") },
+      "vim.escape": { when: () => vimOwnsEscape(vim), run: () => void ran.push("vim.escape") },
+      "editor.leave": { when: () => !vimOwnsEscape(vim), run: () => void ran.push("editor.leave") },
+      "vim.keys": { when: (ctx) => vimTakesChord(ctx.chord, vim.mode), run: () => void ran.push("vim.keys") },
     },
   );
-  return { engine, ran, setBusy: (b: boolean) => (busy = b), setOwnsEsc: (b: boolean) => (ownsEsc = b) };
+  return { engine, ran, vim, setBusy: (b: boolean) => (vim.busy = b) };
 }
 
 const view = viewScopes({ kind: "doc", format: "yaml", mode: "view" });
@@ -96,12 +96,34 @@ describe("vim layer: who gets a key", () => {
     expect(t.ran).toEqual(["vim.keys", "vim.keys", "vim.keys", "vim.keys"]);
   });
 
-  it("gives vim its core chords before the app's: Ctrl+B is not the sidebar, Ctrl+W not close pane, Ctrl+F not find", () => {
+  it("leaves the app its own pane chords in normal mode: Ctrl+B sidebar, Ctrl+F find, Ctrl+W close pane", () => {
     const t = setup();
     t.engine.setBaseScopes(edit, { mode: "EDIT" });
-    t.engine.pushScope(vimLayer("insert", "EDIT"));
+    t.engine.pushScope(vimLayer("normal", "EDIT"));
     for (const key of ["Ctrl+B", "Ctrl+F", "Ctrl+W"]) expect(t.engine.handle(k(key), { editable: true }), key).toBe("consumed");
-    expect(t.ran).toEqual(["vim.keys", "vim.keys", "vim.keys"]);
+    expect(t.ran).toEqual(["sidebar.toggle", "editor.find", "pane.close"]);
+  });
+
+  it("Ctrl+F is the doc search in a read-only vim view", () => {
+    const t = setup();
+    t.engine.setBaseScopes(view);
+    t.engine.pushScope(vimLayer("normal", "NORMAL"));
+    expect(t.engine.handle(k("Ctrl+F"))).toBe("consumed");
+    expect(t.ran).toEqual(["filter.open"]);
+    // and the hint shows the key that works there, not the "/" vim owns
+    expect(t.engine.available().find((x) => x.action.id === "filter.open")?.bindings).toEqual([["Ctrl+F"]]);
+  });
+
+  it("while typing, Ctrl+W deletes a word (vim's) and never closes the pane; Ctrl+B and Ctrl+F stay the app's", () => {
+    const t = setup();
+    t.engine.setBaseScopes(edit, { mode: "EDIT" });
+    for (const mode of ["insert", "replace"]) {
+      t.vim.mode = mode;
+      const pop = t.engine.pushScope(vimLayer(mode, "EDIT"));
+      for (const key of ["Ctrl+W", "Ctrl+B", "Ctrl+F"]) expect(t.engine.handle(k(key), { editable: true }), key).toBe("consumed");
+      pop();
+    }
+    expect(t.ran).toEqual(["vim.keys", "sidebar.toggle", "editor.find", "vim.keys", "sidebar.toggle", "editor.find"]);
   });
 
   it("hides single-key hints while the layer is up, but leaves the actions runnable", () => {
@@ -127,11 +149,26 @@ describe("vim layer: Esc", () => {
     expect(t.ran).toEqual(["vim.escape", "nav.back"]);
   });
 
-  it("never leaves an edit: in EDIT every Esc is vim's, so Esc Esc :w Enter cannot reach the discard dialog", () => {
+  it("leaves a clean edit from an idle normal mode, as without vim", () => {
     const t = setup();
+    t.vim.edit = true;
     t.engine.setBaseScopes(edit, { mode: "EDIT" });
     t.engine.pushScope(vimLayer("insert", "EDIT"));
-    t.setOwnsEsc(true);
+    t.setBusy(true);
+    t.engine.handle(k("Esc"), { editable: true });
+    t.setBusy(false);
+    // the hint row offers "Esc leave edit" again
+    expect(t.engine.available().find((x) => x.action.id === "editor.leave")?.bindings).toEqual([["Esc"]]);
+    t.engine.handle(k("Esc"), { editable: true });
+    expect(t.ran).toEqual(["vim.escape", "editor.leave"]);
+  });
+
+  it("never leaves a dirty edit: every Esc is vim's, so Esc Esc :w Enter cannot reach the discard dialog", () => {
+    const t = setup();
+    t.vim.edit = true;
+    t.vim.dirty = true;
+    t.engine.setBaseScopes(edit, { mode: "EDIT" });
+    t.engine.pushScope(vimLayer("insert", "EDIT"));
     t.setBusy(true);
     t.engine.handle(k("Esc"), { editable: true });
     t.setBusy(false);
@@ -139,7 +176,7 @@ describe("vim layer: Esc", () => {
     t.engine.handle(k("Esc"), { editable: true });
     expect(t.ran).toEqual(["vim.escape", "vim.escape", "vim.escape"]);
     // and the hint row does not offer "Esc leave edit"
-    expect(t.engine.available().some((a) => a.action.id === "editor.leave")).toBe(false);
+    expect(t.engine.available().some((x) => x.action.id === "editor.leave")).toBe(false);
   });
 
   it("stays in vim's command line: its layer passes Esc, Enter and text, keeps chords", () => {
@@ -208,5 +245,40 @@ describe("vimBusy", () => {
 describe("exBang", () => {
   it("reads the ! of :q!", () => {
     expect([exBang("!"), exBang(" ! "), exBang(""), exBang(undefined), exBang("x")]).toEqual([true, true, false, false, false]);
+  });
+});
+
+describe("vimOwnsEscape", () => {
+  it("is vim's while busy, in any view", () => {
+    expect(vimOwnsEscape({ busy: true, edit: false, dirty: false })).toBe(true);
+    expect(vimOwnsEscape({ busy: true, edit: true, dirty: false })).toBe(true);
+  });
+  it("is the pane's from an idle normal mode: back in a view, leave in a clean edit", () => {
+    expect(vimOwnsEscape({ busy: false, edit: false, dirty: false })).toBe(false);
+    expect(vimOwnsEscape({ busy: false, edit: true, dirty: false })).toBe(false);
+  });
+  it("stays with vim in a dirty edit", () => {
+    expect(vimOwnsEscape({ busy: false, edit: true, dirty: true })).toBe(true);
+  });
+});
+
+describe("vimTakesChord", () => {
+  it("gives vim its scroll, redo and jump chords in every mode", () => {
+    for (const mode of ["normal", "insert", "visual", undefined]) {
+      for (const chord of ["Ctrl+R", "Ctrl+D", "Ctrl+U", "Ctrl+O"]) expect(vimTakesChord(chord, mode), chord).toBe(true);
+    }
+  });
+  it("keeps Ctrl+B and Ctrl+F with the app in every mode", () => {
+    for (const mode of ["normal", "insert", "replace", "visual", undefined]) {
+      expect(vimTakesChord("Ctrl+B", mode)).toBe(false);
+      expect(vimTakesChord("Ctrl+F", mode)).toBe(false);
+    }
+  });
+  it("gives vim Ctrl+W only while typing", () => {
+    expect(["insert", "replace"].map((m) => vimTakesChord("Ctrl+W", m))).toEqual([true, true]);
+    expect(["normal", "visual", "visual line", undefined].map((m) => vimTakesChord("Ctrl+W", m))).toEqual([false, false, false, false]);
+  });
+  it("is there without a chord (hints, palette)", () => {
+    expect(vimTakesChord(undefined, "normal")).toBe(true);
   });
 });

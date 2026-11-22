@@ -3,7 +3,7 @@
 // pushed while the input has focus, so a click elsewhere gives the pane its single keys back.
 import { useEffect, useRef, useState } from "react";
 import { LAYERS, useScopeLayer } from "../../foundation";
-import { BarInput, FilterChip } from "../../ui";
+import { actionTip, BarInput, FilterChip } from "../../ui";
 import { MODE_LABEL, nextMode } from "./match";
 import type { LogSession } from "./session";
 
@@ -33,7 +33,7 @@ export function SearchBar({ session: s }: { session: LogSession }) {
       label="Search"
       aria-label="Search log lines"
       chip={
-        <span className="logs-mode" title="Search mode" onMouseDown={(e) => e.preventDefault()} onClick={() => s.setDraft({ mode: nextMode(s.draft.mode) })}>
+        <span className="logs-mode" {...actionTip("filter.cycleMode", "Search mode")} onMouseDown={(e) => e.preventDefault()} onClick={() => s.setDraft({ mode: nextMode(s.draft.mode) })}>
           <FilterChip mode={MODE_LABEL[s.draft.mode]} />
         </span>
       }

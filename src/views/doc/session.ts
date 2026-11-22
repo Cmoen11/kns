@@ -141,11 +141,13 @@ export interface DocController {
   suspendFlux(): void;
   /** vim wants Esc: insert or visual mode, a half-typed command, or a search highlight */
   vimBusy(): boolean;
-  /** a vim editor holds the DOM focus: the chords of `vim.keys` (Ctrl+F ...) are vim's, not the pane's */
+  /** a vim editor holds the DOM focus: the vim layer is pushed */
   vimFocused(): boolean;
-  /** Esc is vim's right now: a vim editor has focus and is busy, or it is an EDIT buffer (leave is :q) */
+  /** Esc is vim's right now: a vim editor has focus and is busy, or it is a dirty EDIT buffer (leave is :w / :q) */
   vimOwnsEsc(): boolean;
-  /** Esc for vim: to vim while it is busy; in an idle EDIT buffer it closes the search or the extra cursors */
+  /** a chord bound to vim.keys goes to vim right now; false for the ones the app keeps (Ctrl+B, Ctrl+F, Ctrl+W outside insert) */
+  vimTakes(chord: string | undefined): boolean;
+  /** Esc for vim: to vim while it is busy; in an idle dirty EDIT buffer it closes the search or the extra cursors */
   vimEscape(e: KeyEventLike | undefined): void;
   /** hands vim a key the key engine took (the keydown itself, or `fallback` like "<Esc>") */
   vimKey(e: KeyEventLike | undefined, fallback?: string): void;

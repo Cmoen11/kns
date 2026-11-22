@@ -72,6 +72,8 @@
 
 /* ── states and the jump control ── */
 .logs-empty { position: absolute; inset: 0; pointer-events: none; }
+/* the fix named in the line is a button (the action its key runs) */
+.logs-empty .k-abtn { pointer-events: auto; }
 .logs-jump {
   position: absolute; right: var(--k-luft-2); bottom: var(--k-luft-15);
   display: flex; align-items: center; height: var(--k-luft-35); padding-inline: var(--k-luft-1);
@@ -82,6 +84,7 @@
 /* ── pane header: state labels and the search bar ── */
 .logs-labels { display: inline-flex; align-items: center; gap: var(--k-luft-1); }
 .logs-paused { color: var(--k-text); }
+.logs-labels .num { font-variant-numeric: tabular-nums; }
 /* resource names are never uppercased (§10) */
 .logs-labels .logs-plain { text-transform: none; letter-spacing: 0; }
 .logs-mode { display: inline-flex; flex: none; }
@@ -98,3 +101,15 @@ button.logs-jump:hover, button.logs-jump:hover .k-hint { color: var(--k-text); }
    reserve, not a share of the squeeze: the toolbar is invisible on an unfocused pane, and the
    crumbs must not be ellipsized next to blank space. */
 .pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Logs"]) { min-width: calc(4 * var(--k-h-chip)); }
+/* The reserve grows with the pane (the header is a size container): a wide pane with a long
+   crumb path and all its labels would otherwise still show three buttons. From 640 the time
+   range is kept too, from 900 the instance and the container, from 1100 the whole toolbar. */
+@container (min-width: 640px) {
+  .pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Logs"]) { min-width: calc(9 * var(--k-h-chip)); }
+}
+@container (min-width: 900px) {
+  .pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Logs"]) { min-width: calc(13 * var(--k-h-chip)); }
+}
+@container (min-width: 1100px) {
+  .pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Logs"]) { min-width: calc(22 * var(--k-h-chip)); }
+}

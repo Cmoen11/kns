@@ -10,7 +10,7 @@ import { toggleProtected } from "./context";
 import { nsSlotOf } from "./favourites/slots";
 import { noteNamespaceUsed, toggleNamespacePin, useFav } from "./favourites/store";
 import { rank } from "./fuzzy";
-import { currentSnapshot, dismiss, useOverlaySession, type ListController } from "./session";
+import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController } from "./session";
 import { first, step, type ListRow } from "./ui/ListBox";
 import { ListOverlay } from "./ui/ListOverlay";
 
@@ -36,7 +36,7 @@ function usePickerList(entries: readonly Entry[], text: string) {
 }
 
 function NamespacePicker({ allPanes }: { allPanes: boolean }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(typedAhead);
   const { names, synced, forbidden } = useNamespaces();
   const context = useCluster((s) => s.context ?? "");
   const slots = useFav((s) => s.nsSlots[context]);
@@ -113,6 +113,7 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
       rows={list.rows}
       selected={list.selected}
       onPick={(i) => use(i)}
+      onHover={list.setSel}
       error={forbidden ? "Listing namespaces is forbidden: type the name" : null}
       empty={synced ? "No matching namespace" : "syncing"}
     />
@@ -122,7 +123,7 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
 const STATUS_WORD = { idle: "idle", connecting: "connecting", connected: "connected", offline: "offline" } as const;
 
 function ContextPicker() {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(typedAhead);
   const contexts = useCluster((s) => s.contexts);
   const active = useCluster((s) => s.context);
   const status = useCluster((s) => s.status);
@@ -194,6 +195,7 @@ function ContextPicker() {
       rows={list.rows}
       selected={list.selected}
       onPick={(i) => use(i)}
+      onHover={list.setSel}
       empty="No matching context"
     />
   );

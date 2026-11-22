@@ -79,18 +79,21 @@ function ReviewLines({ pane }: { pane: PaneId }) {
           <span className="doc-line-text">{message ?? "dry run failed"}</span>
         </div>
       )}
+      {/* the conflict banner: what happened, then the one way on (its key and a button) */}
       {conflict === "version" && (
-        <div className="doc-line">
+        <div className="doc-line doc-conflict" data-state="warn">
+          <Glyph state="warn" />
           <span className="t-label">Conflict</span>
-          <span>the object changed on the server</span>
-          <span className="doc-line-hint"><ActionHint action="review.rebase" label="rebase" /></span>
+          <span className="doc-line-text">The object changed on the server while you edited. Nothing was applied.</span>
+          <span className="doc-line-hint"><ActionHint action="review.rebase" label="rebase onto the new version" /></span>
         </div>
       )}
       {conflict === "fieldManager" && (
-        <div className="doc-line">
+        <div className="doc-line doc-conflict" data-state="warn">
+          <Glyph state="warn" />
           <span className="t-label">Conflict</span>
-          <span>another field manager owns these fields</span>
-          <span className="doc-line-hint"><ActionHint action="review.apply" label="force after a confirm" /></span>
+          <span className="doc-line-text">Another field manager owns fields this edit changes.</span>
+          <span className="doc-line-hint"><ActionHint action="review.apply" label="take them over (asks first)" /></span>
         </div>
       )}
       {warnings?.map((w, i) => (
@@ -125,7 +128,6 @@ const FORMAT_SEGMENTS = [["describe", "Describe"], ["yaml", "YAML"], ["json", "J
  * pane's own state.
  */
 function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
-  const dirty = useDocUi(pane, (s) => s.dirty);
   const hasQuery = useDocUi(pane, (s) => s.query !== "");
   const folded = useDocUi(pane, (s) => s.folded);
   const revealed = useDocUi(pane, (s) => s.revealed > 0);
@@ -141,58 +143,62 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
 
   const items = useMemo<ToolbarItem[]>(() => {
     if (discardAsk) return []; // the dialog is modal
+    // Order = what a narrow pane keeps (the rest is in "more"): the way forward and the way out
+    // first, then what is used most, the toggles after that. A toolbar's left end never moves:
+    // optional buttons sit at the end of their group, labels do not change with the state.
     if (mode === "review") {
       return [
         { action: "review.apply", icon: "check", label: "Apply", showLabel: true },
-        { action: "review.back", icon: "back", label: "Back to edit", showLabel: true },
+        { action: "review.back", icon: "back", label: "Back", showLabel: true },
         "|",
-        "review.rebase",
-        "review.suspendFlux",
-        { action: "review.revealSecret", icon: "eye", active: reviewRevealed },
         { action: "review.toggleSplit", icon: "columns" },
         { action: "editor.wrap", icon: "wrap", active: wrap },
+        { action: "review.revealSecret", icon: "eye", active: reviewRevealed },
+        "|",
+        // only while there is a conflict / a Flux owner (their scopes): last, so nothing shifts
+        "review.rebase",
+        "review.suspendFlux",
       ];
     }
     if (mode === "edit") {
       return [
         { action: "editor.review", icon: "check", label: "Review", showLabel: true },
-        { action: "editor.leave", icon: "close", label: dirty ? "Discard" : "Leave edit", showLabel: true },
+        // one label clean or dirty (the button must not change width while typing): dirty, it asks
+        { action: "editor.leave", icon: "close", label: "Cancel", showLabel: true },
         "|",
         { action: "editor.find", icon: "search" },
-        ...(hasQuery ? [{ action: "editor.findNext", icon: "caret" } as const] : []),
-        "|",
-        { action: "editor.diffGutter", icon: "diff", active: diffGutter },
         { action: "editor.copy", icon: "copy" },
+        { action: "editor.diffGutter", icon: "diff", active: diffGutter },
         { action: "editor.wrap", icon: "wrap", active: wrap },
         { action: "editor.foldAll", icon: "fold", active: folded },
+        ...(hasQuery ? (["|", { action: "editor.findNext", icon: "caret" }] as const) : []),
       ];
     }
     return [
-      // a secret has one view (its segments would be three dead buttons): reveal leads instead
-      ...(format === "secret"
-        ? [{ action: "secret.revealToggle", active: revealed } as const]
-        : FORMAT_SEGMENTS.map(([f, label]) => ({ action: "doc.format", icon: null, label, args: [f], active: format === f }) as const)),
-      "|",
       "res.edit",
       "|",
-      { action: "filter.open", icon: "search", label: "search" },
-      // kept (disabled) while they do not apply, so the row never shifts under the pointer
-      { action: "search.previous", icon: "up", keep: true },
-      { action: "search.next", icon: "caret", keep: true },
-      "|",
+      { action: "filter.open", icon: "search", label: "search", active: hasQuery },
       "doc.copy",
       { action: "doc.wrap", active: wrap },
       { action: "doc.foldAll", icon: "fold", active: folded },
+      // kept (disabled) outside YAML, so what follows never moves
       { action: "doc.managedFields", icon: "logs", active: managedFields, keep: true },
+      "|",
+      // a secret has one view (its segments would be three dead buttons): reveal instead
+      ...(format === "secret"
+        ? [{ action: "secret.revealToggle", active: revealed } as const]
+        : FORMAT_SEGMENTS.map(([f, label], i) => ({ action: "doc.format", icon: null, label, args: [f], active: format === f, join: i > 0 }) as const)),
       "|",
       "view.refresh",
       ...(link ? [{ action: "pane.followToggle", icon: "link", active: link === 2 } as const] : []),
+      // stepping through the matches: only with a search, at the end
+      ...(hasQuery ? (["|", { action: "search.previous", icon: "up" }, { action: "search.next", icon: "caret" }] as const) : []),
     ];
-  }, [mode, format, wrap, managedFields, dirty, hasQuery, folded, revealed, diffGutter, reviewRevealed, discardAsk, link]);
+  }, [mode, format, wrap, managedFields, hasQuery, folded, revealed, diffGutter, reviewRevealed, discardAsk, link]);
 
   return (
     <PaneSlot name="toolbar">
-      <Toolbar className="doc-tb" label="Document" items={items} />
+      <Toolbar className={mode === "view" ? "doc-tb" : "doc-tb doc-tb-work"} label="Document" items={items} />
     </PaneSlot>
   );
 }

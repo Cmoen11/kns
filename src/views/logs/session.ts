@@ -598,6 +598,15 @@ export class LogSession {
     return { text: out.join("\n"), lines: out.length };
   }
 
+  /** every stream of the target is finished (a one-shot read, a completed pod): nothing more will arrive */
+  ended = false;
+  setEnded(ended: boolean): void {
+    if (ended === this.ended) return;
+    this.ended = ended;
+    this.touch();
+    this.onState();
+  }
+
   setStatus(status: StreamStatus): void {
     if (status.phase === this.status.phase && status.message === this.status.message) return;
     this.status = status;

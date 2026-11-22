@@ -8,7 +8,7 @@ import { useCluster } from "../store/cluster";
 import { useWorkspace } from "../store/layout";
 import { useSettings } from "../store/settings";
 import { viewOf } from "../store/workspace";
-import { ActionButton, actionTitle, Glyph, Icon, keepFocus, Keys, menuAnchor, openMenu, runAction, useActionState, type MenuEntry } from "../ui";
+import { ActionButton, actionTip, Glyph, Icon, keepFocus, Keys, menuAnchor, openMenu, runAction, tip, useActionState, type MenuEntry } from "../ui";
 import { useShell } from "./slots";
 
 /** True once a feature registered a handler for the action (principle 12: no dead controls). */
@@ -34,7 +34,7 @@ function Trigger({ action, className, children, title }: { action: ActionId; cla
       type="button"
       className={`titlebar-switch ${className}`}
       tabIndex={-1}
-      title={actionTitle(state, title)}
+      {...actionTip(action, title, state.reason)}
       aria-disabled={!state.enabled || undefined}
       onMouseDown={keepFocus}
       onClick={() => runAction(action)}
@@ -50,7 +50,7 @@ function PaletteField() {
   const state = useActionState("palette.open");
   if (!state.present) return null;
   return (
-    <button type="button" className="titlebar-palette t-ui" tabIndex={-1} title={actionTitle(state, "Search or run")} onMouseDown={keepFocus} onClick={() => runAction("palette.open")}>
+    <button type="button" className="titlebar-palette t-ui" tabIndex={-1} aria-label="Search or run" aria-disabled={!state.enabled || undefined} {...actionTip("palette.open", "Search or run", state.reason)} onMouseDown={keepFocus} onClick={() => runAction("palette.open")}>
       <Icon name="search" />
       <span className="titlebar-palette-text">Search or run</span>
       <Keys action="palette.open" />
@@ -59,7 +59,7 @@ function PaletteField() {
 }
 
 /** The titlebar's "more" menu. */
-const WINDOW_MENU: readonly MenuEntry[] = ["fav.saveView", "fav.saveLayout", "fav.picker", "aliases.show", "messages.open", "pf.open"];
+const WINDOW_MENU: readonly MenuEntry[] = ["fav.saveView", "fav.saveLayout", "fav.picker", "|", "aliases.show", "messages.open", "pf.open"];
 
 export function Titlebar() {
   const context = useCluster((s) => s.context);
@@ -131,7 +131,7 @@ export function Titlebar() {
             type="button"
             className="k-abtn"
             tabIndex={-1}
-            title="More window actions"
+            {...tip("More window actions")}
             aria-label="More window actions"
             aria-haspopup="menu"
             onMouseDown={keepFocus}

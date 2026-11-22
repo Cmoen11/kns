@@ -92,13 +92,17 @@ async function scaleTargets(): Promise<void> {
   });
 }
 
-// ── tier 0 writes ──────────────────────────────────────────────────────────
+// ── tier 0 and 1 writes ────────────────────────────────────────────────────
 
-/** Confirm (only on protected contexts), run on every target, toast. */
-async function simpleWrite(spec: { verb: string; done: string; detail?: string }, fn: (ref: ObjRef, t: Targets) => Promise<unknown>): Promise<void> {
+/**
+ * Confirm, run on every target, toast. Tier 0 (the default) asks only on protected contexts;
+ * tier 1 always opens the dialog, Enter confirms (a restart: one click on a row button must not
+ * roll a workload).
+ */
+async function simpleWrite(spec: { verb: string; done: string; detail?: string; tier?: 0 | 1; body?: string }, fn: (ref: ObjRef, t: Targets) => Promise<unknown>): Promise<void> {
   const t = currentTargets();
   if (!t) return;
-  if (!(await confirmWrite(t, { verb: spec.verb, tier: 0 }))) return;
+  if (!(await confirmWrite(t, { verb: spec.verb, tier: spec.tier ?? 0, body: spec.body }))) return;
   report(spec.done, t, await runOn(t, (ref) => fn(ref, t), { verb: spec.verb }), { detail: spec.detail });
 }
 
@@ -257,7 +261,7 @@ registerActions({
   "workload.restart": {
     when: () => onResource("deployments", "statefulsets", "daemonsets"),
     enabled: () => permitted("patch"),
-    run: safe(() => simpleWrite({ verb: "restart", done: "Restarted" }, (ref) => backend.restart(ref))),
+    run: safe(() => simpleWrite({ verb: "restart", done: "Restarted", tier: 1, body: "A rolling restart: the pods are replaced one after another." }, (ref) => backend.restart(ref))),
   },
   "cronjob.trigger": {
     when: () => onResource("cronjobs"),

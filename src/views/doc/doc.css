@@ -23,16 +23,39 @@
 .doc-line-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .doc-line[data-state="error"] .doc-line-text { color: var(--k-st-error); }
 .doc-line[data-state="warn"] .doc-line-text { color: var(--k-st-warn); }
+/* the conflict banner is a message, not a status hue: the glyph carries the warning, the words
+   stay readable, and a rule sets it apart from the dry-run line above */
+.doc-line.doc-conflict { border-top: var(--k-hair) solid var(--k-line); }
+.doc-line.doc-conflict .doc-line-text { color: var(--k-text); }
+.doc-line.doc-conflict .doc-line-hint { color: var(--k-text-2); }
 .doc-line-hint { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none; margin-left: auto; color: var(--k-text-3); }
 .doc-line .t-label { color: var(--k-text); flex: none; }
 
 /* Mouse parity. The format switch is a segmented control: three doc.format buttons, joined. */
 .doc-tb [data-action="doc.format"] { border-radius: 0; padding-inline: var(--k-luft-05); box-shadow: inset 0 0 0 var(--k-hair) var(--k-divider); }
 .doc-tb [data-action="doc.format"] + [data-action="doc.format"] { margin-left: calc(-1 * (var(--k-luft-05) + var(--k-hair))); }
-.doc-tb [data-action="doc.format"]:first-child { border-radius: var(--k-radius) 0 0 var(--k-radius); }
+.doc-tb :not([data-action="doc.format"]) + [data-action="doc.format"], .doc-tb [data-action="doc.format"]:first-child { border-radius: var(--k-radius) 0 0 var(--k-radius); }
 .doc-tb [data-action="doc.format"]:not(:has(+ [data-action="doc.format"])) { border-radius: 0 var(--k-radius) var(--k-radius) 0; }
+/* Like the logs toolbar (logs.css), the document's keeps a reserve in the pane header instead of
+   giving way completely. It grows with the pane (the header is a size container): from 420 edit,
+   search and "more" in view mode and the primary button in EDIT / REVIEW; from 640 both labelled
+   buttons (Review / Cancel, Apply / Back) and the toggles; from 900 the whole view toolbar. */
+.pane-header > .pane-toolbar:has(> .doc-tb) { min-width: calc(4 * var(--k-h-chip)); }
+@container (min-width: 420px) {
+  .pane-header > .pane-toolbar:has(> .doc-tb) { min-width: calc(5 * var(--k-h-chip)); }
+  /* Review (or Apply) and "more": the crumbs still say what is being edited */
+  .pane-header > .pane-toolbar:has(> .doc-tb-work) { min-width: calc(6 * var(--k-h-chip)); }
+}
+@container (min-width: 640px) {
+  .pane-header > .pane-toolbar:has(> .doc-tb) { min-width: calc(10 * var(--k-h-chip)); }
+  .pane-header > .pane-toolbar:has(> .doc-tb-work) { min-width: calc(17 * var(--k-h-chip)); }
+}
+@container (min-width: 900px) {
+  .pane-header > .pane-toolbar:has(> .doc-tb) { min-width: calc(21 * var(--k-h-chip)); }
+}
 /* Apply / Back in REVIEW: labelled, with their keys, always visible under the result lines */
-.doc-review-acts { gap: var(--k-luft-2); }
+.doc-review-acts { gap: var(--k-luft-1); padding-block: var(--k-luft-05); }
+.doc-review-acts .doc-act { height: var(--k-luft-35); }
 .doc-act { color: var(--k-text); padding-inline: var(--k-luft-1); box-shadow: inset 0 0 0 var(--k-hair) var(--k-frame); }
 .doc-act[data-action="review.apply"]:not([data-disabled]) { background: var(--k-btn-bg); color: var(--k-btn-fg); box-shadow: none; }
 .doc-act[data-action="review.apply"]:not([data-disabled]):hover { background: var(--k-btn-hover); color: var(--k-btn-fg); }
@@ -53,10 +76,22 @@
 .doc .cm-deletedChunk,
 .doc .cm-deletedLine { background: var(--k-diff-del) !important; color: var(--k-text-muted); }
 .doc .cm-deletedChunk { padding-left: 0; }
+/* a removed line starts where every other line's text starts (the editor's line padding) */
+.doc .cm-deletedChunk .cm-deletedLine { padding-inline: var(--k-luft-15); }
 .doc .cm-deletedChunk .cm-deletedLine, .doc .cm-deletedChunk del { text-decoration: none; }
 .doc .cm-merge-a .cm-changedLine *, .doc .cm-deletedChunk * { color: var(--k-text-muted) !important; }
 .doc .cm-changedText, .doc .cm-deletedText {
   background: none !important; text-decoration: underline; text-decoration-thickness: var(--k-hair);
+}
+/* Two signals per changed line (§9.4), so the diff reads at a glance without green or red: the
+   surface step plus a bar at the line's left edge, strong on the added side, quiet on the removed
+   one. Inside a changed line the characters that differ get the next surface step. */
+.doc .cm-merge-b .cm-changedLine, .doc .cm-insertedLine, .doc .cm-inlineChangedLine { box-shadow: inset var(--k-ring) 0 0 var(--k-frame); }
+.doc .cm-merge-a .cm-changedLine, .doc .cm-deletedChunk .cm-deletedLine, .doc .cm-deletedLine { box-shadow: inset var(--k-ring) 0 0 var(--k-divider); }
+/* one bar per line: the same classes also mark the changed text inside a line (inline spans) */
+.doc .cm-line :is(.cm-insertedLine, .cm-deletedLine) { box-shadow: none; }
+.doc .cm-merge-b .cm-changedText, .doc .cm-insertedLine .cm-changedText, .doc .cm-inlineChangedLine .cm-changedText {
+  background: var(--k-match-current) !important; text-decoration: none;
 }
 .doc .cm-merge-b .cm-changedText, .doc .cm-insertedLine .cm-changedText { color: var(--k-text) !important; }
 .doc .cm-changeGutter { width: var(--k-luft-2) !important; padding-left: 0 !important; }

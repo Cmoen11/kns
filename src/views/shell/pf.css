@@ -47,6 +47,10 @@
 .pf-state .glyph { color: var(--k-node); }
 .pf-state .glyph[data-state="warn"], .pf-broken { color: var(--k-st-warn); }
 .pf-row[data-focus] .pf-broken { color: var(--k-text); }
+/* start dialog: the two ports share a row */
+.pf-ports { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--k-luft-2); align-items: start; }
+.pf-ports input::placeholder { color: var(--k-text-muted); }
+
 /* row buttons (open in browser, copy address, stop): the column is always there, so nothing shifts;
    the buttons show on the hovered row and on the cursor row */
 .pf-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--k-luft-05); overflow: visible; }

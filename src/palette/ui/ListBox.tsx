@@ -3,18 +3,23 @@
 // underlined. Selection is one index owned by the parent; rows are memoized, so moving the
 // selection re-renders two rows.
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useRef, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useRef, type MouseEvent } from "react";
+import { pointerMoved } from "./hover";
 import type { Binding } from "../../types";
-import { KeyChip } from "../../ui";
+import { KeyChip, tip } from "../../ui";
 import { segments } from "../fuzzy";
 import type { NewPane } from "../session";
 
 export const ROW_HEIGHT = 20;
+/** a rule between two groups of a menu: 2px of air (Luft), the hairline, 2px of air */
+export const SEPARATOR_HEIGHT = 5;
 
 export interface ListRow {
   key: string;
   /** a group label: not selectable */
   group?: boolean;
+  /** with `group`: a rule instead of a label (a menu's groups), SEPARATOR_HEIGHT high */
+  separator?: boolean;
   /** untrusted text; rendered as text */
   label: string;
   /** matched character indices in `label` */
@@ -23,6 +28,8 @@ export interface ListRow {
   detail?: string;
   /** right-aligned muted word (the kind of result, a state) */
   tag?: string;
+  /** the namespace of an object row, shown before the name as `namespace/` ("" = cluster-scoped) */
+  scope?: string;
   /** leading slot digit; "" keeps the column empty */
   slot?: string;
   /** gutter square: the current namespace or context */
@@ -55,6 +62,7 @@ interface RowProps {
 
 const Row = memo(function Row({ row, index, top, selected, id, onPick }: RowProps) {
   const style = { transform: `translateY(${top}px)` };
+  if (row.separator) return <div className="pal-sep" style={style} role="separator" />;
   if (row.group) {
     return (
       <div className="pal-group t-label" style={style} role="presentation">
@@ -72,11 +80,15 @@ const Row = memo(function Row({ row, index, top, selected, id, onPick }: RowProp
       aria-disabled={row.disabled || undefined}
       data-selected={selected || undefined}
       data-disabled={row.disabled || undefined}
+      data-index={index}
+      // why it is disabled, in full: the inline reason is cut in a narrow menu
+      {...(row.disabled && row.reason ? tip(row.label, { reason: row.reason }) : undefined)}
       onClick={(e) => onPick(index, paneFromClick(e))}
     >
       <span className="pal-gutter" data-current={row.current || undefined} aria-hidden="true" />
       {row.slot !== undefined && <span className="pal-slot t-ui">{row.slot}</span>}
       <span className="pal-label">
+        {row.scope && <span className="pal-scope">{row.scope}/</span>}
         {segments(row.label, row.positions ?? []).map((s, i) =>
           s.hit ? (
             <span className="pal-hit" key={i}>
@@ -95,7 +107,11 @@ const Row = memo(function Row({ row, index, top, selected, id, onPick }: RowProp
           {l}
         </span>
       ))}
-      {row.tag && <span className="pal-kind t-ui">{row.tag}</span>}
+      {row.tag && (
+        <span className="pal-kind t-ui" data-col={row.scope !== undefined || undefined}>
+          {row.tag}
+        </span>
+      )}
       {row.bindings && row.bindings.length > 0 && <KeyChip binding={row.bindings[0] as Binding} disabled={row.disabled} />}
     </div>
   );
@@ -105,19 +121,37 @@ export interface ListBoxProps {
   rows: readonly ListRow[];
   selected: number;
   onPick: (index: number, newPane: NewPane) => void;
+  /**
+   * The pointer moved onto a row: the parent moves its selection there, so there is one
+   * highlight, not a hover and a selection. Only real movement counts: a list that scrolls
+   * under a resting pointer (arrow keys) never takes the selection back.
+   */
+  onHover?: (index: number) => void;
   /** id prefix for aria-activedescendant */
   id: string;
   /** rows visible before the list scrolls (§11.6: 14) */
   maxRows?: number;
+  /** px the list may take at most (a menu: what the window has room for); `maxRows` still applies */
+  maxHeight?: number;
   label: string;
 }
 
-export function ListBox({ rows, selected, onPick, id, maxRows = 14, label }: ListBoxProps) {
+const heightOf = (row: ListRow | undefined): number => (row?.separator ? SEPARATOR_HEIGHT : ROW_HEIGHT);
+
+export function ListBox({ rows, selected, onPick, onHover, id, maxRows = 14, maxHeight, label }: ListBoxProps) {
   const scroller = useRef<HTMLDivElement>(null);
+  // rows and rules of a menu differ in height; the keys make the virtualizer measure again
+  const rules = rows.reduce((n, r) => (r.separator ? n + 1 : n), 0);
+  const total = rows.length * ROW_HEIGHT - rules * (ROW_HEIGHT - SEPARATOR_HEIGHT);
+  // whole rows when the list is cut, so the last visible row is never half a row
+  // a new function only when the rows change: the virtualizer then re-reads the sizes (not on a hover)
+  const itemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
+  const cap = Math.min(maxRows * ROW_HEIGHT, maxHeight === undefined ? Infinity : Math.max(ROW_HEIGHT, Math.floor(maxHeight / ROW_HEIGHT) * ROW_HEIGHT));
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: (i) => heightOf(rows[i]),
+    getItemKey: itemKey,
     overscan: 6,
   });
 
@@ -128,13 +162,20 @@ export function ListBox({ rows, selected, onPick, id, maxRows = 14, label }: Lis
     else virtual.scrollToIndex(selected, { align: "auto" });
   }, [selected, rows, virtual]);
 
+  const onMove = (e: MouseEvent) => {
+    if (!onHover || !pointerMoved()) return;
+    const index = Number((e.target as HTMLElement).closest<HTMLElement>("[data-index]")?.dataset.index ?? -1);
+    if (index >= 0 && index !== selected && rows[index] && !rows[index].group) onHover(index);
+  };
+
   return (
     <div
       ref={scroller}
       className="pal-list"
       role="listbox"
       aria-label={label}
-      style={{ height: Math.min(rows.length, maxRows) * ROW_HEIGHT }}
+      onMouseMove={onMove}
+      style={{ height: Math.min(total, cap) }}
     >
       <div className="pal-list-inner" style={{ height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((v) => (

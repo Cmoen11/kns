@@ -83,8 +83,41 @@ export function dismiss(): void {
   controllers.length = 0;
   for (const n of OVERLAYS) if (isOverlayOpen(n)) closeOverlay(n);
   if (barStore.getState().command) barStore.setState({ command: null });
+  endAhead();
   restoreFocus();
 }
+
+// Type-ahead. The palette and the pickers are lazy components: their input exists a moment after
+// the key that opened them (longer on the first open). What is typed in between has no input to
+// land in, so it is collected here and becomes the start of the input's text: Ctrl+K followed at
+// once by a name never loses its first letters. Text only, never a shortcut: the key engine still
+// sees every key first.
+let ahead = "";
+let endAhead: () => void = () => {};
+
+function collectAhead(): void {
+  endAhead();
+  ahead = "";
+  const onKey = (e: KeyboardEvent) => {
+    if (!anyOpen()) return endAhead();
+    if (e.isComposing || e.metaKey || ((e.ctrlKey || e.altKey) && !e.getModifierState("AltGraph"))) return;
+    if (e.key === "Backspace") ahead = ahead.slice(0, -1);
+    else if (e.key.length === 1) ahead += e.key;
+  };
+  window.addEventListener("keydown", onKey, true);
+  endAhead = () => {
+    window.removeEventListener("keydown", onKey, true);
+    endAhead = () => {};
+  };
+}
+
+/**
+ * What was typed since the overlay was asked for: the initial text of its input
+ * (`useState(typedAhead)`). A plain read: a render that suspends is thrown away and its state
+ * initializer runs again, so collecting stops only when the component has mounted
+ * (useOverlaySession).
+ */
+export const typedAhead = (): string => ahead;
 
 /** Takes the snapshot, remembers the focus and takes the keys. Call with nothing of ours open. */
 function begin(first: ScopeLayer): void {
@@ -98,6 +131,8 @@ function begin(first: ScopeLayer): void {
 export function open(name: OverlayName, first: ScopeLayer, props?: unknown): void {
   dismiss();
   begin(first);
+  if (name === "palette" || name === "palette.picker") collectAhead();
+  else ahead = "";
   showOverlay(name, props);
 }
 
@@ -149,6 +184,8 @@ export function useOverlaySession(current: ScopeLayer, controller: ListControlle
   ref.current = controller;
 
   useEffect(() => {
+    // the input exists now: typing lands in it
+    endAhead();
     const proxy: ListController = {
       down: () => ref.current.down(),
       up: () => ref.current.up(),

@@ -1,7 +1,7 @@
 // Handlers for the actions the primitives own: dialog keys, toast dismiss and undo.
 // Imported eagerly by main.tsx so the keys work before anything else loads.
 import { registerActions } from "../actions";
-import { dialogTabStops, topDialog } from "./Dialog";
+import { dialogTabStops, focusField, topDialog } from "./Dialog";
 import { toasts } from "./toast";
 
 function moveFocus(dir: 1 | -1) {
@@ -15,7 +15,7 @@ function moveFocus(dir: 1 | -1) {
   if (i < 0 && active instanceof HTMLInputElement && active.type === "radio") {
     i = stops.findIndex((s) => s instanceof HTMLInputElement && s.type === "radio" && s.name === active.name);
   }
-  stops[(i + dir + stops.length) % stops.length].focus();
+  focusField(stops[(i + dir + stops.length) % stops.length]);
 }
 
 const focusedRadio = (): HTMLInputElement | null => {

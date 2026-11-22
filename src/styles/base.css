@@ -89,6 +89,7 @@ input::placeholder, textarea::placeholder { color: var(--k-text-muted); opacity:
 .t-ui,              /* bottom-row status, counts, tab strip, key chips: UI XS */
 .t-hint {           /* hint labels */
   font: 500 var(--k-type-ui) / var(--k-h-line) var(--k-font-ui);
+  font-variant-numeric: tabular-nums;   /* counts, ages and countdowns tick without moving their neighbours */
 }
 .t-hint { color: var(--k-text-3); }
 .t-ui-multi {       /* multi-line UI text (help reasons, error messages): 10/15 */
@@ -97,6 +98,7 @@ input::placeholder, textarea::placeholder { color: var(--k-text-muted); opacity:
 .t-crumb,           /* pane crumbs: UI S */
 .t-input {          /* typed text in inputs */
   font: 500 var(--k-type-ui-s) / var(--k-h-line) var(--k-font-ui);
+  font-variant-numeric: tabular-nums;
 }
 .t-label,           /* mode badge, chip mode, group and field labels: Etikett XS */
 .t-colhead,         /* column header: Etikett S */

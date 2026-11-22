@@ -3,13 +3,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ActionId } from "../actions";
 import type { ModeBadge } from "../actions/scopes";
-import { bindingText, engine, platform, useEngineValue, useHints, useKeyState, type AvailableAction } from "../keys";
+import { engine, useEngineValue, useHints, useKeyState, type AvailableAction } from "../keys";
 import { clusterStore, healthOf, type Health } from "../store/cluster";
 import { zoomFactor } from "../store/appearance";
 import { useSettings } from "../store/settings";
 import { useStatusMessage } from "../store/status";
 import { tables } from "../store/tables";
-import { actionTitle, keepFocus, KeyChip, menuAnchor, Nodelinje, openMenu, runAction, useActionState, useErrorOverflow, useTip, type NodelinjeState } from "../ui";
+import { actionTip, keepFocus, KeyChip, menuAnchor, Nodelinje, openMenu, runAction, tip, useActionState, useErrorOverflow, type NodelinjeState } from "../ui";
 import { useBuilt } from "./Titlebar";
 import { useShell } from "./slots";
 
@@ -21,7 +21,9 @@ const HintItem = memo(function HintItem({ hint }: { hint: AvailableAction }) {
       type="button"
       className="k-hint t-hint bottom-hint"
       tabIndex={-1}
-      title={b ? `${hint.action.label}  ${bindingText(b, platform)}` : hint.action.label}
+      // the key and the label are the hint itself: a tooltip only says why it is disabled
+      aria-disabled={!hint.enabled || undefined}
+      {...(hint.enabled ? undefined : tip(hint.action.label, { reason: hint.reason ?? "not available" }))}
       data-action={hint.action.id}
       onMouseDown={keepFocus}
       onClick={() => engine.run(hint.action.id, { source: "pointer" })}
@@ -62,7 +64,8 @@ function Hints() {
           type="button"
           className="bottom-more t-hint"
           tabIndex={-1}
-          title="More actions"
+          {...tip("More actions")}
+          aria-label={`${hidden} more actions`}
           aria-haspopup="menu"
           onMouseDown={keepFocus}
           // the hints that did not fit, as a menu above the row
@@ -112,16 +115,18 @@ function Connection() {
   const wait = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : 0;
   const word = health.state === "live" ? "live" : health.state === "offline" ? `offline${retryAt ? ` ${wait}s` : ""}` : "reconnecting";
   const canRetry = useBuilt("conn.reconnect");
-  const tip = useTip("conn.reconnect");
+  const retry = canRetry && health.state !== "live";
   return (
     <button
       type="button"
       className="bottom-conn t-ui"
       tabIndex={-1}
       data-state={health.state}
-      title={health.state === "live" || !canRetry ? undefined : health.state === "offline" && health.message ? `${health.message} (${tip})` : tip}
+      aria-label={`Connection: ${word}`}
+      data-retry={retry || undefined}
+      {...(retry ? actionTip("conn.reconnect", undefined, health.state === "offline" ? health.message : undefined) : tip(`Connection: ${word}`))}
       onMouseDown={keepFocus}
-      onClick={canRetry && health.state !== "live" ? () => engine.run("conn.reconnect", { source: "pointer" }) : undefined}
+      onClick={retry ? () => engine.run("conn.reconnect", { source: "pointer" }) : undefined}
     >
       <Nodelinje state={GLYPH[health.state]} />
       <span className="bottom-conn-word">{word}</span>
@@ -132,10 +137,9 @@ function Connection() {
 function Errors() {
   const n = useErrorOverflow();
   const built = useBuilt("messages.open");
-  const tip = useTip("messages.open");
   if (n === 0) return null;
   return (
-    <button type="button" className="bottom-errors t-ui" tabIndex={-1} title={tip} onMouseDown={keepFocus} onClick={built ? () => engine.run("messages.open", { source: "pointer" }) : undefined}>
+    <button type="button" className="bottom-errors t-ui" tabIndex={-1} {...(built ? actionTip("messages.open") : undefined)} onMouseDown={keepFocus} onClick={built ? () => engine.run("messages.open", { source: "pointer" }) : undefined}>
       errors {n}
     </button>
   );
@@ -161,7 +165,7 @@ function Mode({ mode }: { mode: ModeBadge }) {
   const state = useActionState(action ?? "list.close");
   if (pending) {
     return (
-      <button type="button" className="bottom-mode bottom-mode-leave t-label" data-mode={mode} tabIndex={-1} title="cancel  Esc" onMouseDown={keepFocus} onClick={() => engine.reset()}>
+      <button type="button" className="bottom-mode bottom-mode-leave t-label" data-mode={mode} tabIndex={-1} {...tip("cancel", { keys: ["Esc"] })} onMouseDown={keepFocus} onClick={() => engine.reset()}>
         {mode}
       </button>
     );
@@ -174,7 +178,7 @@ function Mode({ mode }: { mode: ModeBadge }) {
     );
   }
   return (
-    <button type="button" className="bottom-mode bottom-mode-leave t-label" data-mode={mode} tabIndex={-1} title={actionTitle(state)} onMouseDown={keepFocus} onClick={() => runAction(action)}>
+    <button type="button" className="bottom-mode bottom-mode-leave t-label" data-mode={mode} tabIndex={-1} {...actionTip(action, undefined, state.reason)} onMouseDown={keepFocus} onClick={() => runAction(action)}>
       {mode}
     </button>
   );

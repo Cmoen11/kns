@@ -6,7 +6,7 @@ import { BottomRow } from "./shell/BottomRow";
 import { OverlayHost } from "./shell/OverlayHost";
 import { SidePanel } from "./sidepanels";
 import { Titlebar } from "./shell/Titlebar";
-import { DialogHost, GlyphSprite, LiveRegion, ToastHost } from "./ui";
+import { DialogHost, GlyphSprite, LiveRegion, ToastHost, TooltipHost } from "./ui";
 
 export default function App() {
   return (
@@ -25,6 +25,8 @@ export default function App() {
       <DialogHost />
       <ToastHost />
       <LiveRegion />
+      {/* last: the one tooltip paints over everything, dialogs and menus included */}
+      <TooltipHost />
     </>
   );
 }

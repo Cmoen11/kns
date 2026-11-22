@@ -69,8 +69,7 @@ export default function SaveDialog({ props }: OverlayProps<SaveProps>) {
       <Field
         label="Name"
         value={name}
-        // the suggested name is selected, so typing replaces it (J1: Ctrl+Shift+L, type, Enter)
-        onFocus={(e) => e.currentTarget.select()}
+        // the suggested name is selected by the dialog, so typing replaces it (J1: Ctrl+Shift+L, type, Enter)
         onChange={(e) => {
           setName(e.target.value);
           setAsked(null);

@@ -3,15 +3,15 @@
 // Mouse parity (docs/frontend.md §17): a click selects the column and runs `sort.selectedColumn`,
 // right-click or the hover caret opens the column's menu, and the gutter holds the mark-all box.
 import { memo, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { actionTitle, Icon, keepFocus, menuAnchor, openMenu, runAction, useActionState, zoomFactor } from "../foundation";
+import { actionTip, Icon, keepFocus, menuAnchor, openMenu, runAction, tip, useActionState, zoomFactor } from "../foundation";
 import type { Sort } from "../types";
-import type { FitCol } from "./columns";
+import { titleWidth, type FitCol } from "./columns";
 import type { TableModel } from "./model";
 
-// Etikett S: 10px uppercase with 0.16em tracking, plus the cell padding
-const titleWidth = (title: string): number => Math.ceil(title.length * 7.6) + 12;
 /** narrower than this a column has no room for the menu caret (right-click still opens the menu) */
 const CARET_MIN = 48;
+/** viewport px the pointer must travel on a resize handle before the column's width changes */
+const DRAG_MIN = 3;
 
 export interface HeaderProps {
   model: TableModel;
@@ -43,8 +43,15 @@ export const Header = memo(function Header({ model, cols, sort, selected, width,
     handle.setPointerCapture(e.pointerId);
     let frame = 0;
     let last = x0;
+    let active = false;
     const move = (ev: PointerEvent) => {
       last = ev.clientX;
+      // a press on the handle that barely moves is not a resize: it must not pin the width
+      if (!active) {
+        if (Math.abs(last - x0) < DRAG_MIN) return;
+        active = true;
+        handle.setAttribute("data-active", "");
+      }
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
@@ -53,6 +60,7 @@ export const Header = memo(function Header({ model, cols, sort, selected, width,
       });
     };
     const up = () => {
+      handle.removeAttribute("data-active");
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
@@ -96,7 +104,7 @@ export const Header = memo(function Header({ model, cols, sort, selected, width,
           type="button"
           className="tbl-gutter tbl-checkall"
           tabIndex={-1}
-          title={actionTitle(allState, marked > 0 ? "clear marks" : "mark all")}
+          {...actionTip(marked > 0 ? "mark.clear" : "mark.all", marked > 0 ? "clear marks" : "mark all", allState.reason)}
           aria-label={marked > 0 ? "Clear marks" : "Mark all"}
           data-marked={marked || undefined}
           onMouseDown={keepFocus}
@@ -118,7 +126,8 @@ export const Header = memo(function Header({ model, cols, sort, selected, width,
             role="columnheader"
             aria-sort={sorted ? (sort.desc ? "descending" : "ascending") : "none"}
             aria-label={s.title}
-            title={sortState.present ? `${s.title}: ${actionTitle(sortState, "sort")}` : `${s.title}: sort`}
+            // the full title (the header may show the short one) and the sort key; slow: the pointer crosses headers on its way to the toolbar
+            {...tip(`Sort by ${s.title}`, { action: sortState.present ? "sort.selectedColumn" : undefined, reason: sortState.reason, delay: 600 })}
             data-sorted={sorted || undefined}
             data-selected={selected === s.id || undefined}
             style={{ width: c.width }}
@@ -132,7 +141,7 @@ export const Header = memo(function Header({ model, cols, sort, selected, width,
                 type="button"
                 className="k-abtn tbl-hmenu"
                 tabIndex={-1}
-                title="Column menu (sort, hide, width)"
+                {...tip("Column menu", { reason: "sort, hide, width" })}
                 aria-label={`${s.title}: column menu`}
                 aria-haspopup="menu"
                 onMouseDown={keepFocus}
@@ -142,7 +151,13 @@ export const Header = memo(function Header({ model, cols, sort, selected, width,
               </button>
             )}
             {!c.glyphOnly && (
-              <span className="tbl-resize" onPointerDown={(e) => startResize(e, c)} onClick={(e) => e.stopPropagation()} onDoubleClick={() => model.fitColumn(s.id)} />
+              <span
+                className="tbl-resize"
+                {...tip("Drag to resize", { reason: "double-click fits the content", delay: 1200 })}
+                onPointerDown={(e) => startResize(e, c)}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={() => model.fitColumn(s.id)}
+              />
             )}
           </div>
         );

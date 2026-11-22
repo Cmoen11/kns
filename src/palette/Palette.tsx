@@ -3,11 +3,11 @@
 import { useMemo, useState } from "react";
 import { LAYERS } from "../actions";
 import { confirm, flash, toasts, type OverlayProps } from "../foundation";
-import { Dialog, Field } from "../ui";
+import { Dialog, Field, Keys } from "../ui";
 import { parseCommand, suggest } from "./command/parse";
 import { commandEnv, runCommand } from "./command/run";
 import { deleteFavourite, getFav, moveFavouriteSlot, noteRecent, renameFavourite, useFav } from "./favourites/store";
-import { currentSnapshot, dismiss, useOverlaySession, type ListController, type NewPane } from "./session";
+import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController, type NewPane } from "./session";
 import { actionItems, buildRows, contextItems, favouriteItems, namespaceItems, paneItems, resourceItems, undoItems, type Built, type Item } from "./sources";
 import { OBJECT_QUERY_MIN, useObjectItems } from "./objects";
 import { first, step } from "./ui/ListBox";
@@ -27,14 +27,17 @@ const EMPTY: Record<Mode, string> = {
   "": "No matches",
   ":": "No matching command",
   ">": "No matching action",
-  "'": "No favourites yet",
+  "'": "No matching favourite",
   "?": "No matching key",
 };
 
 export default function Palette({ props }: OverlayProps<PaletteProps | undefined>) {
-  const [text, setTextRaw] = useState(props?.text ?? "");
+  // plus what was typed while this (lazy) component was on its way
+  const [text, setTextRaw] = useState(() => (props?.text ?? "") + typedAhead());
   /** null = the first row; a number once the user moved */
   const [sel, setSel] = useState<number | null>(null);
+  /** the selection was moved with the keys (not by the pointer passing over a row) */
+  const [byKeys, setByKeys] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rename, setRename] = useState<{ kind: "view" | "layout"; id: string; name: string } | null>(null);
 
@@ -73,7 +76,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
       };
     }
     if (mode === "'") return buildRows(favouriteItems(favourites, layouts, pane, true), query, null);
-    if (mode === ">") return buildRows([...base.actions, ...base.undo], query, base.recents);
+    if (mode === ">") return buildRows([...base.actions, ...base.undo], query, base.recents, "Actions");
     if (mode === "?") return buildRows(base.keys, query, null);
     return buildRows(
       [
@@ -94,6 +97,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
   const setText = (t: string) => {
     setTextRaw(t);
     setSel(null);
+    setByKeys(false);
     setError(null);
   };
 
@@ -108,8 +112,9 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
     if (mode === ":") {
       const parsed = parseCommand(query, base.env);
       // Enter runs what was typed when it is a command; otherwise, or after moving, the selected completion
-      if (sel === null && parsed.type !== "error" && parsed.type !== "empty") return void runLine(query, beside);
-      if (parsed.type === "empty" && sel === null) return dismiss();
+      // (a row the pointer merely rests on is not "after moving")
+      if (!byKeys && parsed.type !== "error" && parsed.type !== "empty") return void runLine(query, beside);
+      if (parsed.type === "empty" && !byKeys) return dismiss();
       if (selected >= 0) return void runLine(rows[selected].label, beside);
       setError(parsed.type === "error" ? parsed.message : null);
       return;
@@ -132,8 +137,14 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
 
   const fav = mode === "'" && selected >= 0 ? items[selected]?.fav : undefined;
   const controller: ListController = {
-    down: () => setSel(step(rows, selected, 1)),
-    up: () => setSel(step(rows, selected, -1)),
+    down: () => {
+      setSel(step(rows, selected, 1));
+      setByKeys(true);
+    },
+    up: () => {
+      setSel(step(rows, selected, -1));
+      setByKeys(true);
+    },
     accept,
     close: dismiss,
     complete: () => {
@@ -174,8 +185,18 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
           void Promise.resolve(item.run(newPane ?? props?.newPane ?? null)).catch((e: unknown) => toasts.error(String(e)));
         }
       }}
+      onHover={setSel}
       error={error}
-      empty={EMPTY[mode]}
+      empty={
+        mode === "'" && query.trim() === "" ? (
+          // nothing saved yet: say how (the one-key fix of an empty state, §11.10)
+          <>
+            No favourites yet. <Keys action="fav.saveView" /> saves this view, <Keys action="fav.saveLayout" /> the layout.
+          </>
+        ) : (
+          EMPTY[mode]
+        )
+      }
     >
       {rename && (
         <RenameDialog

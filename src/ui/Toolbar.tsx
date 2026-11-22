@@ -8,6 +8,7 @@ import { ActionButton } from "./ActionButton";
 import { keepFocus, usePaneId } from "./action-state";
 import { Icon, type IconName } from "./Glyph";
 import { menuAnchor, openMenu, type MenuEntry } from "./menu";
+import { tip } from "./Tooltip";
 
 export interface ToolbarAction {
   action: ActionId;
@@ -21,6 +22,8 @@ export interface ToolbarAction {
   before?: () => void;
   /** keep it (disabled) while the action is absent */
   keep?: boolean;
+  /** stays with the item before it (a segmented control): in the bar together, or in "more" together */
+  join?: boolean;
 }
 
 /** A button that opens a small menu of actions (presets: "since 5m", "tail"). Its rows are actions like any other. */
@@ -46,6 +49,16 @@ export interface ToolbarProps {
 }
 
 const isMenu = (it: ToolbarItem): it is ToolbarMenu => typeof it === "object" && "menu" in it;
+const joined = (it: ToolbarItem | undefined): boolean => typeof it === "object" && "join" in it && it.join === true;
+/** Item indexes in runs: an item with `join` is in the run of the item before it. */
+function runs(items: readonly ToolbarItem[]): number[][] {
+  const out: number[][] = [];
+  items.forEach((it, i) => {
+    if (i > 0 && joined(it)) out[out.length - 1].push(i);
+    else out.push([i]);
+  });
+  return out;
+}
 const entry = (it: ToolbarItem): ToolbarAction | null => (it === "|" || isMenu(it) ? null : typeof it === "string" ? { action: it } : it);
 
 /**
@@ -104,61 +117,78 @@ export const Toolbar = memo(function Toolbar({ items, label = "Actions", pane, c
         rest.push(...it.menu);
         continue;
       }
+      // the groups stay groups in the menu (openMenu drops a rule that ends up first, last or doubled)
+      if (it === "|") {
+        rest.push("|");
+        continue;
+      }
       const a = entry(it);
       if (a) rest.push({ action: a.action, label: a.label, args: a.args, before: a.before });
     }
     openMenu({ at: menuAnchor(e.currentTarget), items: rest, pane: target });
   };
 
+  const item = (i: number) => {
+    const it = items[i];
+    if (isMenu(it)) {
+      return (
+        <button
+          key={`menu:${i}`}
+          type="button"
+          className="k-abtn"
+          tabIndex={-1}
+          {...tip(it.label)}
+          aria-label={it.label}
+          aria-haspopup="menu"
+          data-tb={i}
+          onMouseDown={keepFocus}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            openMenu({ at: menuAnchor(e.currentTarget), items: it.menu, pane: target });
+          }}
+        >
+          {it.icon && <Icon name={it.icon} />}
+          {it.text !== undefined && <span className="k-abtn-label t-ui">{it.text}</span>}
+          <Icon name="caret" />
+        </button>
+      );
+    }
+    const a = entry(it);
+    if (!a) return <span key={i} className="k-toolbar-sep" data-tb={i} aria-hidden="true" />;
+    return (
+      <ActionButton
+        key={`${a.action}:${i}`}
+        action={a.action}
+        icon={a.icon}
+        label={a.label}
+        showLabel={a.showLabel}
+        args={a.args}
+        active={a.active}
+        before={a.before}
+        keep={a.keep}
+        pane={target}
+        data-tb={i}
+      />
+    );
+  };
+
   return (
     <div className={className ? `k-toolbar ${className}` : "k-toolbar"} role="toolbar" aria-label={label}>
       <div className="k-toolbar-items" ref={box}>
-        {items.map((it, i) => {
-          if (isMenu(it)) {
-            return (
-              <button
-                key={`menu:${i}`}
-                type="button"
-                className="k-abtn"
-                tabIndex={-1}
-                title={it.label}
-                aria-label={it.label}
-                aria-haspopup="menu"
-                data-tb={i}
-                onMouseDown={keepFocus}
-                onDoubleClick={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openMenu({ at: menuAnchor(e.currentTarget), items: it.menu, pane: target });
-                }}
-              >
-                {it.icon && <Icon name={it.icon} />}
-                {it.text !== undefined && <span className="k-abtn-label t-ui">{it.text}</span>}
-                <Icon name="caret" />
-              </button>
-            );
-          }
-          const a = entry(it);
-          if (!a) return <span key={i} className="k-toolbar-sep" data-tb={i} aria-hidden="true" />;
-          return (
-            <ActionButton
-              key={`${a.action}:${i}`}
-              action={a.action}
-              icon={a.icon}
-              label={a.label}
-              showLabel={a.showLabel}
-              args={a.args}
-              active={a.active}
-              before={a.before}
-              keep={a.keep}
-              pane={target}
-              data-tb={i}
-            />
-          );
-        })}
+        {runs(items).map((run) =>
+          run.length === 1 ? (
+            item(run[0])
+          ) : (
+            // one flex item: it wraps out of the row (into "more") as a whole
+            <span key={`join:${run[0]}`} className="k-toolbar-join" data-tb={run[0]}>
+              {run.map(item)}
+            </span>
+          ),
+        )}
       </div>
       {cut < items.length && (
-        <button type="button" className="k-abtn k-toolbar-more" tabIndex={-1} title="More actions" aria-label="More actions" aria-haspopup="menu" onMouseDown={keepFocus} onClick={more}>
+        <button type="button" className="k-abtn k-toolbar-more" tabIndex={-1} {...tip("More actions")} aria-label="More actions" aria-haspopup="menu" onMouseDown={keepFocus} onClick={more}>
           <Icon name="more" />
         </button>
       )}

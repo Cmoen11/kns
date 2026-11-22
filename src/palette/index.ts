@@ -20,6 +20,7 @@ export function register(): void {
     const warm = () => {
       void import("./Palette");
       void import("./Picker");
+      void import("./Menu");
     };
     if ("requestIdleCallback" in window) window.requestIdleCallback(warm, { timeout: 3000 });
     else setTimeout(warm, 1500);

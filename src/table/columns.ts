@@ -46,7 +46,8 @@ export const HYSTERESIS = 24;
 export const WIDTH_STEP = 8;
 export const MIN_USER_WIDTH = 24;
 const MAX_IDEAL = 320;
-const NAME_IDEAL_WIDE = 240;
+/** NAME width that must fit before tier 4 columns are added (or NAME's content width, when that is less) */
+export const NAME_COMFORT = 220;
 
 const SHORT: Record<string, string> = {
   restarts: "RST", ready: "RDY", "@ns": "NS", namespace: "NS", "up-to-date": "UPD", available: "AVL", "last schedule": "LAST", "nominated node": "NOMINATED",
@@ -178,6 +179,12 @@ export function buildSpecs(i: SpecInput): ColSpec[] {
   return out;
 }
 
+/**
+ * Width a column needs to show its full header title: Etikett S (10px uppercase, 0.16em tracking)
+ * plus the cell padding and room for the sort arrow. Narrower columns show the short title.
+ */
+export const titleWidth = (title: string): number => Math.ceil(title.length * 8.2) + 18;
+
 /** Ideal width for a column whose longest text has `chars` characters (12px Roobert, 6px padding each side). */
 export function idealWidth(spec: ColSpec, chars: number): number {
   if (spec.role === "status") return Math.max(spec.min, Math.min(MAX_IDEAL, Math.ceil(chars * 7.4) + 12 + 14));
@@ -238,7 +245,7 @@ export interface FitInput {
 
 /**
  * §12.2: add columns by tier (rightmost of a tier hides first) while the sum of minimums fits,
- * grow them toward `ideal`, give the rest to NAME. A column that was not shown needs 24px more
+ * grow them toward `ideal` (the status word and NAME first), give the rest to NAME. A column that was not shown needs 24px more
  * than its threshold to appear (hysteresis). With wide on every column shows and the table
  * scrolls horizontally.
  */
@@ -275,11 +282,17 @@ export function fitColumns({ specs, width, wide, prevCount, overrides = NO_OVERR
     .sort((a, b) => tierOf(a.s) - tierOf(b.s) || statusFirst(a.s) - statusFirst(b.s) || a.i - b.i)
     .map((x) => x.s);
 
+  // The extra columns (tier 4: NODE, IP, IMAGES ...) only join once NAME can also be read: its
+  // content width, up to NAME_COMFORT. Without this a pane just past the threshold shows the node
+  // of every pod next to names cut to a dozen characters.
+  const nameSpec = specs.find((s) => s.role === "name");
+  const comfort = nameSpec && userWidth(nameSpec) === undefined ? Math.max(0, Math.min(nameSpec.ideal, NAME_COMFORT) - nameSpec.min) : 0;
+
   let count = 0;
   for (const s of ranked) {
     const cost = s.role === "status" ? minOf(s) - STATUS_GLYPH_ONLY : minOf(s);
     if (!wide) {
-      const need = used + cost + (prevCount >= 0 && count >= prevCount ? HYSTERESIS : 0);
+      const need = used + cost + (tierOf(s) >= 4 ? comfort : 0) + (prevCount >= 0 && count >= prevCount ? HYSTERESIS : 0);
       if (need > width) break;
     }
     used += cost;
@@ -287,34 +300,36 @@ export function fitColumns({ specs, width, wide, prevCount, overrides = NO_OVERR
     count++;
   }
 
-  // grow toward ideal in priority order, then hand the rest to the grow column
+  // spare width: the status word and NAME reach their content width first (what a row is, and
+  // how it is doing), then the other columns in priority order, and a grow column takes the rest
   let spare = width - used;
+  const growTo = (col: FitCol | undefined, target: number): void => {
+    if (!col || col.glyphOnly || userWidth(col.spec) !== undefined) return;
+    const add = wide ? target - col.width : Math.min(target - col.width, spare);
+    if (add <= 0) return;
+    col.width += add;
+    spare -= add;
+    used += add;
+  };
+  const targetOf = (s: ColSpec) => (s.role === "name" ? Math.max(s.min, Math.min(s.ideal, MAX_IDEAL)) : s.ideal);
   if (wide) {
-    for (const col of shown.values()) {
-      if (userWidth(col.spec) !== undefined || col.glyphOnly) continue;
-      const target = col.spec.role === "name" ? Math.max(col.spec.min, NAME_IDEAL_WIDE) : col.spec.ideal;
-      if (target > col.width) {
-        used += target - col.width;
-        col.width = target;
-      }
-    }
-    spare = width - used;
+    // every column at its content width; the table scrolls sideways
+    for (const col of shown.values()) growTo(col, targetOf(col.spec));
   } else {
+    const first = [...shown.values()].filter((c) => c.spec.role === "status" || c.spec.role === "name");
+    first.sort((x, y) => (x.spec.role === "status" ? 0 : 1) - (y.spec.role === "status" ? 0 : 1));
+    for (const col of first) if (spare > 0) growTo(col, targetOf(col.spec));
     for (const s of ranked) {
       if (spare <= 0) break;
-      const col = shown.get(s);
-      if (!col || col.glyphOnly || userWidth(s) !== undefined || s.grow) continue;
-      const add = Math.min(s.ideal - col.width, spare);
-      if (add > 0) {
-        col.width += add;
-        spare -= add;
-        used += add;
-      }
+      if (!s.grow && s.role !== "status") growTo(shown.get(s), s.ideal);
     }
   }
+  // What is left goes to the grow column (NAME; MESSAGE on events once shown), so the table always
+  // fills the pane. A width the user set on that column is its floor, not a cap: there is nothing
+  // else the space could be used for.
   if (spare > 0) {
     let grow: FitCol | undefined;
-    for (const col of shown.values()) if (col.spec.grow && !col.glyphOnly && userWidth(col.spec) === undefined) grow = col;
+    for (const col of shown.values()) if (col.spec.grow && !col.glyphOnly) grow = col;
     if (grow) {
       grow.width += spare;
       used += spare;

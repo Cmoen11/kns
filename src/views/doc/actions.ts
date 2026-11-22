@@ -111,8 +111,8 @@ registerActions({
   // editor (EDIT)
   "editor.review": call((c) => c.review()),
   "editor.diffGutter": call((c) => c.toggleDiffGutter()),
-  // in a focused vim editor Ctrl+F is vim's page down (vim.keys) and search is `/`: no stale hint
-  "editor.find": { ...call((c) => c.openSearch()), when: (ctx) => byHand(ctx) || !ctl()?.vimFocused() },
+  // also in a focused vim editor: Ctrl+F stays the app's search there (vimTakesChord)
+  "editor.find": call((c) => c.openSearch()),
   "editor.findNext": call((c) => c.searchStep(1)),
   "editor.selectNextOccurrence": call((c) => c.selectNextOccurrence()),
   "editor.addCursorAbove": call((c) => c.addCursor(-1)),
@@ -124,7 +124,8 @@ registerActions({
   // the document's wrap and copy, reachable in EDIT (and wrap in REVIEW) where `w` and `c` are text
   "editor.wrap": toggleWrap,
   "editor.copy": call((c) => c.copy()),
-  // with vim keys Esc never leaves an edit (vim.escape has it): leaving is :q
+  // with vim keys Esc leaves a clean edit from an idle normal mode, as without vim; a dirty one
+  // is left with :w / :q (vim.escape has Esc there: vimOwnsEscape)
   // a click (toolbar, mode badge, menu) leaves at once like :q, asking when dirty: no Esc ladder
   "editor.leave": {
     run: (ctx) => (byHand(ctx) ? ctl()?.quit() : ctl()?.leave()),
@@ -141,10 +142,13 @@ registerActions({
     setSettings({ vim });
     flash(vim ? "vim keys on in editors · :w review · :q leave · :e edit" : "vim keys off");
   },
-  // Esc belongs to vim while it has something to leave, and always in EDIT; otherwise the pane gets it (back)
+  // Esc belongs to vim while it has something to leave, and in a dirty EDIT; otherwise the pane gets it (back, leave)
   "vim.escape": { when: () => ctl()?.vimOwnsEsc() === true, run: (ctx) => ctl()?.vimEscape(ctx.event) },
-  // chords the key engine or the webview would keep from vim
+  // chords the key engine or the webview would keep from vim. The app keeps the ones its own pane
+  // shortcuts use (Ctrl+B sidebar, Ctrl+F search, Ctrl+W close pane outside insert mode): for
+  // those this declines and the key falls through to its action (vimTakesChord)
   "vim.keys": {
+    when: (ctx) => ctl()?.vimTakes(ctx.chord) !== false,
     run: (ctx) => {
       if (ctx.event) ctl()?.vimKey(ctx.event);
       else flash("press the key in the editor");
@@ -180,7 +184,7 @@ registerViewActions(["doc"], {
   "nav.pageUp": call((c) => c.page(-1)),
   "nav.pageDown": call((c) => c.page(1)),
   "view.refresh": { run: () => ctl()?.refresh(), when: () => doc()?.mode === "view", enabled: ready },
-  "filter.open": { ...call((c) => c.openSearch()), when: (ctx) => byHand(ctx) || !ctl()?.vimFocused() },
+  "filter.open": call((c) => c.openSearch()),
   "filter.apply": () => ctl()?.applySearch(),
   "filter.cancel": () => ctl()?.cancelSearch(),
   "filter.cycleMode": () => ctl()?.cycleSearchMode(),

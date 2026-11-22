@@ -46,8 +46,8 @@
 .side-panel[data-focused] .side-header { box-shadow: inset 0 calc(-1 * var(--k-ring)) 0 var(--k-accent); color: var(--k-text); }
 .side-title { min-width: 0; }
 .side-fill { flex: 1; min-width: 0; }
-.side-close { display: inline-flex; align-items: center; justify-content: center; width: var(--k-luft-3); height: var(--k-h-line); color: var(--k-text-3); flex: none; }
-.side-close:hover { color: var(--k-text); }
+/* the close button is a .k-abtn, like the pane's; pulled out so its icon lines up with the row ends */
+.side-close { margin-right: calc(-1 * var(--k-luft-05)); }
 
 /* type-to-filter */
 .side-filter {
@@ -148,9 +148,15 @@
 .side-resize:hover::after, .side-resize[data-drag]::after { background: var(--k-accent); }
 
 /* titlebar toggles and the bottom-row count */
-.side-toggle { display: inline-flex; align-items: center; gap: var(--k-luft-1); height: var(--k-h-row); padding-inline: var(--k-luft-05); color: var(--k-text-3); }
+.side-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--k-luft-1);
+  height: var(--k-h-row); min-width: var(--k-h-row); padding-inline: var(--k-luft-05);
+  border-radius: var(--k-radius); color: var(--k-text-2);
+}
 .side-toggle:hover, .side-toggle[aria-pressed="true"] { color: var(--k-text); }
+.side-toggle:hover { background: var(--k-row-marked); }
+.side-toggle:active { background: var(--k-row-focus); }
 .side-toggle .glyph { color: var(--k-st-warn); }
 .side-indicator { display: inline-flex; align-items: center; gap: var(--k-luft-15); color: inherit; }
-.side-indicator:hover { color: var(--k-text); }
+.side-indicator:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
 .side-indicator .glyph { color: var(--k-st-warn); }

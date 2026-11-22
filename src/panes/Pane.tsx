@@ -7,7 +7,7 @@ import { leafIds } from "../store/layout-tree";
 import { usePaneStatus, type PaneWatch } from "../store/pane-status";
 import type { PaneId, ViewState } from "../types";
 import {
-  ActionButton, actionTitle, EmptyState, Icon, keepFocus, menuAnchor, Nodelinje, openMenu, PaneContext, runAction, Toolbar, useActionState,
+  ActionButton, actionTip, EmptyState, Icon, keepFocus, menuAnchor, Nodelinje, openMenu, PaneContext, runAction, tip, Toolbar, useActionState,
   type MenuEntry, type NodelinjeState,
 } from "../ui";
 import { crumbsOf, subscribeViews, toolbarOf, viewComponent, viewRegistryVersion, type Crumb } from "../views/registry";
@@ -16,23 +16,27 @@ import { PaneSlotContext, type PaneSlots } from "./slots";
 
 /** The pane menu: the "more" button of the header, and a right-click on the header. */
 const PANE_MENU: readonly MenuEntry[] = [
-  "history.back", "history.forward", "nav.crumbUp", "pane.splitRight", "pane.splitDown", "pane.zoom", "pane.equalize", "pane.flipSplit",
-  "pane.moveLeft", "pane.moveRight", "pane.moveUp", "pane.moveDown",
-  "pane.followToggle", "pane.closeOthers", "pane.reopenClosed", "pane.close",
+  "history.back", "history.forward", "nav.crumbUp",
+  "|", "pane.splitRight", "pane.splitDown", "pane.zoom", "pane.equalize", "pane.flipSplit",
+  "|", "pane.moveLeft", "pane.moveRight", "pane.moveUp", "pane.moveDown",
+  "|", "pane.followToggle", "pane.reopenClosed", "pane.closeOthers", "pane.close",
 ];
 
 type ActionCrumb = Crumb & { action: NonNullable<Crumb["action"]> };
 
+/** Long crumbs (object names) are the ones that truncate; short ones stay whole (panes.css). */
+const crumbClass = (label: string): string => (label.length > 8 ? "pane-crumb pane-crumb-long" : "pane-crumb");
+
 /** A crumb that runs an action for its pane: the namespace picker, the palette for another resource. */
 function CrumbAction({ pane, crumb }: { pane: PaneId; crumb: ActionCrumb }) {
   const state = useActionState(crumb.action, { pane, args: crumb.args });
-  if (!state.present) return <span className="pane-crumb">{crumb.label}</span>;
+  if (!state.present) return <span className={crumbClass(crumb.label)}>{crumb.label}</span>;
   return (
     <button
       type="button"
-      className="pane-crumb pane-crumb-pick"
+      className={`${crumbClass(crumb.label)} pane-crumb-pick`}
       tabIndex={-1}
-      title={actionTitle(state)}
+      {...actionTip(crumb.action, undefined, state.reason)}
       aria-disabled={!state.enabled || undefined}
       onMouseDown={keepFocus}
       onClick={() => runAction(crumb.action, { pane, args: crumb.args })}
@@ -114,11 +118,11 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
             {c.action ? (
               <CrumbAction pane={id} crumb={c as ActionCrumb} />
             ) : c.view ? (
-              <button type="button" className="pane-crumb" tabIndex={-1} title={`Go to ${c.label}`} onMouseDown={keepFocus} onClick={(e) => open(c, e)}>
+              <button type="button" className={crumbClass(c.label)} tabIndex={-1} {...tip(`Go to ${c.label}`)} onMouseDown={keepFocus} onClick={(e) => open(c, e)}>
                 {c.label}
               </button>
             ) : (
-              <span className="pane-crumb">{c.label}</span>
+              <span className={crumbClass(c.label)}>{c.label}</span>
             )}
           </Fragment>
         ))}
@@ -144,7 +148,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
       <span className="pane-slot pane-labels t-label" ref={setLabels} />
       <span className="pane-slot pane-count t-ui" ref={setCount} />
       {watch && (
-        <span className="pane-watch" title={status.message ? `${watch.word}: ${status.message}` : watch.word}>
+        <span className="pane-watch" {...tip(watch.word, { reason: status.message })}>
           <Nodelinje state={watch.glyph} />
           <span className="sr-only">{watch.word}</span>
         </span>
@@ -153,7 +157,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
         <ActionButton action="pane.splitRight" className="pane-op-wide" />
         <ActionButton action="pane.splitDown" className="pane-op-wide" />
         <ActionButton action="pane.zoom" className="pane-op-wide" active={zoomed} />
-        <button type="button" className="k-abtn" tabIndex={-1} title="Pane menu" aria-label="Pane menu" aria-haspopup="menu" onMouseDown={keepFocus} onClick={(e) => paneMenu(menuAnchor(e.currentTarget))}>
+        <button type="button" className="k-abtn" tabIndex={-1} {...tip("Pane menu")} aria-label="Pane menu" aria-haspopup="menu" onMouseDown={keepFocus} onClick={(e) => paneMenu(menuAnchor(e.currentTarget))}>
           <Icon name="more" />
         </button>
         <ActionButton action="pane.close" />

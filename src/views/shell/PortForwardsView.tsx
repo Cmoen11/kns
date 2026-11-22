@@ -2,12 +2,12 @@
 // Keys are registry actions (./actions.ts): pf.stop, pf.copyAddress, pf.openBrowser, nav.*, nav.open,
 // view.refresh. The row buttons run the same actions after moving the cursor to their row.
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { PaneSlot, type ViewProps } from "../../foundation";
 import type { ActionId } from "../../actions";
 import type { Forward } from "../../ipc/types";
 import { useSettings } from "../../store/settings";
-import { ActionHint, actionTitle, EmptyState, Glyph, Icon, keepFocus, runAction, useActionState, type IconName } from "../../ui";
+import { ActionHint, actionTip, EmptyState, Glyph, Icon, keepFocus, runAction, tip, type IconName } from "../../ui";
 import { cursorIndex, forgetCursor, forwardMeta, setCursor, useForwards, watchForwards } from "./forwards";
 import { ageText, forwardHost } from "./ports";
 import "./pf.css";
@@ -21,8 +21,6 @@ interface RowProps {
   focus: boolean;
   top: number;
   now: number;
-  /** tooltips of the row buttons (label + live key), computed once for the list */
-  tips: Tips;
 }
 
 /** The row buttons: one per action of the cursor row, in the order of the keys' hints. */
@@ -31,9 +29,9 @@ const ROW_ACTIONS: readonly { action: ActionId; icon: IconName }[] = [
   { action: "pf.copyAddress", icon: "copy" },
   { action: "pf.stop", icon: "stop" },
 ];
-type Tips = Readonly<Record<string, string>>;
+const LABEL: Readonly<Record<string, string>> = { "pf.openBrowser": "Open in the browser", "pf.copyAddress": "Copy the address", "pf.stop": "Stop the forward" };
 
-const Row = memo(function Row({ pane, index, f, focus, top, now, tips }: RowProps) {
+const Row = memo(function Row({ pane, index, f, focus, top, now }: RowProps) {
   const m = forwardMeta(f.id);
   const broken = f.status === "error";
   return (
@@ -51,7 +49,7 @@ const Row = memo(function Row({ pane, index, f, focus, top, now, tips }: RowProp
       <span className="pf-cell truncate" role="cell">{m?.origin ?? `pod/${f.pod}`}</span>
       <span className="pf-cell truncate" role="cell">{forwardHost(f)}</span>
       <span className="pf-cell num" role="cell">{f.remotePort}</span>
-      <span className="pf-cell pf-state truncate" role="cell" title={broken ? f.message : undefined}>
+      <span className="pf-cell pf-state truncate" role="cell" {...(broken ? tip("Error", { reason: f.message }) : undefined)}>
         <Glyph state={broken ? "warn" : "ok"} />
         <span className={broken ? "status-word pf-broken" : "status-word"}>{broken ? "Error" : "Active"}</span>
       </span>
@@ -64,8 +62,9 @@ const Row = memo(function Row({ pane, index, f, focus, top, now, tips }: RowProp
             type="button"
             className="k-abtn"
             tabIndex={-1}
-            title={tips[action]}
-            aria-label={tips[action]}
+            // the registry's label and, when the tooltip opens, the live key: nothing per row
+            {...actionTip(action)}
+            aria-label={LABEL[action]}
             data-action={action}
             onMouseDown={keepFocus}
             onDoubleClick={(e) => e.stopPropagation()}
@@ -101,10 +100,6 @@ export default function PortForwardsView({ pane, focused, visible }: ViewProps<"
   }, [visible]);
   useEffect(() => () => forgetCursor(pane), [pane]);
 
-  const open = actionTitle(useActionState("pf.openBrowser", { pane }));
-  const copy = actionTitle(useActionState("pf.copyAddress", { pane }));
-  const stop = actionTitle(useActionState("pf.stop", { pane }));
-  const tips = useMemo<Tips>(() => ({ "pf.openBrowser": open, "pf.copyAddress": copy, "pf.stop": stop }), [open, copy, stop]);
 
   const virtual = useVirtualizer({
     count: list.length,
@@ -147,7 +142,7 @@ export default function PortForwardsView({ pane, focused, visible }: ViewProps<"
         <div className="pf-rows" style={{ height: virtual.getTotalSize() }}>
           {virtual.getVirtualItems().map((item) => {
             const f = list[item.index];
-            return f ? <Row key={f.id} pane={pane} index={item.index} f={f} focus={item.index === cursor} top={item.start} now={now} tips={tips} /> : null;
+            return f ? <Row key={f.id} pane={pane} index={item.index} f={f} focus={item.index === cursor} top={item.start} now={now} /> : null;
           })}
         </div>
       </div>

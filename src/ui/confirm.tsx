@@ -13,7 +13,7 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { Propagation } from "../ipc/types";
 import { Dialog, Facts, type Fact } from "./Dialog";
-import { Checkbox, Field, RadioGroup } from "./Input";
+import { Checkbox, Field, Literal, RadioGroup } from "./Input";
 
 export type ConfirmTier = 1 | 2 | 3;
 
@@ -127,7 +127,15 @@ function ConfirmDialog({ req }: { req: Request }) {
         </>
       )}
       {needsText && (
-        <Field label={`Type ${opts.typeToConfirm} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <Field
+          label={
+            <>
+              Type <Literal>{opts.typeToConfirm}</Literal> to confirm
+            </>
+          }
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
       )}
     </Dialog>
   );

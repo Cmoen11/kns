@@ -56,12 +56,12 @@ export { registerActions, registry, LAYERS, type ActionContext, type ActionId } 
 export { engine, useScopeLayer, useBindings, useHints, useAvailableActions, useKeyState } from "./keys";
 export {
   toast, toasts, confirm, objectFacts, announce,
-  BarInput, Button, Checkbox, Dialog, EmptyState, Facts, Field, FilterChip, Glyph, Hint, KeyChip, Keys, RadioGroup, Tabs,
+  BarInput, Button, Checkbox, Dialog, EmptyState, Facts, Field, FilterChip, Glyph, Hint, KeyChip, Keys, Literal, RadioGroup, Tabs,
 } from "./ui";
 // pointer controls (docs/frontend.md §17)
 export {
   ActionButton, ActionHint, Toolbar, Icon, ACTION_ICONS, openMenu, menuAnchor, runAction, actionState, useActionState, actionTitle, keepFocus,
-  usePaneId, PaneContext,
+  usePaneId, PaneContext, tip, actionTip,
   type ActionButtonProps, type ToolbarItem, type ToolbarAction, type MenuEntry, type MenuRequest, type IconName, type ActionState,
 } from "./ui";
 export { getSettings, setSettings, useSettings, settingsStore, contextFlags, setContextFlags } from "./store/settings";
