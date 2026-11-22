@@ -198,6 +198,9 @@ export function viewScopes(v: ViewScopeInfo): ScopeId[] {
       return ["portforwards", "list", "pane"];
     case "settings":
       return ["settings", "pane"];
+    default:
+      // feature kinds of plan-features §2.8 until A2 gives each its chain
+      return ["pane"];
   }
 }
 

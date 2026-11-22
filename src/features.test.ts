@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { registry } from "./actions/registry";
 import { shellStore } from "./shell/slots";
 import { viewDef } from "./views/registry";
+import { NOT_BUILT_FEATURES, PENDING, PENDING_PREFIXES } from "./features.pending";
 import type { ViewKind } from "./types";
 
 const calls = new Map<string, number>();
@@ -22,7 +23,11 @@ beforeAll(async () => {
   registerFeatures();
 });
 
-const KINDS: ViewKind[] = ["table", "containers", "doc", "logs", "shell", "attach", "portforwards", "home", "settings", "aliases", "messages"];
+const KINDS: ViewKind[] = [
+  "table", "containers", "doc", "logs", "shell", "attach", "portforwards", "home", "settings", "aliases", "messages",
+  // feature kinds (docs/plan-features.md §2.8), placeholders until their owners build them
+  "traps", "agents", "why", "timeline", "diff", "patterns", "env", "devsets", "text", "relations", "reach", "hub",
+];
 
 /** Actions that have no handler on purpose (docs/frontend.md §16). Anything else must be built. */
 const NOT_BUILT = [
@@ -31,6 +36,15 @@ const NOT_BUILT = [
   // handled inside the key engine
   "pane.leader",
 ];
+
+/**
+ * Feature actions of docs/plan-features.md §2.7 that are not built yet (src/features.pending.ts).
+ * Their keymap rows arrive with A2; until then only ids the registry already knows are expected.
+ */
+const pendingKnown = (): string[] => {
+  const known = new Set(registry.list().map((d) => d.id as string));
+  return NOT_BUILT_FEATURES.filter((id) => known.has(id));
+};
 
 describe("features, integrated", () => {
   it("registers every action id exactly once on the registry", () => {
@@ -49,6 +63,15 @@ describe("features, integrated", () => {
 
   it("builds everything except the documented gaps", () => {
     const unbuilt = registry.list().filter((d) => !d.built && !d.alias).map((d) => d.id).sort();
-    expect(unbuilt).toEqual([...NOT_BUILT].sort());
+    expect(unbuilt).toEqual([...NOT_BUILT, ...pendingKnown()].sort());
+  });
+
+  it("keeps the pending arrays disjoint and each id within its package", () => {
+    const all = Object.values(PENDING).flat();
+    expect(all.length).toBe(new Set(all).size);
+    for (const [pkg, ids] of Object.entries(PENDING)) {
+      const prefixes = PENDING_PREFIXES[pkg] ?? [];
+      expect(ids.filter((id) => !prefixes.some((p) => id.startsWith(p))), pkg).toEqual([]);
+    }
   });
 });

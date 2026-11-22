@@ -464,7 +464,8 @@ export function sanitizeView(raw: unknown): ViewState | null {
     case "attach":
       return isTarget(v.target) && (v.target as { by: string }).by !== "selector" ? restoreView(v) : null;
     default:
-      return { kind: v.kind };
+      // only tool kinds pass VIEW_KINDS; feature kinds (plan-features §2.8) are dropped above
+      return { kind: v.kind } as ViewState;
   }
 }
 
