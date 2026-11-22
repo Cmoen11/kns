@@ -196,6 +196,7 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
         : FORMAT_SEGMENTS.map(([f, label], i) => ({ action: "doc.format", icon: null, label, args: [f], active: format === f, join: i > 0 }) as const)),
       "|",
       "view.refresh",
+      "hub.help",
       ...(link ? [{ action: "pane.followToggle", icon: "link", active: link === 2 } as const] : []),
       // stepping through the matches: only with a search, at the end
       ...(hasQuery ? (["|", { action: "search.previous", icon: "up" }, { action: "search.next", icon: "caret" }] as const) : []),

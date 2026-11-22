@@ -41,9 +41,13 @@ fn shown() -> ApprovalChoices {
 
 /// pending -> reviewing -> executing
 fn approved(s: &mut Store, payload: ProposalPayload, choices: ApprovalChoices) -> Proposal {
-    let p = s.create("claude-code", "default", payload, Some("why"), T0).unwrap();
-    s.claim(&p.id, T0).unwrap();
-    s.approve(&p.id, choices, &ok_check(), T0).unwrap()
+    approved_at(s, payload, choices, T0)
+}
+
+fn approved_at(s: &mut Store, payload: ProposalPayload, choices: ApprovalChoices, at: i64) -> Proposal {
+    let p = s.create("claude-code", "default", payload, Some("why"), at).unwrap();
+    s.claim(&p.id, at).unwrap();
+    s.approve(&p.id, choices, &ok_check(), at).unwrap()
 }
 
 #[test]
@@ -290,7 +294,8 @@ async fn run_step_without_proposal_is_a_human_action() {
 #[tokio::test]
 async fn gate_denies_until_settings_are_loaded_and_while_policy_is_unknown() {
     let state = AppState::default();
-    let p = with_store(&state, |s| approved(s, scale(), ApprovalChoices::default()));
+    // approved now (the live `gate` uses the real clock; at T0 the stall rule would end it)
+    let p = with_store(&state, |s| approved_at(s, scale(), ApprovalChoices::default(), now_ms()));
     assert_eq!(gate(&state, &p.id, "scale").unwrap_err().reason, "NotLoaded");
     crate::ctxflags::set(&state, Some(Default::default()));
     assert_eq!(gate(&state, &p.id, "scale").unwrap_err().reason, "PolicyDenied", "no MCP policy before H1");
@@ -305,13 +310,65 @@ fn a_step_gets_one_ticket_at_a_time() {
     assert_eq!(s.finish_step(&first, Ok(json!({})), T0).unwrap().state, ProposalState::Approved);
 }
 
+/// H3 (was: a webview failure ends a step left in flight). A step holding a ticket is a Rust
+/// command still running (Tauri commands outlive a page reload), so the webview cannot end it:
+/// the command reports its own outcome and the proposal never says `failed` over a live forward.
 #[test]
-fn a_webview_failure_ends_a_step_left_in_flight() {
+fn a_step_in_flight_reports_its_own_outcome() {
     let mut s = Store::default();
     let p = approved(&mut s, scale(), ApprovalChoices::default());
-    let _ticket = s.gate(&p.id, "scale", LIVE.0, LIVE.1, T0).unwrap();
-    let r = s.resolve(&p.id, ProposalResolution::Done { ok: false, error: Some(BackendError::invalid("reload")) }, T0).unwrap();
+    let ticket = s.gate(&p.id, "scale", LIVE.0, LIVE.1, T0).unwrap();
+    let reload = || ProposalResolution::Done { ok: false, error: Some(BackendError::new(0, "Interrupted", "reload")) };
+    assert_eq!(s.resolve(&p.id, reload(), T0).unwrap_err().reason, "Conflict");
+    // not even after a long time: the stall rule skips a step in flight
+    assert_eq!(s.get(&p.id, T0 + 60 * MIN).unwrap().state, ProposalState::Executing);
+    assert_eq!(s.finish_step(&ticket, Ok(json!({ "ok": true })), T0 + 60 * MIN).unwrap().state, ProposalState::Approved);
+}
+
+/// H3: a reload after approval, before the first step: the next page ends it `failed` at boot.
+#[test]
+fn executing_before_the_first_step_fails_cleanly() {
+    let mut s = Store::default();
+    let p = approved(&mut s, dev_set_up(true), shown());
+    let r = s.resolve(&p.id, ProposalResolution::Done { ok: false, error: Some(BackendError::new(0, "Interrupted", "reloaded")) }, T0).unwrap();
     assert_eq!(r.state, ProposalState::Failed);
+    assert_eq!(r.result.unwrap().error.unwrap().reason, "Interrupted");
+    assert!(s.gate(&p.id, "up", LIVE.0, LIVE.1, T0).is_err(), "nothing runs afterwards");
+}
+
+/// H3: a reload between `up` and `export`: the forwards stay, the proposal ends `approved` with
+/// `data.export.error` (§2.6 partial failure), like a failing export.
+#[test]
+fn executing_between_steps_ends_with_what_ran() {
+    let mut s = Store::default();
+    let p = approved(&mut s, dev_set_up(true), shown());
+    let up = s.gate(&p.id, "up", LIVE.0, LIVE.1, T0).unwrap();
+    s.finish_step(&up, Ok(json!({ "forwards": [] })), T0).unwrap();
+    let r = s.resolve(&p.id, ProposalResolution::Done { ok: false, error: Some(BackendError::new(0, "Interrupted", "reloaded")) }, T0).unwrap();
+    assert_eq!(r.state, ProposalState::Approved);
+    let res = r.result.unwrap();
+    let data = res.data.unwrap();
+    assert!(data["up"].is_object() && data["export"]["error"]["reason"] == "Interrupted", "{data}");
+    assert!(res.message.unwrap().contains("\"export\" did not run"));
+}
+
+/// H3 backstop: with no window left to run it, an `executing` proposal with nothing in flight ends
+/// after `EXEC_STALL` of no progress (lazily, on the next access; no timer).
+#[test]
+fn a_stalled_execution_ends_after_the_stall_time() {
+    let mut s = Store::default();
+    let p = approved(&mut s, scale(), ApprovalChoices::default());
+    let stall = EXEC_STALL.as_millis() as i64;
+    assert_eq!(s.get(&p.id, T0 + stall - 1).unwrap().state, ProposalState::Executing);
+    let r = s.get(&p.id, T0 + stall).unwrap();
+    assert_eq!(r.state, ProposalState::Failed);
+    assert_eq!(r.result.unwrap().error.unwrap().reason, "Interrupted");
+    // progress resets the clock: a finished first step of two moves it
+    let q = approved_at(&mut s, dev_set_up(true), shown(), T0 + stall);
+    let up = s.gate(&q.id, "up", LIVE.0, LIVE.1, T0 + stall).unwrap();
+    s.finish_step(&up, Ok(json!({})), T0 + stall).unwrap();
+    assert_eq!(s.get(&q.id, T0 + 2 * stall - 1).unwrap().state, ProposalState::Executing);
+    assert_eq!(s.get(&q.id, T0 + 2 * stall).unwrap().state, ProposalState::Approved);
 }
 
 #[test]

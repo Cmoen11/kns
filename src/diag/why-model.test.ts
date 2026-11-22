@@ -36,12 +36,15 @@ const diag: Diagnosis = {
 };
 
 describe("canWhy", () => {
-  it("pods, workloads and Services only", () => {
+  it("the kinds diagnose.rs has rules for", () => {
     expect(canWhy({ group: "", version: "v1", resource: "pods" })).toBe(true);
     expect(canWhy({ group: "apps", version: "v1", resource: "deployments" })).toBe(true);
     expect(canWhy({ group: "", version: "v1", resource: "services" })).toBe(true);
     expect(canWhy({ group: "", version: "v1", resource: "configmaps" })).toBe(false);
-    expect(canWhy({ group: "batch", version: "v1", resource: "jobs" })).toBe(false);
+    expect(canWhy({ group: "batch", version: "v1", resource: "jobs" })).toBe(true);
+    expect(canWhy({ group: "networking.k8s.io", version: "v1", resource: "ingresses" })).toBe(true);
+    expect(canWhy({ group: "kustomize.toolkit.fluxcd.io", version: "v1", resource: "kustomizations" })).toBe(true);
+    expect(canWhy({ group: "networking.k8s.io", version: "v1", resource: "networkpolicies" })).toBe(false);
     expect(canWhy(undefined)).toBe(false);
   });
 });

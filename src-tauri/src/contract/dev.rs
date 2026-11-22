@@ -244,7 +244,8 @@ pub struct EnvExportRequest {
     /// a human confirmed writing to the path Rust asked about (`EnvExportResult.confirm`); never with a proposal
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_token: Option<String>,
-    /// with `confirmToken`: the text the human typed (`ExportConfirm.typeToConfirm`)
+    /// the text the human typed: with `confirmToken` the answer to `ExportConfirm.typeToConfirm`;
+    /// on the first request of a protected context the workload name from the export dialog
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -405,7 +406,8 @@ pub struct VolumesExportRequest {
     pub volumes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_token: Option<String>,
-    /// with `confirmToken`: the text the human typed (`ExportConfirm.typeToConfirm`)
+    /// the text the human typed: with `confirmToken` the answer to `ExportConfirm.typeToConfirm`;
+    /// on the first request of a protected context the workload name from the export dialog
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_text: Option<String>,
 }

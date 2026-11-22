@@ -194,6 +194,32 @@ pub fn access(state: &AppState, context: Option<&str>, need: policy::Need) -> Re
     Ok(Cx { context, policy, scope: Scope::new(stored.namespaces) })
 }
 
+/// The check before anything stored under an agent-supplied id (dev set, bundle, pack) is read:
+/// the client must have `need` in at least one context. Only then is the store read, and an id
+/// that is missing or belongs to a context or namespace the client may not read gets the same
+/// [`not_visible`] answer, so a client cannot tell the two apart (§6.6 "existence oracle").
+pub fn access_any(state: &AppState, need: policy::Need) -> Result<(), McpError> {
+    let current = match access(state, None, need) {
+        Ok(_) => return Ok(()),
+        Err(e) => e,
+    };
+    let contexts: Vec<String> = super::config(state).map(|c| c.policies.into_keys().collect()).unwrap_or_default();
+    if contexts.iter().any(|c| access(state, Some(c), need).is_ok()) {
+        return Ok(());
+    }
+    if matches!(current.code.as_str(), "PolicyDenied" | "NotConnected" | "NotLoaded") {
+        return Err(current);
+    }
+    let level = if need == policy::Need::Propose { "propose" } else { "read" };
+    Err(McpError::new("PolicyDenied", "no context kns is connected to lets agents do this")
+        .hint(format!("ask the human to run \":mcp policy {level} <context>\" in kns (or \":mcp setup\")")))
+}
+
+/// The one answer for an id that does not exist or that the client may not see.
+pub fn not_visible(what: &str, id: &str, hint: &str) -> McpError {
+    McpError::new("NotFound", format!("no {what} \"{}\" that you may see", clean_untrusted(id, 60))).hint(hint)
+}
+
 /// Finds the API resource an agent named: plural, singular, short name, Kind, or
 /// `resource.group`. Ties go to the preferred version and the core group (discovery order).
 pub fn resolve_kind<'a>(resources: &'a [ApiResource], kind: &str) -> Option<&'a ApiResource> {

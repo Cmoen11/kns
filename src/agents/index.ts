@@ -134,7 +134,7 @@ export function register(): void {
   });
   registerTool({
     id: "proposals", title: "Agent requests", group: "Agents",
-    summary: "Review what an agent asks to do: start a dev set, forward, export env, change objects",
+    summary: "Review what an agent asks to do: dev sets, forwards, env exports, changes",
     help: {
       answers: "An agent connected through MCP cannot change anything itself: dev-set starts, forwards, env exports and writes arrive here as requests. Each opens one dialog with everything that would happen, \"requested by\" and the agent's note marked unverified; you approve, reject with a reason, or press Esc to decide later.",
       notFor: "Saving a dev set needs no request: an agent's saved set is inert until you approve starting it.",

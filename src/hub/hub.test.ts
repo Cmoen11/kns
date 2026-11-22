@@ -6,13 +6,13 @@ import type { CurrentObject } from "../store/current";
 import type { ObjectRef } from "../types";
 import { ALLOWED_TAGS, blockTag, inlineTag, parseMarkdown, type Inline } from "../views/text/markdown";
 import { registerTool, STATUS_BY, STATUSLESS, toolById, TOOLS, type ToolEntry } from "./catalog";
-import { docAnchor, docAnchors, docSection, docSections, hubRows, mousePaths, refLabel, resolveTry, rowIndex, stepRow, type TryEnv } from "./model";
+import { docAnchor, docAnchors, docSection, docSections, hubRows, mousePaths, refLabel, resolveTry, rowIndex, stepRow, viewFits, type TryEnv } from "./model";
 import { HUB_STATUS, mcpStatusLine } from "./status";
 
 const ref = (resource: string, name: string, group = ""): ObjectRef => ({ gvr: { group, version: "v1", resource }, namespace: "kns-spike", name, uid: `u-${name}` });
 const cur = (r: ObjectRef, over: Partial<CurrentObject> = {}): CurrentObject => ({ paneId: "p1", ref: r, marked: [], kind: "table", ...over });
 const env = (over: Partial<TryEnv> = {}): TryEnv => ({
-  focused: "p2", focusedKind: "hub", previousKind: null, current: null, logsPanes: [], label: (id) => id.split(".").pop()!, ...over,
+  focused: "p2", focusedKind: "hub", previousKind: null, current: null, label: (id) => id.split(".").pop()!, ...over,
 });
 /** A copy of an entry that reports itself built, with a given try. */
 const built = (t: ToolEntry, tr?: ToolEntry["try"]): ToolEntry => ({ ...t, built: () => true, try: tr ?? t.try });
@@ -117,9 +117,34 @@ describe("try it", () => {
   it("finds a logs pane for log tools", () => {
     const st = built(toolById("logs-structured")!);
     expect(resolveTry(st, env())).toMatchObject({ ok: false });
-    expect(resolveTry(st, env({ logsPanes: ["p3"] }))).toMatchObject({ ok: true, pane: "p3", back: false });
-    expect(resolveTry(st, env({ focused: "p1", previousKind: "logs" }))).toMatchObject({ ok: true, pane: "p1", back: true });
-    expect(resolveTry(st, env({ focused: "p3", focusedKind: "logs" }))).toMatchObject({ ok: true, pane: "p3", back: false });
+    expect(resolveTry(st, env({ panes: { logsPane: ["p3"] } }))).toMatchObject({ ok: true, pane: "p3", back: false });
+    expect(resolveTry(st, env({ focused: "p1", previousKind: "logs", previousFits: ["logsPane"] }))).toMatchObject({ ok: true, pane: "p1", back: true });
+    expect(resolveTry(st, env({ focused: "p3", focusedKind: "logs", focusedFits: ["logsPane"] }))).toMatchObject({ ok: true, pane: "p3", back: false, label: "Try: structured → these logs" });
+  });
+
+  it("finds a YAML view, the env view or the forwards for the tools that work there", () => {
+    const owners = built(toolById("owners")!);
+    expect(resolveTry(owners, env())).toMatchObject({ ok: false, reason: "open YAML first (y on a row)" });
+    expect(resolveTry(owners, env({ panes: { yamlPane: ["p4"] } }))).toMatchObject({ ok: true, pane: "p4", label: "Try: fieldOwners → the YAML" });
+    const conn = built(toolById("conn-string")!);
+    expect(resolveTry(conn, env())).toMatchObject({ ok: false });
+    expect(resolveTry(conn, env({ panes: { pfPane: ["p5"] } }))).toMatchObject({ ok: true, pane: "p5" });
+  });
+
+  it("reads which pane needs a view meets", () => {
+    const pod = ref("pods", "x");
+    expect(viewFits({ kind: "doc", ref: pod, format: "yaml", mode: "view", managedFields: false, wrap: false })).toEqual(["yamlPane"]);
+    expect(viewFits({ kind: "doc", ref: pod, format: "yaml", mode: "edit", managedFields: false, wrap: false })).toEqual([]);
+    expect(viewFits({ kind: "doc", ref: pod, format: "describe", mode: "view", managedFields: false, wrap: false })).toEqual([]);
+    expect(viewFits({ kind: "portforwards" } as never)).toEqual(["pfPane"]);
+    expect(viewFits(null)).toEqual([]);
+  });
+
+  it("opens a pod's containers for the crash card only from the pods table, with its own label", () => {
+    const crash = built(toolById("crash")!);
+    expect(resolveTry(crash, env({ current: cur(ref("pods", "oomy-1"), { paneId: "p1" }) }))).toMatchObject({ ok: true, label: "Try: containers → pod/oomy-1", action: "nav.open" });
+    expect(resolveTry(crash, env({ current: cur(ref("pods", "oomy-1"), { paneId: "p1", kind: "containers" }) }))).toMatchObject({ ok: false, reason: "select a pod in the pods table first" });
+    expect(resolveTry(crash, env({ current: cur(ref("deployments", "oomy", "apps"), { paneId: "p1" }) })).ok).toBe(false);
   });
 
   it("runs needs-nothing tools where the hub is", () => {
@@ -159,7 +184,7 @@ describe("docs/tools.md", () => {
 
   it("splits the whole page by chapter", () => {
     const titles = docSections(toolsMd).map((s) => s.title);
-    expect(titles).toEqual(["kns tools", "Basics", "Debug", "Logs", "Diff", "Local dev", "Agents", "Working with agents"]);
+    expect(titles).toEqual(["kns tools", "Getting started", "Basics", "Debug", "Logs", "Diff", "Local dev", "Agents", "Working with agents"]);
   });
 
   it("renders only through the allowed tags", () => {

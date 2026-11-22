@@ -78,7 +78,12 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
                 return Err(McpError::new("Invalid", "make_pack takes objects of one context"));
             }
             let req = crate::ipc::PackRequest { refs, logs: crate::ipc::PackLogs { tail: 50, previous: true }, sections: vec![] };
-            let pack = crate::pack::build(state, &req, crate::pack::Limits::AGENT, r).await.map_err(|e| from_backend(e, r))?;
+            let scope = access(state, Some(&req.refs[0].context), Need::Read)?.scope;
+            let pack = crate::pack::build_with(state, &req, crate::pack::Limits::AGENT, r, |f| {
+                hide_foreign_findings(&scope, f);
+            })
+            .await
+            .map_err(|e| from_backend(e, r))?;
             let sections: Vec<Json> = pack.sections.iter().map(|s| json!({ "id": s.id, "title": s.title, "bytes": s.bytes })).collect();
             Ok(Reply::new(
                 json!({ "id": pack.id, "context": pack.context, "markdown": pack.markdown, "bytes": pack.bytes, "approxTokens": pack.approx_tokens, "sections": sections }),
@@ -297,13 +302,33 @@ async fn get_logs(state: &AppState, p: GetLogsParams, r: &mut Redactor) -> R {
 
 async fn explain_why(state: &AppState, p: RefParams, r: &mut Redactor) -> R {
     let (cx, obj, _) = target(state, &p.obj, r).await?;
-    let d = crate::diagnose::diagnose(state, &cx.context, &obj).await.map_err(|e| from_backend(e, r))?;
+    let mut d = crate::diagnose::diagnose(state, &cx.context, &obj).await.map_err(|e| from_backend(e, r))?;
+    // a finding about an object in a namespace outside the allowlist (a Flux source or dependency,
+    // a Certificate elsewhere) would carry that object's status text: dropped and counted
+    let hidden = hide_foreign_findings(&cx.scope, &mut d.findings);
     let mut v = serde_json::to_value(d).unwrap_or(Value::Null);
     if let Some(m) = v.as_object_mut() {
         m.remove("redactions");
+        if hidden > 0 {
+            m.insert("hiddenFindings".into(), json!(hidden));
+        }
     }
     scrub(r, &mut v);
     Ok(Reply::new(v, &["findings"]))
+}
+
+/// Drops findings whose evidence names a namespaced object the scope does not allow.
+pub fn hide_foreign_findings(scope: &crate::mcp::scope::Scope, findings: &mut Vec<crate::ipc::Finding>) -> usize {
+    use crate::ipc::Evidence;
+    let visible = |r: &crate::ipc::ObjRef| r.namespace.as_deref().is_none_or(|ns| scope.allows(Some(ns)));
+    let ok = |e: &Evidence| match e {
+        Evidence::Object { obj_ref } | Evidence::Field { obj_ref, .. } => visible(obj_ref),
+        Evidence::Diff { left_ref, right_ref, .. } => left_ref.iter().chain(right_ref.iter()).all(visible),
+        Evidence::LogLine { .. } | Evidence::Event { .. } => true,
+    };
+    let before = findings.len();
+    findings.retain(|f| f.evidence.iter().all(ok));
+    before - findings.len()
 }
 
 async fn get_service_info(state: &AppState, p: RefParams, r: &mut Redactor) -> R {
@@ -442,4 +467,27 @@ async fn wait_proposal(state: &AppState, client: &str, p: WaitProposalParams) ->
         reply.data["hint"] = json!("the human has not decided yet: call wait_proposal again");
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::hide_foreign_findings;
+    use crate::ipc::{Evidence, Finding, Gvr, ObjRef, Severity};
+    use crate::mcp::scope::Scope;
+
+    fn finding(ns: Option<&str>) -> Finding {
+        let obj_ref = ObjRef { context: "c".into(), gvr: Gvr::new("source.toolkit.fluxcd.io", "v1", "gitrepositories"), namespace: ns.map(str::to_string), name: "src".into() };
+        Finding { severity: Severity::Error, title: "source not ready: a message from another namespace".into(), detail: None, evidence: vec![Evidence::Object { obj_ref }] }
+    }
+
+    /// §5.4 scope: a Flux source or dependency in a namespace outside the allowlist does not reach
+    /// the agent through `explain_why`.
+    #[test]
+    fn findings_about_hidden_namespaces_are_dropped() {
+        let mut f = vec![finding(Some("app")), finding(Some("flux-system")), finding(None)];
+        assert_eq!(hide_foreign_findings(&Scope::new(Some(vec!["app".into()])), &mut f), 1);
+        assert_eq!(f.len(), 2);
+        let mut all = vec![finding(Some("flux-system"))];
+        assert_eq!(hide_foreign_findings(&Scope::new(None), &mut all), 0);
+    }
 }

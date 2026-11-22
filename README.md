@@ -48,7 +48,7 @@ An action that is not built has no handler: it is absent from hints, palette, he
 Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, and by clicking through the mock in a browser. In the Windows release build against a real cluster (namespace `kns-spike`) only this was run: Tools hub, `W` on a crash-looping pod, a Service forward surviving a rollout restart, the env view of a Deployment, and the MCP server (401 without token, 403 with `Origin`, `get_status`, `explain_why`, masked Secret from `get_object`). The rest of the script in plan-features §6.5 is still open.
 
 - **Tools hub** (`Ctrl/⌘+Shift+H`, `leader g`, `:tools`, titlebar button) with every tool, its keys, mouse paths, live status, "Try it" and `docs/tools.md`.
-- **Debug:** `:why` (`W`) for pods, workloads and Services with evidence you can follow; crash card columns in the containers view.
+- **Debug:** `:why` (`W`) for pods, workloads and Services (Ingress, Job, CronJob and Flux since wave 3) with evidence you can follow; crash card columns in the containers view.
 - **Diff:** two marked rows (`D`), `:diff prev`, `:diff applied`; field owners (`O`) and `:drift` in YAML.
 - **Logs:** merged logs of marked rows, structured mode (`J`) with field chips, patterns (`P`) in a worker, go to pod (`O`).
 - **Local dev:** forwards to Services and workloads with failover on a stable port, open in browser; env view (`E`) with rewrites and side-effect overrides, `.env` export (file or clipboard), dev sets (`leader e`, `:dev`).
@@ -63,7 +63,16 @@ Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, the MCP g
 - **Debug:** timeline (`H`, `:timeline`), event journal (`:journal on`), traps with redacted incident bundles (`:trap`, `:traps`), memory sparklines in the wide pods view; debug container (`B`) and debug copy (`:debug copy`), exec snippets (`:x`), copy as kubectl (`:kubectl`), mirrord command (`:mirrord`).
 - **Local dev:** names on one port (`:dev names on`, `http://<name>.<ns>.localhost:7080`), own loopback address per Service on Windows, connection strings (`C` in `:pf`, Rust writes the clipboard), `k9scli.io/port-forwards` annotations, mounted ConfigMap/Secret files export.
 - **Agents:** context packs (`leader c`, MCP `make_pack`) with a redaction legend; proposals for dev-set start, forward, env export, scale, restart, delete, reconcile and apply, approved in kns (Agent requests group, `leader y`); `draft_dev_set_from_workload` / `save_dev_set`, `show_in_kns`, `kns://` resources and the `dev_config` prompt.
-- **Not built yet (wave 3):** reach, relations, rollout watch, `:why` for Ingress/Flux/Job, stdio shim; snippet output into a shell pane; cleanup offer on quit.
+- **Left out:** snippet output into a shell pane; cleanup offer on quit; timeline follow and in-view window change; packing selected text.
+
+### Feature wave 3 (`docs/plan-features.md` §6.7, integrated 2026-11-22, mock only)
+
+Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test` (the stdio shim end to end against the in-process server), and by clicking through the mock in a browser. Nothing of wave 3 has run against a real cluster, in the release build or on macOS: the consolidated script for waves 1–3 is in plan-features §6.7.
+
+- **Debug:** can it reach (`:reach web:80`, row menu): Service → port → endpoints → container port → NetworkPolicies of both ends → DNS, then an optional probe from inside the pod (asks first; offers a debug container when it cannot run). Relations (`:relations`): owners up to the Flux Kustomization/HelmRelease and its source, owned objects, traffic, ConfigMaps/Secrets/PVCs used (Secrets by name only). Rollout watch in the activity panel after restart, scale or reconcile. `:why` for Ingresses, Jobs, CronJobs and Flux objects.
+- **Agents:** stdio shim `kns-mcp` (token from `KNS_MCP_TOKEN`, loopback only, `--check`); dev-set, bundle and pack ids no longer tell an agent whether they exist; a request left `executing` by a reload ends with a reason.
+- **Tools hub:** "Start here" guides (local development against a service; connect an agent) and help buttons on every tool view.
+- **Hardened at integration:** the protected-context typed confirm of env and mounted-file exports is checked in Rust; `explain_why` and agent packs drop findings about objects in namespaces outside the agent's allowlist; `:reach` refuses two contexts; unit tests can no longer build a cluster session.
 
 ### Built (P1)
 

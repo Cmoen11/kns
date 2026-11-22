@@ -178,8 +178,16 @@ pub struct ReachCheck {
 #[serde(rename_all = "camelCase")]
 pub struct ReachProbeResult {
     pub ok: bool,
+    /// what ran, for the human (the tool and its target; the script itself is fixed)
     pub command: String,
+    /// cleaned and redacted tool output
     pub output: String,
+    /// `nc`, `wget` or `bash` (absent: nothing ran)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// the probe could not run here (no exec right, no shell, no tool): offer a debug container
+    #[serde(default)]
+    pub needs_debug: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,7 +306,11 @@ mod tests {
                 ok: None,
             },
         );
-        f.add("reachProbe", "ReachProbeResult", &ReachProbeResult { ok: true, command: "nc -z -w2 web 80".into(), output: "".into() });
+        f.add(
+            "reachProbe",
+            "ReachProbeResult",
+            &ReachProbeResult { ok: true, command: "nc -z -w2 web.default.svc 80".into(), output: "".into(), tool: Some("nc".into()), needs_debug: false },
+        );
         f.add(
             "relations",
             "RelationNode",

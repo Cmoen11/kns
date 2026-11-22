@@ -384,11 +384,20 @@ fn needs_discovery(a: &DevSetArg) -> bool {
     a.forwards.iter().any(|f| !is_pod(&f.target.kind) && !is_service(&f.target.kind)) || a.env.as_ref().is_some_and(|e| !is_pod(&e.workload.kind))
 }
 
-async fn get_set(state: &AppState, id: &str, r: &mut Redactor) -> Result<DevSet, McpError> {
-    devset::get(state, id)
-        .await
-        .map_err(|e| from_backend(e, r))?
-        .ok_or_else(|| McpError::new("NotFound", format!("no dev set \"{}\"", clean_untrusted(id, 60))).hint("list_dev_sets lists the ids"))
+pub(crate) const SET_HINT: &str = "list_dev_sets lists the ids you may use";
+
+/// A dev set by an agent-supplied id, for a tool that needs `need`. The policy is checked before
+/// the store is read (`access_any`), and a missing set answers exactly like one in a context or
+/// namespace the client may not read, so an id cannot be probed (§6.6). A set the client may read
+/// but not propose on gets the usual `PolicyDenied`: `list_dev_sets` shows it anyway.
+async fn get_set(state: &AppState, id: &str, need: Need, r: &mut Redactor) -> Result<(DevSet, Cx), McpError> {
+    super::access_any(state, need)?;
+    let hidden = || super::not_visible("dev set", id, SET_HINT);
+    let set = devset::get(state, id).await.map_err(|e| from_backend(e, r))?.ok_or_else(hidden)?;
+    let read = access(state, Some(&set.context), Need::Read).map_err(|_| hidden())?;
+    scope_set(&read, &set).map_err(|_| hidden())?;
+    let cx = if need == Need::Read { read } else { access(state, Some(&set.context), need)? };
+    Ok((set, cx))
 }
 
 /// Every namespace the set reaches must be visible to the agent.
@@ -485,9 +494,7 @@ async fn show(state: &AppState, client: &str, p: ShowParams, r: &mut Redactor) -
     };
     let shown = if view == ShowView::Devset {
         let id = p.dev_set.as_deref().filter(|s| !s.is_empty()).ok_or_else(|| McpError::new("Invalid", "view devset needs `devSet`"))?;
-        let set = get_set(state, id, r).await?;
-        let cx = access(state, Some(&set.context), Need::Read)?;
-        scope_set(&cx, &set)?;
+        let (set, _) = get_set(state, id, Need::Read, r).await?;
         AgentShowView { view, obj_ref: None, dev_set: Some(set.id) }
     } else {
         let a = p.obj.as_ref().ok_or_else(|| McpError::new("Invalid", "this view needs `ref`"))?;
@@ -582,13 +589,18 @@ async fn draft(state: &AppState, p: DraftParams, r: &mut Redactor) -> R {
 
 async fn save(state: &AppState, client: &str, p: SaveDevSetParams, r: &mut Redactor) -> R {
     let cx = access(state, p.set.context.as_deref(), Need::Propose)?;
+    // the namespaces the agent wrote are checked before any cluster call (discovery below)
+    let named = p.set.forwards.iter().map(|f| &f.target.namespace).chain(p.set.rewrites.iter().map(|w| &w.namespace)).chain(p.set.env.iter().map(|e| &e.workload.namespace));
+    for ns in named {
+        cx.scope.check(&cx.context, Some(ns), true)?;
+    }
     let res = if needs_discovery(&p.set) { kinds(state, &cx, r).await? } else { Vec::new() };
     let draft = draft_in(&p.set, &cx.context, &res)?;
     for ns in devset::namespaces(&draft) {
         cx.scope.check(&cx.context, Some(&ns), true)?;
     }
     if let Some(id) = draft.id.clone() {
-        let existing = get_set(state, &id, r).await?;
+        let (existing, _) = get_set(state, &id, Need::Read, r).await?;
         if !own(&existing, client) {
             if p.as_proposal != Some(true) {
                 return Err(McpError::new("NotOwner", format!("set \"{}\" was not created by you", existing.name))
@@ -614,9 +626,7 @@ async fn save(state: &AppState, client: &str, p: SaveDevSetParams, r: &mut Redac
 }
 
 async fn delete(state: &AppState, client: &str, p: DevSetIdParams, r: &mut Redactor) -> R {
-    let set = get_set(state, &p.id, r).await?;
-    let cx = access(state, Some(&set.context), Need::Propose)?;
-    scope_set(&cx, &set)?;
+    let (set, _) = get_set(state, &p.id, Need::Propose, r).await?;
     let never_approved = set.approved_hash.is_none() && set.approved_snapshot.is_none();
     if own(&set, client) && never_approved {
         devset::delete(state, &set.id, None).await.map_err(|e| dev_error(e, r))?;
@@ -626,9 +636,7 @@ async fn delete(state: &AppState, client: &str, p: DevSetIdParams, r: &mut Redac
 }
 
 async fn stop(state: &AppState, client: &str, p: StopDevSetParams, r: &mut Redactor) -> R {
-    let set = get_set(state, &p.id, r).await?;
-    let cx = access(state, Some(&set.context), Need::Propose)?;
-    scope_set(&cx, &set)?;
+    let (set, _) = get_set(state, &p.id, Need::Propose, r).await?;
     let running: Vec<_> = crate::forward::list_forwards(state).await.map_err(|e| from_backend(e, r))?.into_iter().filter(|f| f.dev_set.as_deref() == Some(set.id.as_str())).collect();
     if running.is_empty() {
         return Ok(Reply::new(json!({ "stopped": 0, "note": "the set is not running" }), &[]));
@@ -643,9 +651,7 @@ async fn stop(state: &AppState, client: &str, p: StopDevSetParams, r: &mut Redac
 // ───────────────────────── proposals ─────────────────────────
 
 async fn propose_up(state: &AppState, client: &str, p: ProposeDevSetUpParams, r: &mut Redactor) -> R {
-    let set = get_set(state, &p.id, r).await?;
-    let cx = access(state, Some(&set.context), Need::Propose)?;
-    scope_set(&cx, &set)?;
+    let (set, _) = get_set(state, &p.id, Need::Propose, r).await?;
     if p.export_env.is_some() && set.env.is_none() {
         return Err(McpError::new("Invalid", format!("dev set {} has no env to export", set.name)).hint("save it with `env` (draft_dev_set_from_workload builds one), or omit exportEnv"));
     }
@@ -688,9 +694,7 @@ async fn propose_env_export(state: &AppState, client: &str, p: ProposeEnvExportP
             if p.container.is_some() || p.include.is_some() || p.exclude.is_some() || p.overrides.is_some() {
                 return Err(McpError::new("Invalid", "with `devSet` the set's env spec is used: container, include, exclude and overrides belong in the set (save_dev_set)"));
             }
-            let set = get_set(state, id, r).await?;
-            let cx = access(state, Some(&set.context), Need::Propose)?;
-            scope_set(&cx, &set)?;
+            let (set, _) = get_set(state, id, Need::Propose, r).await?;
             let mut spec = set.env.clone().ok_or_else(|| McpError::new("Invalid", format!("dev set {} has no env", set.name)))?;
             spec.format = format_in(p.format);
             // the human ticks secret keys in the dialog; an agent never pre-selects them
@@ -1114,6 +1118,78 @@ mod tests {
         // another client is independent, and cannot see or cancel the first one's proposal
         assert!(create(&state, "other", "default", payload(), None, &mut r).is_ok());
         assert!(own_proposal(&state, "other", "p1").is_err());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// §6.6: tools and resources that take a dev-set, bundle or pack id check the policy before
+    /// they read the store, and answer a missing id exactly like one the client may not see.
+    #[tokio::test]
+    async fn ids_are_no_existence_oracle() {
+        let (state, base) = mcp::testing::state("propose-oracle").await;
+        crate::uistate::publish(&state, UiState { context: Some("default".into()), connected: vec!["default".into(), "other".into()], ..Default::default() });
+        // the store file written directly: `devset::save` would check the namespaces in a cluster
+        let mut stored = stored_set(agent_origin("claude-code"));
+        stored.name = "secret-name-dev".into();
+        stored.context = "other".into();
+        let real = stored.id.clone();
+        std::fs::create_dir_all(base.join("devsets")).unwrap();
+        std::fs::write(base.join("devsets").join("devsets.json"), json!({ "schema": 1, "sets": [stored] }).to_string()).unwrap();
+        devset::use_dir(&state, base.join("devsets"));
+        assert!(devset::get(&state, &real).await.unwrap().is_some());
+        let missing = "ds-missing";
+        // the error an agent sees, with the id it passed replaced (the message names it)
+        let err = |id: &str, tool: &'static str, args: Value| {
+            let state = state.clone();
+            let id = id.to_string();
+            async move {
+                let e = super::super::call(&state, "claude-code", tool, args).await.result.unwrap_err();
+                assert!(!e.message.contains("secret-name-dev") && !e.message.contains("other"), "{tool}: {e:?}");
+                (e.code, e.message.replace(&id, "<id>"), e.hint)
+            }
+        };
+        let tools = |id: &str| -> Vec<(&'static str, Value)> {
+            vec![
+                ("propose_dev_set_up", json!({ "id": id })),
+                ("delete_dev_set", json!({ "id": id })),
+                ("stop_dev_set", json!({ "id": id })),
+                ("show_in_kns", json!({ "view": "devset", "devSet": id })),
+                ("propose_env_export", json!({ "devSet": id, "format": "dotenv" })),
+            ]
+        };
+        let res = |uri: String| {
+            let state = state.clone();
+            async move { crate::mcp::resources::read(&state, "claude-code", &uri).await.unwrap_err() }
+        };
+        // every policy off: the same denial whether the id exists or not, before any read
+        for ((tool, a), (_, b)) in tools(&real).into_iter().zip(tools(missing)) {
+            let (x, y) = (err(&real, tool, a).await, err(missing, tool, b).await);
+            assert_eq!(x.0, "PolicyDenied", "{tool}");
+            assert_eq!(x, y, "{tool}");
+        }
+        for scheme in ["devset", "bundle", "pack"] {
+            let (x, y) = (res(format!("kns://{scheme}/{real}")).await, res(format!("kns://{scheme}/{missing}")).await);
+            assert_eq!((x.code.as_str(), x.hint.clone()), ("PolicyDenied", y.hint.clone()), "{scheme}");
+        }
+        // propose on `default`, `other` off: a set in `other` answers like a missing one
+        mcp::policy_set(&state, "default", McpPolicy::Propose, None).await.unwrap();
+        for ((tool, a), (_, b)) in tools(&real).into_iter().zip(tools(missing)) {
+            let (x, y) = (err(&real, tool, a).await, err(missing, tool, b).await);
+            assert_eq!(x.0, "NotFound", "{tool}: {x:?}");
+            assert_eq!(x, y, "{tool}");
+        }
+        let (x, y) = (res(format!("kns://devset/{real}")).await, res(format!("kns://devset/{missing}")).await);
+        assert_eq!((x.code, x.message.replace(&real, "<id>"), x.hint), (y.code, y.message.replace(missing, "<id>"), y.hint));
+        // saving over that id is NotFound too, not NotOwner naming the set
+        let set = json!({ "id": real, "name": "x", "context": "default", "forwards": [], "rewrites": [] });
+        assert_eq!(err(&real, "save_dev_set", json!({ "set": set })).await.0, "NotFound");
+        // an allowlist that hides the set's namespace hides the set
+        mcp::policy_set(&state, "other", McpPolicy::Propose, Some(vec!["personlig".into()])).await.unwrap();
+        let (x, y) = (err(&real, "propose_dev_set_up", json!({ "id": real })).await, err(missing, "propose_dev_set_up", json!({ "id": missing })).await);
+        assert_eq!((x.0.as_str(), &x), ("NotFound", &y));
+        // readable but not proposable: the usual PolicyDenied (list_dev_sets shows the set anyway)
+        mcp::policy_set(&state, "other", McpPolicy::Read, None).await.unwrap();
+        let e = super::super::call(&state, "claude-code", "propose_dev_set_up", json!({ "id": real })).await.result.unwrap_err();
+        assert_eq!(e.code, "PolicyDenied");
         let _ = std::fs::remove_dir_all(base);
     }
 

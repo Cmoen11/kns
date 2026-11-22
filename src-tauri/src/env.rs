@@ -617,6 +617,16 @@ fn confirm_mismatch(expected: &str) -> BackendError {
     BackendError::new(409, "ConfirmText", format!("type {expected} to confirm writing there"))
 }
 
+/// A human export from a protected context carries the workload name typed in the export dialog
+/// (`confirmText` on the first request); checked here, not only in the UI (§6.6). Agent exports
+/// are checked by the proposal gate instead (the approval dialog asks for the context name).
+pub fn protected_confirm(state: &AppState, context: &str, expected: &str, typed: Option<&str>) -> Result<()> {
+    if crate::ctxflags::effective(state, context)?.protected && !confirm_text_ok(expected, typed) {
+        return Err(BackendError::new(409, "ConfirmText", format!("{context} is a protected context: type {expected} to export")));
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct PendingVolumeExports(Mutex<HashMap<String, PendingVolumes>>);
 
@@ -736,6 +746,7 @@ pub async fn volumes_export(state: &AppState, req: VolumesExportRequest) -> Resu
     if req.volumes.is_empty() {
         return Err(BackendError::invalid("pick at least one volume"));
     }
+    protected_confirm(state, &req.obj_ref.context, &req.obj_ref.name, req.confirm_text.as_deref())?;
     let (_, _, vols) = load_volumes(state, &req.obj_ref, req.container.as_deref()).await?;
     let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut secret_files = 0u32;
@@ -1021,6 +1032,9 @@ async fn export_inner(state: &AppState, req: &EnvExportRequest, ticket: Option<&
         return Ok(EnvExportResult { path: Some(path.display().to_string()), ..result(keys, secret_keys) });
     }
     let plan = plan_for(state, req, ticket).await?;
+    if ticket.is_none() {
+        protected_confirm(state, &plan.context, &plan.spec.workload.name, req.confirm_text.as_deref())?;
+    }
     let (text, keys, secret_keys) = build(state, &plan.context, &plan).await?;
     match req.destination {
         ExportDestination::Clipboard => {
@@ -1102,6 +1116,19 @@ mod tests {
         assert!(!confirm_text_ok("collector", Some("Collector")));
         assert!(!confirm_text_ok("collector", Some("")));
         assert!(!confirm_text_ok("collector", None));
+    }
+
+    /// §6.6 open item: a protected context's export needs the typed workload name, in Rust.
+    #[test]
+    fn protected_export_needs_the_typed_name_in_rust() {
+        let state = AppState::default();
+        assert_eq!(protected_confirm(&state, "prod", "web", Some("web")).unwrap_err().reason, "NotLoaded", "deny until the flags are read");
+        let flags = HashMap::from([("prod".to_string(), crate::ctxflags::CtxFlags { protected: true, read_only: false })]);
+        crate::ctxflags::set(&state, Some(flags));
+        assert!(protected_confirm(&state, "default", "web", None).is_ok());
+        assert_eq!(protected_confirm(&state, "prod", "web", None).unwrap_err().reason, "ConfirmText");
+        assert_eq!(protected_confirm(&state, "prod", "web", Some("prod")).unwrap_err().reason, "ConfirmText");
+        assert!(protected_confirm(&state, "prod", "web", Some(" web ")).is_ok());
     }
 
     use serde_json::json;

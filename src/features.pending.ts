@@ -14,7 +14,7 @@ export const PENDING_C1: readonly string[] = [];
 
 export const PENDING_C2: readonly string[] = [];
 
-export const PENDING_C3: readonly string[] = ["res.reach", "res.relations", "relations.collapse", "relations.expand"];
+export const PENDING_C3: readonly string[] = [];
 
 export const PENDING_D: readonly string[] = [];
 

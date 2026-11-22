@@ -5,7 +5,7 @@
 // Keys and mouse paths are not written here: the hub derives them live from the keymap and the
 // pointer registries (ROW_ACTIONS, ROW_MENU, BULK_ACTIONS, toolbars, WINDOW_MENU) through `actions`.
 import { registry, type ActionId } from "../actions";
-import type { ToolId, ViewKind } from "../types";
+import type { ToolId, ViewKind, ViewState } from "../types";
 import type { IconName } from "../ui/Glyph";
 
 export type { ToolId };
@@ -14,7 +14,7 @@ export type ToolGroup = "Basics" | "Debug" | "Logs" | "Diff" | "Local dev" | "Ag
 export const TOOL_GROUPS: readonly ToolGroup[] = ["Basics", "Debug", "Logs", "Diff", "Local dev", "Agents"];
 
 /** What "Try it" needs from the current object (src/store/current.ts). */
-export type TryNeeds = "row" | "twoMarks" | "pod" | "workload" | "logsPane" | "none";
+export type TryNeeds = "row" | "twoMarks" | "pod" | "podRow" | "workload" | "logsPane" | "yamlPane" | "envPane" | "pfPane" | "none";
 
 export interface ToolEntry {
   id: ToolId;
@@ -29,7 +29,7 @@ export interface ToolEntry {
   /** `:` lines that start it (each parses in the `:` resolver; `<name>` is a placeholder) */
   commands: readonly string[];
   /** "Try it" on the current object; `writes`: only opens the action's own dialog */
-  try?: { action: ActionId; needs: TryNeeds; writes?: boolean };
+  try?: { action: ActionId; needs: TryNeeds; writes?: boolean; label?: string };
   /** docs/tools.md#<anchor> */
   doc: string;
   /** view kinds that belong to this tool (context-aware hub.open, hub.help) */
@@ -172,9 +172,9 @@ const entries: ToolEntry[] = [
   // Debug
   tool({
     id: "why", title: "Why is this broken?", group: "Debug",
-    summary: "Findings with evidence for a pod, workload or Service, worst first",
+    summary: "Findings with evidence for a pod, workload, Service, Ingress, Job or Flux object",
     help: {
-      answers: "Reads status, events, probes, endpoints and owners and explains what is wrong, each finding with the lines that prove it. Enter on a finding follows its evidence.",
+      answers: "Reads status, events, probes, endpoints and owners and explains what is wrong, each finding with the lines that prove it. Works on pods, workloads, Services, Ingresses (missing Service, port or TLS Secret, Certificate not Ready), Jobs and CronJobs, and Flux Kustomizations, HelmReleases and sources. Enter on a finding follows its evidence.",
       notFor: "Application bugs that leave Kubernetes healthy; read the logs for those.",
       example: "`W` on pod/crashy in kns-spike: CrashLoopBackOff, exit code 1, last log lines.",
     },
@@ -188,10 +188,12 @@ const entries: ToolEntry[] = [
     summary: "Last exit code, reason and restarts per container, in the containers view",
     help: {
       answers: "The containers view shows why each container last stopped (exit code, OOMKilled, signal) and when, without opening describe.",
-      example: "Enter on pod/oomy in kns-spike: OOMKilled, limit 32Mi.",
+      example: "Enter on an `oomy` pod in kns-spike: OOMKilled, limit 32Mi.",
     },
     actions: [],
     commands: [],
+    try: { action: "nav.open", needs: "podRow", label: "containers" },
+    kinds: ["containers"],
     builtBy: "flag",
   }),
   tool({
@@ -234,10 +236,11 @@ const entries: ToolEntry[] = [
     summary: "CPU and memory of the last minutes as a small graph per pod",
     help: {
       answers: "The wide pods view has a SPARK column: memory of the last 5 minutes per pod from the samples of the CPU/MEM poll, with a dot for a missed sample, so a climb is visible without opening anything.",
-      notFor: "Long-term metrics; that is the job of your monitoring stack.",
+      notFor: "Long-term metrics; that is the job of your monitoring stack. Needs metrics-server.",
     },
     actions: [],
     commands: [],
+    try: { action: "view.wide", needs: "podRow", label: "wide view" },
     builtBy: "flag",
   }),
   tool({
@@ -359,10 +362,13 @@ const entries: ToolEntry[] = [
     id: "owners", title: "Field owners", group: "Diff",
     summary: "Which manager (Flux, kubectl, a controller) owns each field of an object",
     help: {
-      answers: "`O` in a YAML view marks every field with the manager that last set it, from managedFields. `:drift` shows only fields a human changed.",
+      answers: "`O` in a YAML view marks every field with the manager that last set it: `F` Flux, `K` kns, `k` kubectl, `C` a controller, `o` other; hover a letter for the manager, operation and age. `:drift` folds a Flux-managed object down to the fields a human (kubectl, kns) set that Flux does not own.",
+      notFor: "Objects without managedFields: there is nothing to show.",
+      example: "`y` on deploy/web in kns-spike after `kubectl scale`, then `O`: spec.replicas shows `k`.",
     },
     actions: ["doc.fieldOwners", "doc.driftOnly"],
     commands: [":owners", ":drift"],
+    try: { action: "doc.fieldOwners", needs: "yamlPane" },
   }),
 
   // Local dev
@@ -401,8 +407,9 @@ const entries: ToolEntry[] = [
       safety: "Listens on 127.0.0.1 only; a cross-site request or one from another origin gets 403, an unknown name 421. Raw forwards on fixed ports stay reachable by any local page through DNS rebinding.",
       example: "`F` on svc/web in kns-spike, `:dev names on`, then open http://web.kns-spike.localhost:7080.",
     },
-    actions: ["dev.picker"],
-    commands: [":dev names on", ":dev names off"],
+    actions: [],
+    commands: [":dev names on", ":dev names on <port>", ":dev names off"],
+    try: { action: "pf.open", needs: "none", label: "port-forwards" },
     builtBy: "flag",
   }),
   tool({
@@ -416,6 +423,7 @@ const entries: ToolEntry[] = [
     },
     actions: ["pf.copyUrl"],
     commands: [],
+    try: { action: "pf.copyUrl", needs: "pfPane" },
   }),
   tool({
     id: "mirrord", title: "mirrord command", group: "Local dev",
@@ -446,12 +454,13 @@ const entries: ToolEntry[] = [
     id: "mcp", title: "MCP server", group: "Agents",
     summary: "Let a coding agent read the cluster through kns, with your approval for changes",
     help: {
-      answers: "A local MCP server: agents read what kns shows (redacted) and propose changes, forwards and dev sets that you approve in this window.",
-      safety: "Off by default, loopback only, one token per agent. The token does not protect against malware running as you.",
-      example: "`:mcp setup`, then ask the agent to set up a dev config for envdemo.",
+      answers: "A local MCP server on 127.0.0.1: a coding agent such as Claude Code reads what kns shows, redacted, and asks for forwards, dev sets and changes that you approve in this window. `:mcp setup` (or Connect an agent…) turns it on, creates a token for the agent, sets the current context's policy and copies the command that registers kns with the agent. `:agents` lists clients, policies and the audit of every call. Clients that only start programs (stdio) use `kns-mcp`, installed next to kns, with the token in `KNS_MCP_TOKEN`.",
+      notFor: "A one-off snapshot for a chat: use Copy for an agent (`leader c`).",
+      safety: "Off by default; each context is `off`, `read` or `propose` (`:mcp policy`). Loopback only, one revocable token per agent. The token does not protect against malware running as you.",
+      example: "`:mcp setup`, paste the copied command in a terminal, then ask Claude Code \"why is crashy broken\" with the cursor on crashy.",
     },
-    actions: ["mcp.command", "agents.open", "agents.connect"],
-    commands: [":mcp", ":mcp setup", ":mcp on", ":mcp off", ":agents"],
+    actions: ["mcp.command", "agents.connect", "agents.open"],
+    commands: [":mcp setup", ":mcp on", ":mcp off", ":mcp status", ":mcp policy <off|read|propose>", ":agents"],
     try: { action: "agents.open", needs: "none" },
     kinds: ["agents"],
   }),
@@ -492,6 +501,19 @@ export const isToolId = (id: string): id is ToolId => BY_ID.has(id as ToolId);
 /** The tool a view kind belongs to (the first entry that lists it). */
 export function toolForKind(kind: ViewKind): ToolEntry | undefined {
   return TOOLS.find((t) => t.kinds?.includes(kind));
+}
+
+/** A text view belongs to the tool that made its text; `doc` (docs/tools.md) belongs to the hub itself. */
+const TEXT_SOURCE_TOOL: Readonly<Record<string, ToolId>> = { pack: "pack", snippet: "snippets", bundle: "trap" };
+
+/** The tool a view belongs to: by kind, and for a text view by its source. */
+export function toolForView(v: ViewState | null | undefined): ToolEntry | undefined {
+  if (!v) return undefined;
+  if (v.kind === "text") {
+    const id = TEXT_SOURCE_TOOL[v.source.by];
+    return id ? BY_ID.get(id) : undefined;
+  }
+  return toolForKind(v.kind);
 }
 
 // ── status hooks ───────────────────────────────────────────────────────────

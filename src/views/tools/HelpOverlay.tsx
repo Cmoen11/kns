@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import { registry, type ActionDef } from "../../actions";
 import { engine, paneView, type OverlayProps } from "../../foundation";
-import { toolForKind } from "../../hub/catalog";
+import { toolForView } from "../../hub/catalog";
 import { keymap, platform, type AvailableAction } from "../../keys";
 import { Button, CLIP_DELAY, Dialog, Field, KeyChip, Keys, keepFocus, tip } from "../../ui";
 import "./tools.css";
@@ -66,8 +66,7 @@ export default function HelpOverlay({ props, close }: OverlayProps<HelpProps>) {
   }, [all, query]);
   const overrides = keymap.overrides();
   // Tools hub lines (I): the tool the focused view belongs to, and the hub with its key
-  const kind = paneView()?.kind;
-  const thisTool = kind ? toolForKind(kind) : undefined;
+  const thisTool = toolForView(paneView());
   const hubBuilt = !!registry.get("hub.open")?.built;
   const openHub = (args: string[]) => {
     close();
@@ -79,9 +78,9 @@ export default function HelpOverlay({ props, close }: OverlayProps<HelpProps>) {
       <Dialog title="Keys" confirmLabel="Close" cancelLabel="Cancel" onConfirm={close} onCancel={close}>
         {thisTool && hubBuilt && (
           <p className="t-ui">
-            This view is {thisTool.title}.{" "}
+            Tools hub entry for this view: {thisTool.title}.{" "}
             <Button variant="tertiary" tabIndex={-1} onMouseDown={keepFocus} onClick={() => openHub([thisTool.id])}>
-              This tool in the Tools hub
+              Open it
             </Button>
           </p>
         )}

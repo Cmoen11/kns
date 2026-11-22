@@ -6,7 +6,7 @@
 // describe and `:why` agree. Log evidence quotes lines the mock logs stream really emits for the
 // previous run, so Enter on it lands on a matching line.
 import { cleanUntrusted } from "../../ui/untrusted";
-import type { DiagBackend, Diagnosis, EventRow, Evidence, Finding, Json, LogLine, ObjRef, PodSeries, RelationNode, TimelineRow, Trap } from "../types";
+import type { DiagBackend, Diagnosis, EventRow, Evidence, Finding, Gvr, Json, LogLine, ObjRef, PodSeries, ReachCheck, ReachStep, RelationNode, TableQuery, TimelineRow, Trap } from "../types";
 import { emitMock } from "./events";
 import { logsMock } from "./logs";
 import { delay, fail, mockId, nowIso } from "./shared";
@@ -236,7 +236,105 @@ async function diagnosis(ref: ObjRef): Promise<Diagnosis> {
     }
     return done(findings, WORKLOAD_CHECKED);
   }
-  return done([], [`no rules for ${r} yet (pods, workloads and Services)`]);
+  const c3 = await c3Diagnosis(ref);
+  if (c3) return done(c3.findings, c3.checked);
+  return done([], [`no rules for ${r} yet (pods, workloads, Services, Ingresses, Jobs, CronJobs and Flux objects)`]);
+}
+
+// ── C3: Ingress, Flux, Job / CronJob (canned, matching the mock tables) ──────
+
+/** The mock table row of an object, read through subscribeTable (the mock keeps rows in mock.ts). */
+async function mockRow(ref: ObjRef): Promise<{ cells: Json[] } | null> {
+  const { mockBackend } = await import("../mock");
+  const q: TableQuery = { context: ref.context, gvr: ref.gvr, namespace: ref.namespace, fieldSelector: `metadata.name=${ref.name}` };
+  return new Promise((resolve) => {
+    let stop: () => void = () => {};
+    const timer = setTimeout(() => {
+      stop();
+      resolve(null);
+    }, 1000);
+    stop = mockBackend.subscribeTable(q, (e) => {
+      if (e.type !== "snapshot") return;
+      clearTimeout(timer);
+      queueMicrotask(() => stop());
+      resolve(e.rows[0] ? { cells: e.rows[0].cells } : null);
+    });
+  });
+}
+
+const at = (ref: ObjRef, gvr: Gvr, name: string, namespace = ref.namespace): ObjRef => ({ context: ref.context, gvr, namespace, name });
+const SVC: Gvr = { group: "", version: "v1", resource: "services" };
+const PODS: Gvr = { group: "", version: "v1", resource: "pods" };
+
+async function c3Diagnosis(ref: ObjRef): Promise<{ findings: Finding[]; checked: string[] } | null> {
+  const r = ref.gvr.resource;
+  const app = ref.name.split("-")[0];
+  if (ref.gvr.group === "networking.k8s.io" && r === "ingresses") {
+    const checked = ["backend Services", "Service ports", "TLS secrets", "cert-manager Certificates", "address", "events"];
+    if (app === "web" || app === "bot") return { findings: [], checked };
+    if (app === "api" || app === "mcp") {
+      return {
+        checked,
+        findings: [{
+          severity: "error",
+          title: `backend Service ${app} has no ready pods (0 of 2)`,
+          detail: "the ingress controller has no endpoint to send traffic to (503)",
+          evidence: [{ type: "object", ref: at(ref, SVC, app) }, { type: "object", ref: at(ref, PODS, `${app}-6d4f9c8b7-x2k4p`) }],
+        }],
+      };
+    }
+    return {
+      checked,
+      findings: [
+        { severity: "error", title: `TLS Secret ${app}-tls does not exist`, detail: `cert-manager Certificate ${app}-cert should create it`, evidence: [{ type: "field", ref, path: "/spec/tls/0/secretName", value: `${app}-tls` }] },
+        {
+          severity: "error",
+          title: `Certificate ${app}-cert is not Ready (DoesNotExist)`,
+          detail: "Issuing certificate as Secret does not exist",
+          evidence: [{ type: "object", ref: at(ref, { group: "cert-manager.io", version: "v1", resource: "certificates" }, `${app}-cert`) }],
+        },
+      ],
+    };
+  }
+  if (ref.gvr.group.endsWith(".toolkit.fluxcd.io")) {
+    const checked = ["suspended", "Ready condition", "dependsOn", "source", "revision", "events"];
+    const row = await mockRow(ref);
+    const ready = row ? row.cells[2] === "True" : true;
+    if (ready) return { findings: [], checked };
+    const findings: Finding[] = [
+      { severity: "error", title: "not Ready: BuildFailed", detail: "kustomize build failed: accumulating resources: accumulation err='accumulating resources from './overlays/prod'': evalsymlink failure", evidence: [{ type: "field", ref, path: "/status/conditions/0/message", value: "kustomize build failed: accumulating resources" }] },
+      { severity: "warn", title: "revision main@sha1:9f1c2e7 did not apply; still on main@sha1:4b0d6a1", evidence: [{ type: "field", ref, path: "/status/lastAttemptedRevision", value: "main@sha1:9f1c2e7d" }] },
+    ];
+    if (app === "worker") findings.splice(1, 0, { severity: "error", title: "waits for dependency infra (not Ready)", detail: "HealthCheckFailed: timeout waiting for: [Deployment/infra/ingress-nginx status: 'InProgress']", evidence: [{ type: "object", ref: at(ref, ref.gvr, "infra") }] });
+    return { findings, checked };
+  }
+  if (ref.gvr.group === "batch" && r === "jobs") {
+    const checked = ["conditions", "pods", "pods of the job", "events"];
+    if (app === "backup" || app === "kafka") {
+      return {
+        checked,
+        findings: [
+          { severity: "error", title: "job failed (BackoffLimitExceeded)", detail: "Job has reached the specified backoff limit; backoffLimit 2", evidence: [{ type: "field", ref, path: "/status/conditions/0", value: "Job has reached the specified backoff limit" }] },
+          { severity: "error", title: `pod ${ref.name}-7xk2p: container main exited 2 (Error) after 4s`, detail: "misuse of a shell builtin or bad arguments", evidence: [{ type: "object", ref: at(ref, PODS, `${ref.name}-7xk2p`) }] },
+        ],
+      };
+    }
+    return { checked, findings: [{ severity: "info", title: "job completed in 12s", evidence: [{ type: "field", ref, path: "/status/completionTime", value: ago(3_600_000) }] }] };
+  }
+  if (ref.gvr.group === "batch" && r === "cronjobs") {
+    const checked = ["suspended", "schedule", "last run", "events"];
+    if (app === "backup" || app === "kafka") {
+      return {
+        checked,
+        findings: [
+          { severity: "error", title: `last run ${app}-nightly-29384710 failed (DeadlineExceeded)`, detail: "Job was active longer than specified deadline", evidence: [{ type: "object", ref: at(ref, { group: "batch", version: "v1", resource: "jobs" }, `${app}-nightly-29384710`) }] },
+          { severity: "info", title: "2 earlier runs failed too", evidence: [] },
+        ],
+      };
+    }
+    return { checked, findings: [] };
+  }
+  return null;
 }
 
 // C2: 30 rows over the window (at most the last hour), shaped like timeline.rs output: a rollout,
@@ -330,24 +428,99 @@ function historyFor(pods: readonly { namespace: string; name: string }[]): PodSe
   });
 }
 
+const G = {
+  rs: { group: "apps", version: "v1", resource: "replicasets" },
+  deploy: { group: "apps", version: "v1", resource: "deployments" },
+  ks: { group: "kustomize.toolkit.fluxcd.io", version: "v1", resource: "kustomizations" },
+  git: { group: "source.toolkit.fluxcd.io", version: "v1", resource: "gitrepositories" },
+  ing: { group: "networking.k8s.io", version: "v1", resource: "ingresses" },
+  cm: { group: "", version: "v1", resource: "configmaps" },
+  secret: { group: "", version: "v1", resource: "secrets" },
+  sa: { group: "", version: "v1", resource: "serviceaccounts" },
+  pvc: { group: "", version: "v1", resource: "persistentvolumeclaims" },
+  svc: SVC,
+  pod: PODS,
+} satisfies Record<string, Gvr>;
+const KIND: Record<string, string> = {
+  replicasets: "ReplicaSet", deployments: "Deployment", kustomizations: "Kustomization", gitrepositories: "GitRepository", ingresses: "Ingress",
+  configmaps: "ConfigMap", secrets: "Secret", serviceaccounts: "ServiceAccount", persistentvolumeclaims: "PersistentVolumeClaim", services: "Service", pods: "Pod",
+  statefulsets: "StatefulSet", daemonsets: "DaemonSet", jobs: "Job", cronjobs: "CronJob",
+};
+
+/** Shaped like relations.rs output: owners chain up to the Flux source, owned, traffic, uses. */
 function relations(ref: ObjRef): RelationNode {
-  const node = (resource: string, name: string, relation: RelationNode["relation"], children: RelationNode[] = []): RelationNode => ({
-    ref: { ...ref, gvr: { group: resource === "deployments" || resource === "replicasets" ? "apps" : "", version: "v1", resource }, name },
-    kind: resource,
-    relation,
-    children,
+  const app = ref.name.split("-")[0];
+  const ns = ref.namespace;
+  const n = (gvr: Gvr, name: string, relation: RelationNode["relation"], status?: string, children: RelationNode[] = [], namespace = ns): RelationNode => ({
+    ref: { context: ref.context, gvr, namespace, name }, kind: KIND[gvr.resource] ?? gvr.resource, relation, status, children,
   });
-  return {
-    ref,
-    kind: ref.gvr.resource,
-    relation: "self",
-    status: "Running",
-    children: [
-      node("replicasets", `${ref.name}-6d4f9`, "owner", [node("deployments", ref.name, "owner")]),
-      node("services", ref.name, "traffic"),
-      node("configmaps", `${ref.name}-config`, "uses"),
-    ],
+  const flux = n(G.ks, "apps", "owner", "Ready", [n(G.git, "flux-system", "owner", "Ready", [], "flux-system")], "flux-system");
+  const traffic = [n(G.svc, app, "traffic", "ClusterIP", [n(G.ing, `${app}-ingr-0`, "traffic", `${app}.example.test`)])];
+  const uses = [n(G.cm, `${app}-env`, "uses"), n(G.secret, `${app}-secrets`, "uses"), n(G.secret, "regcred", "uses", "missing"), n(G.sa, "default", "uses")];
+  if (app === "postgres" || app === "redis") uses.push(n(G.pvc, `data-${app}-0`, "uses", "Bound"));
+  const pods = [n(G.pod, `${app}-6d4f9c8b7-x2k4p`, "owned", "Running 2/2"), n(G.pod, `${app}-6d4f9c8b7-q8w3z`, "owned", "CrashLoopBackOff 1/2")];
+  const self = (status: string, children: RelationNode[]): RelationNode => ({ ref, kind: KIND[ref.gvr.resource] ?? ref.gvr.resource, relation: "self", status, children });
+  switch (ref.gvr.resource) {
+    case "pods":
+      return self("Running 2/2", [n(G.rs, `${app}-6d4f9c8b7`, "owner", "2/2 ready", [n(G.deploy, app, "owner", "2/2 ready", [flux])]), ...traffic, ...uses]);
+    case "deployments":
+      return self("2/3 ready", [flux, n(G.rs, `${app}-6d4f9c8b7`, "owned", "2/3 ready", pods), ...traffic, ...uses]);
+    case "services":
+      return self("ClusterIP", [n(G.ing, `${app}-ingr-0`, "traffic", `${app}.example.test`), ...pods.map((p) => ({ ...p, relation: "traffic" as const }))]);
+    case "ingresses":
+      return self(`${app}.example.test`, [n(G.svc, app, "traffic", "ClusterIP", pods.map((p) => ({ ...p, relation: "traffic" as const })))]);
+    default:
+      return self("", [flux, ...uses.slice(0, 2)]);
+  }
+}
+
+// ── reach (shaped like reach.rs output) ──────────────────────────────────────
+
+const step = (name: string, ok: boolean | null, detail: string): ReachStep => ({ name, ok, detail });
+
+/** svc/api and svc/postgres: denied by a policy; svc/worker and svc/redis: no ready endpoints; svc/bot and svc/kafka: egress limited without DNS; the rest pass. */
+const DENIED = new Set(["api", "postgres"]);
+const NO_ENDPOINTS = new Set(["worker", "redis"]);
+const NO_DNS = new Set(["bot", "kafka"]);
+function reachCheck(from: ObjRef, to: ObjRef, port: number | string | undefined): ReachCheck {
+  const steps: ReachStep[] = [];
+  const name = to.name;
+  const svc = to.gvr.resource === "services";
+  const p = port ?? (svc ? 80 : undefined);
+  const finish = (): ReachCheck => {
+    const ok = steps.some((s) => s.ok === false) ? false : steps.some((s) => s.ok === null && /policies|NetworkPolicies/.test(s.detail)) ? null : true;
+    return { from, to, port: p, steps, ok };
   };
+  if (!svc) {
+    steps.push(step("destination pod", true, `${name} is ready`));
+  } else {
+    if (name === "unknown" || name === "nope") {
+      steps.push(step("port", false, `no port ${p}; the Service has none`));
+      return finish();
+    }
+    steps.push(step("Service", true, `${name} (ClusterIP)`));
+    if (port !== undefined && port !== 80 && port !== "http" && port !== "80" && name !== "postgres") {
+      steps.push(step("port", false, `no port ${port}; the Service has http 80`));
+      return finish();
+    }
+    steps.push(step("port", true, name === "postgres" ? "postgres 5432/TCP → targetPort 5432" : "http 80/TCP → targetPort http"));
+    if (NO_ENDPOINTS.has(name)) {
+      steps.push(step("endpoints", false, "0 of 2 endpoints ready"));
+      return finish();
+    }
+    steps.push(step("endpoints", true, "2 of 2 endpoints ready"));
+  }
+  steps.push(step("target port", true, name === "postgres" ? "container port 5432 on 2 ready pods" : "container port 8080 on 2 ready pods"));
+  const by = " (by standard rules)";
+  if (NO_DNS.has(name)) {
+    steps.push(step("egress from source", true, `allowed by ${from.name.split("-")[0]}-egress (policies selecting it: ${from.name.split("-")[0]}-egress)${by}`));
+    steps.push(step("DNS", false, `egress to port 53/UDP is not allowed by ${from.name.split("-")[0]}-egress: name lookups of ${name}.${to.namespace}.svc fail${by}`));
+  } else {
+    steps.push(step("egress from source", true, `no NetworkPolicy limits egress of ${from.name}${by}`));
+  }
+  if (DENIED.has(name)) steps.push(step("ingress to destination", false, `denied: ${name}-from-frontend selects it and no rule allows this peer and port${by}`));
+  else steps.push(step("ingress to destination", true, `no NetworkPolicy limits ingress of ${name}${by}`));
+  return finish();
 }
 
 export const diagMock: DiagBackend = {
@@ -394,19 +567,18 @@ export const diagMock: DiagBackend = {
     const { mockBackend } = await import("../mock");
     return delay(historyFor(await mockBackend.podMetrics(context, namespace)));
   },
-  reach: (from, to, port) =>
-    delay({
-      from,
-      to,
-      port,
-      steps: [
-        { name: "service exists", ok: true, detail: `${to.name}` },
-        { name: "endpoints ready", ok: true, detail: "1 ready" },
-        { name: "port matches", ok: true, detail: `${port ?? 80}` },
-        { name: "network policy", ok: null, detail: "no policies in namespace (by standard rules)" },
-      ],
-      ok: true,
-    }),
-  reachProbe: (_from, to, port) => delay({ ok: true, command: `nc -z -w2 ${to.name} ${port}`, output: "" }, 400),
+  reach: (from, to, port) => delay(reachCheck(from, to, port), 250),
+  reachProbe: async (from, to, port) => {
+    const { mockBackend } = await import("../mock");
+    const host = to.gvr.resource === "services" ? `${to.name}.${to.namespace}.svc` : `pod ${to.name} (10.42.0.17)`;
+    if (!(await mockBackend.canI({ context: from.context, verb: "create", gvr: PODS, subresource: "exec", namespace: from.namespace, name: from.name }))) {
+      return delay({ ok: false, command: `${host} ${port}`, output: "not allowed to exec into this pod (create pods/exec)", needsDebug: true }, 300);
+    }
+    // a distroless-looking pod: no shell, no tools
+    if (from.name.startsWith("proxy-")) return delay({ ok: false, command: `${host} ${port}`, output: "the image has none of nc, wget or bash", needsDebug: true }, 600);
+    const blocked = DENIED.has(to.name) || NO_ENDPOINTS.has(to.name) || NO_DNS.has(to.name);
+    const output = NO_DNS.has(to.name) ? `nc: bad address '${host}'` : blocked ? `nc: ${host} (10.43.0.12:${port}): Connection timed out` : `${host} (10.43.0.10:${port}) open`;
+    return delay({ ok: !blocked, command: `nc -z -w2 ${host} ${port}`, output, tool: "nc", needsDebug: false }, 900);
+  },
   relations: (ref) => delay(relations(ref)),
 };

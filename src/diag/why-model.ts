@@ -12,11 +12,18 @@ const WHY_KINDS: readonly (readonly [string, string])[] = [
   ["apps", "daemonsets"],
   ["apps", "replicasets"],
   ["", "services"],
+  ["networking.k8s.io", "ingresses"],
+  ["batch", "jobs"],
+  ["batch", "cronjobs"],
 ];
 
-export const canWhy = (gvr: Gvr | undefined): boolean => !!gvr && WHY_KINDS.some(([g, r]) => gvr.group === g && gvr.resource === r);
+/** Every `*.toolkit.fluxcd.io` kind (Kustomization, HelmRelease, sources): `target_of` matches the suffix. */
+const FLUX_SUFFIX = ".toolkit.fluxcd.io";
 
-export const WHY_SCOPE_REASON = "why knows pods, workloads and Services";
+export const canWhy = (gvr: Gvr | undefined): boolean =>
+  !!gvr && (gvr.group.endsWith(FLUX_SUFFIX) || WHY_KINDS.some(([g, r]) => gvr.group === g && gvr.resource === r));
+
+export const WHY_SCOPE_REASON = "why knows pods, workloads, Services, Ingresses, Jobs, CronJobs and Flux objects";
 
 export type WhyRow =
   | { type: "finding"; key: string; finding: number; data: Finding }
@@ -31,7 +38,8 @@ export function nextSteps(ref: ObjRef): { label: string; view: ViewState }[] {
   const r = toView(ref);
   const what = refLabel(ref);
   const out: { label: string; view: ViewState }[] = [{ label: `describe ${what}`, view: doc(r, "describe") }];
-  if (ref.gvr.resource !== "services") {
+  const logless = ref.gvr.resource === "services" || ref.gvr.resource === "ingresses" || ref.gvr.resource === "cronjobs" || ref.gvr.group.endsWith(FLUX_SUFFIX);
+  if (!logless) {
     out.push({
       label: `logs of ${what}`,
       view: { kind: "logs", target: { by: "object", ref: r }, container: "*", since: "tail", previous: false, wrap: false, timestamps: false, filterLines: false },

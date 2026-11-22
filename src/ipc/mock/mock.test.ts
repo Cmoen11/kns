@@ -119,6 +119,15 @@ describe("mock dev sets", () => {
     expect(started.map((f) => f.localPort)).toEqual([9094, 15432]);
     await mockBackend.devSetDown("ds-personlig");
   });
+
+  it("checks the typed workload name of a protected context's export (like Rust)", async () => {
+    const workload = { gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "default", name: "web" };
+    const req = { spec: { workload, format: "dotenv" as const }, context: "staging", rewrites: [], destination: "clipboard" as const };
+    await expect(mockBackend.envExport(req)).rejects.toMatchObject({ reason: "ConfirmText" });
+    await expect(mockBackend.envExport({ ...req, confirmText: "staging" })).rejects.toMatchObject({ reason: "ConfirmText" });
+    await expect(mockBackend.envExport({ ...req, confirmText: "web" })).resolves.toMatchObject({ clearSeconds: 60 });
+    await expect(mockBackend.envExport({ ...req, context: "default" })).resolves.toMatchObject({ clearSeconds: 60 });
+  });
 });
 
 describe("__knsMock guard", () => {

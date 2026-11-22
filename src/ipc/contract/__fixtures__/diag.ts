@@ -311,9 +311,11 @@ export const reachCheck = {
 } satisfies T.ReachCheck;
 
 export const reachProbe = {
-  "command": "nc -z -w2 web 80",
+  "command": "nc -z -w2 web.default.svc 80",
+  "needsDebug": false,
   "ok": true,
-  "output": ""
+  "output": "",
+  "tool": "nc"
 } satisfies T.ReachProbeResult;
 
 export const relations = {

@@ -9,15 +9,23 @@ import { WINDOW_MENU } from "../shell/window-menu";
 import { currentObject } from "../store/current";
 import { currentView } from "../store/workspace";
 import { BULK_ACTIONS, ROW_ACTIONS, ROW_MENU_GROUPS } from "../table/pointer";
-import type { ObjectRef, PaneId, ViewKind } from "../types";
-import { isToolId, toolById, toolForKind, type ToolEntry, type ToolId } from "./catalog";
+import type { ObjectRef, PaneId, ViewKind, ViewState } from "../types";
+import { isToolId, toolById, toolForKind, toolForView, type ToolEntry, type ToolId } from "./catalog";
 import { hubCtl } from "./controller";
-import { docAnchor, mousePaths, resolveTry, type PointerLists, type TryEnv, type TryPlan } from "./model";
+import { guideById } from "./guides";
+import { docAnchor, mousePaths, PANE_NEEDS, resolveTry, viewFits, type PaneNeed, type PointerLists, type TryEnv, type TryPlan } from "./model";
 
-/** The tool `hub.open` lands on: the named one, else the one the focused view belongs to. */
-export function hubTarget(arg: string | undefined, focusedKind: string | undefined): { tool?: ToolId; error?: string } {
-  if (arg) return isToolId(arg) ? { tool: arg } : { error: `no tool "${arg}"` };
-  const t = focusedKind ? toolForKind(focusedKind as ViewKind) : undefined;
+/**
+ * The tool `hub.open` lands on: the named one (a guide id names the entry that shows it), else the
+ * one the focused view belongs to (a kind, or the view itself so text views resolve by source).
+ */
+export function hubTarget(arg: string | undefined, focused: ViewState | string | undefined): { tool?: ToolId; error?: string } {
+  if (arg) {
+    if (isToolId(arg)) return { tool: arg };
+    const g = guideById(arg);
+    return g ? { tool: g.tool } : { error: `no tool "${arg}"` };
+  }
+  const t = typeof focused === "string" ? toolForKind(focused as ViewKind) : toolForView(focused);
   return t ? { tool: t.id } : {};
 }
 
@@ -31,16 +39,23 @@ export function tryEnv(): TryEnv {
   const focused = ws?.focused ?? null;
   const p = focused ? ws?.panes[focused] : undefined;
   const prev = p && p.index > 0 ? p.history[p.index - 1] : undefined;
-  const logsPanes = paneOrder().filter((id) => {
+  const panes: Partial<Record<PaneNeed, PaneId[]>> = {};
+  for (const id of paneOrder()) {
     const q = ws?.panes[id];
-    return !!q && currentView(q).kind === "logs";
-  });
+    if (!q) continue;
+    for (const need of viewFits(currentView(q))) (panes[need] ??= []).push(id);
+  }
+  // the focused pane first: a tool tried from beside a logs pane prefers the one with focus
+  for (const need of PANE_NEEDS) panes[need]?.sort((a, b) => (a === focused ? -1 : b === focused ? 1 : 0));
+  const view = p ? currentView(p) : null;
   return {
     focused,
-    focusedKind: p ? currentView(p).kind : null,
+    focusedKind: view ? view.kind : null,
     previousKind: prev ? prev.kind : null,
+    focusedFits: viewFits(view),
+    previousFits: viewFits(prev),
     current: currentObject(),
-    logsPanes,
+    panes,
     label,
   };
 }
@@ -69,7 +84,11 @@ function waitUntil(ready: () => boolean): Promise<boolean> {
  */
 export async function runTry(id: ToolId, newPane: ActionContext["newPane"]): Promise<boolean> {
   const tool = toolById(id);
-  if (!tool) return false;
+  return tool ? runToolTry(tool, newPane) : false;
+}
+
+/** runTry for any entry: a catalog tool, or a guide step as a tool (src/hub/guides.ts stepAsTool). */
+export async function runToolTry(tool: ToolEntry, newPane: ActionContext["newPane"]): Promise<boolean> {
   const plan = tryPlan(tool);
   if (!plan.ok) {
     flash(plan.reason, "warn");
@@ -107,7 +126,7 @@ export function pointerLists(): PointerLists {
     rowMenu: new Set(ROW_MENU_GROUPS.flat()),
     bulk: new Set(BULK_ACTIONS.flatMap((a) => (typeof a === "object" && "action" in a ? [a.action] : []))),
     windowMenu: new Set(WINDOW_MENU_ACTIONS),
-    titlebar: new Map([["hub.open", "tools"], ["palette.open", "search"], ["home.open", "home"], ["help.overlay", "help"], ["settings.open", "settings"]]),
+    titlebar: new Map([["hub.open", "tools"], ["palette.open", "“Search or run”"], ["home.open", "home"], ["help.overlay", "help"], ["settings.open", "settings"]]),
   });
 }
 
@@ -129,7 +148,7 @@ const onHub = () => paneView()?.kind === "hub";
 registerActions({
   "hub.open": (ctx) => {
     const current = paneView();
-    const { tool, error } = hubTarget(ctx.args[0], current?.kind);
+    const { tool, error } = hubTarget(ctx.args[0], current ?? undefined);
     if (error) return flash(error, "warn");
     const view = tool ? { kind: "hub" as const, tool } : { kind: "hub" as const };
     // already on the hub: change the selected tool in place, so `back` still reaches the table it
@@ -143,7 +162,7 @@ registerActions({
     // on the hub: the docs section of the tool under the cursor; elsewhere: the hub at the tool this view belongs to
     when: () => {
       const v = paneView();
-      return !!v && (v.kind === "hub" || !!toolForKind(v.kind));
+      return !!v && (v.kind === "hub" || !!toolForView(v));
     },
     enabled: () => !onHub() || !!hubCtl()?.current() || "no tool selected",
     run: (ctx) => {
@@ -154,7 +173,7 @@ registerActions({
         if (id) openToolDoc(id, ctx.newPane);
         return;
       }
-      const t = toolForKind(v.kind);
+      const t = toolForView(v);
       if (t) openView({ kind: "hub", tool: t.id }, { newPane: ctx.newPane });
     },
   },

@@ -509,10 +509,20 @@ pub fn validate(req: &PackRequest) -> Result<&str> {
 
 /// Fetches, composes and stores a pack. `total` receives every count (MCP's envelope reads it).
 pub async fn build(state: &AppState, req: &PackRequest, limits: Limits, total: &mut Redactor) -> Result<Pack> {
+    build_with(state, req, limits, total, |_| {}).await
+}
+
+/// `build` with a pass over each diagnosis' findings before assembly (the MCP scope filter drops
+/// findings about objects in namespaces outside the agent's allowlist).
+pub async fn build_with(state: &AppState, req: &PackRequest, limits: Limits, total: &mut Redactor, filter: impl Fn(&mut Vec<crate::ipc::Finding>)) -> Result<Pack> {
     let context = validate(req)?.to_string();
     let mut fetched = Vec::with_capacity(req.refs.len());
     for r in &req.refs {
-        fetched.push(fetch_one(state, r, req, limits).await);
+        let mut f = fetch_one(state, r, req, limits).await;
+        if let Some(Ok(d)) = f.diagnosis.as_mut() {
+            filter(&mut d.findings);
+        }
+        fetched.push(f);
     }
     let at = Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     let pack = assemble(state.next_id("pk"), &context, &fetched, limits, &at, total);

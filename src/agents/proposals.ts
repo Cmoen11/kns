@@ -7,6 +7,7 @@ import type { Proposal } from "../ipc/types";
 import { devSetById } from "../dev/store";
 import { cleanUntrusted } from "../ui/untrusted";
 import { arrivals, askText, finished, isOpen, resultText } from "./proposal-model";
+import { recoverInterrupted } from "./recover";
 
 type Listener = () => void;
 let list: readonly Proposal[] = [];
@@ -14,6 +15,7 @@ const subs = new Set<Listener>();
 let started = false;
 let inflight: Promise<void> | null = null;
 let again = false;
+let recovered = false;
 /** proposals this window reviewed: their outcome is toasted (the dialog's own action already said "approved") */
 const quiet = new Set<string>();
 
@@ -32,7 +34,13 @@ export function refreshProposals(): Promise<void> {
   }
   inflight = backend
     .proposalsList()
-    .then((next) => {
+    .then(async (next) => {
+      if (!recovered) {
+        // the first list of this page: requests still `executing` were left by an earlier page
+        // (recover.ts); the queued re-list shows how Rust ended them, with the usual toast
+        recovered = true;
+        if ((await recoverInterrupted(backend, next)) > 0) again = true;
+      }
       for (const p of arrivals(list, next)) {
         toast({ kind: "warn", text: `${cleanUntrusted(p.client, 40)} asks to ${askText(p.payload, setName)} · leader y or "agent" in the bottom row to review` });
       }

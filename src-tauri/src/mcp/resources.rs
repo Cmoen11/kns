@@ -68,31 +68,35 @@ async fn read_inner(state: &AppState, client: &str, uri: &str, r: &mut Redactor)
     if uri == SELECTION {
         return tools::read::get_selection(state);
     }
+    // ids: the policy is checked before anything is read (`access_any`), and a missing id answers
+    // exactly like one in a context or namespace the client may not read (§6.6)
     if let Some(id) = uri.strip_prefix(DEVSET) {
-        let set = crate::devset::get(state, id)
-            .await
-            .map_err(|e| tools::from_backend(e, r))?
-            .ok_or_else(|| McpError::new("NotFound", format!("no dev set \"{}\"", clean_untrusted(id, 60))))?;
+        tools::access_any(state, Need::Read)?;
+        let hidden = || tools::not_visible("dev set", id, tools::propose::SET_HINT);
+        let set = crate::devset::get(state, id).await.map_err(|e| tools::from_backend(e, r))?.ok_or_else(hidden)?;
         // policy and scope: the set's context must allow reading, every namespace it reaches visible
-        tools::access(state, Some(&set.context), Need::Read)?;
-        let mut v: Json = tools::propose::visible_set(state, client, &set).ok_or_else(|| McpError::new("PolicyDenied", "this dev set reaches namespaces outside the allowlist"))?;
+        let mut v: Json = tools::propose::visible_set(state, client, &set).ok_or_else(hidden)?;
         tools::propose::scrub_set(r, &mut v);
         return Ok(Reply::new(v, &["name"]));
     }
     if let Some(id) = uri.strip_prefix(BUNDLE) {
+        tools::access_any(state, Need::Read)?;
+        let hidden = || tools::not_visible("bundle", id, "list_bundles lists the ids you may read");
         // C2: the markdown was redacted when it was written; the scope filter uses its index entry
-        let (meta, markdown) = crate::trap::bundle_for_agent(state, id).await.map_err(|e| tools::from_backend(e, r))?;
-        let cx = tools::access(state, Some(&meta.context), Need::Read)?;
-        cx.scope.check(&cx.context, meta.namespace.as_deref(), true)?;
+        let (meta, markdown) = crate::trap::bundle_for_agent(state, id).await.map_err(|_| hidden())?;
+        let cx = tools::access(state, Some(&meta.context), Need::Read).map_err(|_| hidden())?;
+        cx.scope.check(&cx.context, meta.namespace.as_deref(), true).map_err(|_| hidden())?;
         let markdown = tools::text(r, &markdown);
         return Ok(Reply::new(json!({ "id": meta.id, "context": meta.context, "markdown": markdown }), &["markdown"]));
     }
     if let Some(id) = uri.strip_prefix(PACK) {
+        tools::access_any(state, Need::Read)?;
+        let hidden = || tools::not_visible("pack", id, "packs are kept 10 minutes; make a new one with make_pack");
         // G: packs live 10 minutes in memory; every object of the pack must be visible
-        let stored = crate::pack::get(state, id).ok_or_else(|| McpError::new("NotFound", format!("no pack \"{}\" (packs are kept 10 minutes)", clean_untrusted(id, 60))).hint("make a new one with make_pack"))?;
-        let cx = tools::access(state, Some(&stored.context), Need::Read)?;
+        let stored = crate::pack::get(state, id).ok_or_else(hidden)?;
+        let cx = tools::access(state, Some(&stored.context), Need::Read).map_err(|_| hidden())?;
         for ns in &stored.namespaces {
-            cx.scope.check(&cx.context, ns.as_deref(), ns.is_some())?;
+            cx.scope.check(&cx.context, ns.as_deref(), ns.is_some()).map_err(|_| hidden())?;
         }
         let markdown = tools::text(r, &stored.pack.markdown);
         return Ok(Reply::new(json!({ "id": stored.pack.id, "context": stored.context, "markdown": markdown }), &["markdown"]));

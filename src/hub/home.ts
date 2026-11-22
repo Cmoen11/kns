@@ -1,10 +1,11 @@
-// Home's "Tools" section (docs/plan-features.md §2.10a): the hub, then a row per built tool group,
-// each opening the hub there. Rows, so home walks, filters and opens them like its own.
+// Home's "Tools" section (docs/plan-features.md §2.10a): the hub, the getting-started paths, then a
+// row per built tool group, each opening the hub there. Rows, so home walks, filters and opens them like its own.
 import { useMemo, useSyncExternalStore } from "react";
 import { openView, registry } from "../foundation";
 import type { ItemRow } from "../views/tools/list-model";
 import { registerHomeSection } from "../views/tools/home-sections";
 import { subscribeToolBuilt, TOOL_GROUPS, TOOLS, type ToolId } from "./catalog";
+import { GUIDES } from "./guides";
 
 let version = 0;
 const subscribe = (fn: () => void) => {
@@ -30,6 +31,14 @@ export function toolsHomeRows(): ItemRow[] {
       search: "tools hub guide help",
       open: (newPane) => void openView({ kind: "hub" }, { newPane }),
     },
+    // the getting-started paths, right under the hub
+    ...GUIDES.map((g): ItemRow => ({
+      type: "item",
+      key: `guide:${g.id}`,
+      cells: [`Start: ${g.title.toLowerCase()}`, g.summary],
+      search: `start getting started guide ${g.title} ${g.summary}`,
+      open: (newPane) => void openView({ kind: "hub", tool: g.tool }, { newPane }),
+    })),
   ];
   for (const g of TOOL_GROUPS) {
     const tools = TOOLS.filter((t) => t.group === g);

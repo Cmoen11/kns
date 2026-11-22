@@ -96,6 +96,8 @@ export function paneToolbar(faultsOnly: boolean, wide: boolean): ToolbarItem[] {
     { action: "view.wide", icon: "wide", active: wide },
     "view.columns",
     "view.refresh",
+    // shown only where it applies (the containers view: crash card)
+    "hub.help",
   ];
 }
 

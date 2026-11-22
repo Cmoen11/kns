@@ -73,8 +73,10 @@ export default function ExportDialog({ props, close }: OverlayProps<ExportProps>
       onConfirm={() => {
         if (reason !== null) return;
         close();
-        if (what === "volumes") onExportVolumes?.(chosen.map((v) => v.id));
-        else onExport(format, destination);
+        // the typed name goes to Rust, which checks it again on a protected context
+        const confirmText = typeToConfirm !== undefined ? typed.trim() : undefined;
+        if (what === "volumes") onExportVolumes?.(chosen.map((v) => v.id), confirmText);
+        else onExport(format, destination, confirmText);
       }}
       onCancel={() => {
         close();

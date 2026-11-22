@@ -193,10 +193,11 @@ export interface ExportProps {
   clipboardOnly: boolean;
   /** protected context: type the workload name */
   typeToConfirm?: string;
-  onExport: (format: EnvFormat, destination: "file" | "clipboard") => void;
+  /** `confirmText`: the typed workload name on a protected context (Rust checks it) */
+  onExport: (format: EnvFormat, destination: "file" | "clipboard", confirmText?: string) => void;
   /** B2: the workload whose mounted ConfigMap / Secret volumes can go to a folder (export only) */
   volumesOf?: { ref: ObjRef; container?: string };
-  onExportVolumes?: (ids: string[]) => void;
+  onExportVolumes?: (ids: string[], confirmText?: string) => void;
   onCancel: () => void;
 }
 
@@ -271,11 +272,12 @@ export function openExport(args: { spec: EnvSpec; context: string; devSet?: stri
     clipboardOnly: args.clipboardOnly,
     typeToConfirm: contextFlags(context).protected ? w.name : undefined,
     volumesOf: args.clipboardOnly ? undefined : { ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container },
-    onExportVolumes: (volumes) => void runVolumesExport({ ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container, volumes }, w.name),
-    onExport: (format, destination) => {
+    onExportVolumes: (volumes, confirmText) =>
+      void runVolumesExport({ ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container, volumes, confirmText }, w.name),
+    onExport: (format, destination, confirmText) => {
       const s = { ...spec, format };
       const req: EnvExportRequest = args.devSet
-        ? { devSet: args.devSet, spec: s, rewrites: [], destination, clearSeconds: getSettings().clipboardClearSeconds }
+        ? { devSet: args.devSet, spec: s, rewrites: [], destination, clearSeconds: getSettings().clipboardClearSeconds, confirmText }
         : {
             spec: s,
             context,
@@ -283,6 +285,7 @@ export function openExport(args: { spec: EnvSpec; context: string; devSet?: stri
             forwards: report.deps.map((d) => d.suggestedForward),
             destination,
             clearSeconds: getSettings().clipboardClearSeconds,
+            confirmText,
           };
       void runExport(req, w.name);
     },

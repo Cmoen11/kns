@@ -229,7 +229,7 @@ export default function TextView({ pane, view, focused }: ViewProps<"text">) {
   const toolbar = useMemo((): ToolbarItem[] => {
     const items: ToolbarItem[] = ["text.copy"];
     if (doc?.save) items.push({ action: "view.saveToFile", label: "Save", icon: null });
-    items.push("|", "view.refresh");
+    items.push("|", "view.refresh", "hub.help");
     return items;
   }, [doc]);
 

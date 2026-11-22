@@ -95,8 +95,14 @@ export interface ReachCheck {
 
 export interface ReachProbeResult {
   ok: boolean;
+  /** what ran, for the human (the tool and its target; the script itself is fixed in Rust) */
   command: string;
+  /** cleaned and redacted tool output */
   output: string;
+  /** "nc" | "wget" | "bash"; absent: nothing ran */
+  tool?: string;
+  /** the probe could not run here (no exec right, no shell, no tool): offer a debug container */
+  needsDebug: boolean;
 }
 
 export type RelationKind = "self" | "owner" | "owned" | "traffic" | "uses";

@@ -4,7 +4,7 @@
 // current object and "Learn more". Keys arrive as registry actions through the hub controller;
 // pointer controls run the same actions (docs/frontend.md §17).
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
-import { engine, focusedPane, focusPane, LAYERS, PaneSlot, registry, replaceView, runAction, useScopeLayer, type ActionId, type ViewProps } from "../foundation";
+import { currentView, engine, isTauri, focusedPane, focusPane, LAYERS, PaneSlot, registry, replaceView, runAction, useCluster, useScopeLayer, useWorkspace, type ActionId, type ViewProps } from "../foundation";
 import { useEngineValue } from "../keys";
 import type { Binding } from "../types";
 import { BarInput, Button, EmptyState, FilterChip, Icon, KeyChip, keepFocus, tip } from "../ui";
@@ -13,8 +13,14 @@ import { subscribeToolBuilt, toolById, TOOLS, type ToolEntry, type ToolId, type 
 import { setHubController } from "./controller";
 import { hubRows, rowIndex, stepRow, toolIcon, type HubRow } from "./model";
 import { refreshMcpStatus, statusHookOf, useMcpStatus } from "./status";
-import { toolMousePaths, tryPlan } from "./actions";
+import { runToolTry, toolMousePaths, tryPlan } from "./actions";
+import { TOOL_EXTRAS, whereLabel } from "./extras";
+import { GUIDES, guideForTool, stepAsTool, type Guide, type GuideCheck } from "./guides";
+import { useForwards } from "../views/shell/forwards";
 import "./hub.css";
+
+const DEV_ONLY_COMMANDS: ReadonlySet<string> = new Set([":mcp demo"]);
+const SHOW_DEV_COMMANDS = import.meta.env.DEV && !isTauri;
 
 /** Panes at least this wide show the detail column next to the list (§3 I). */
 const WIDE_PX = 640;
@@ -38,10 +44,15 @@ const useCatalogVersion = () => useSyncExternalStore(subscribeCatalog, () => cat
 /** Joins bindings into one string for a store selector; "|" is itself a key (favourites). */
 const SEP = "\u0001";
 
-/** The first key of a tool's first built action that has one. */
+/**
+ * The first key of a tool's first built action that has one. Keys that only work inside the tool's
+ * own view (the agents view's `a`) do not start it, so they are not its row chip.
+ */
 function firstBinding(t: ToolEntry, bindingsFor: (id: ActionId) => Binding[]): Binding | undefined {
   for (const id of t.actions) {
-    if (!registry.get(id)?.built) continue;
+    const def = registry.get(id);
+    if (!def?.built) continue;
+    if (t.kinds?.length && def.scopes.length > 0 && def.scopes.every((s) => (t.kinds as readonly string[]).includes(s))) continue;
     const b = bindingsFor(id)[0];
     if (b) return b;
   }
@@ -112,6 +123,7 @@ function ActionKeys({ id }: { id: ActionId }) {
   const def = registry.get(id);
   if (!def?.built) return null;
   const list = bindings ? bindings.split(SEP).map((b) => b.split(" ")) : [];
+  const where = whereLabel(def.scopes);
   return (
     <li className="hub-how-row">
       <span className="hub-how-label">{def.label}</span>
@@ -119,6 +131,7 @@ function ActionKeys({ id }: { id: ActionId }) {
         <KeyChip key={i} binding={b} />
       ))}
       {list.length === 0 && def.command && <code>:{def.command}</code>}
+      {where && <span className="hub-where muted">{where}</span>}
     </li>
   );
 }
@@ -164,11 +177,121 @@ function McpDetail({ pane }: { pane: string }) {
   );
 }
 
+/** Live "done" marks of guide steps: cheap selectors on stores the hub already reads. */
+function useGuideChecks(): Record<GuideCheck, boolean> {
+  const connected = useCluster((s) => s.status === "connected");
+  const forward = useForwards((s) => s.list.length > 0);
+  const devSetUp = useForwards((s) => s.list.some((f) => !!f.devSet));
+  const envOpen = useWorkspace((ws) => !!ws && Object.values(ws.panes).some((p) => currentView(p).kind === "env"));
+  const mcp = useMcpStatus();
+  // a client counts once its token was used (a token alone means only that the wizard ran)
+  const client = !!mcp?.clients.some((c) => c.calls > 0 || !!c.lastUsedAt);
+  return { connected, forward, devSetUp, envOpen, mcpOn: !!mcp?.on, client };
+}
+
+/**
+ * Whether a step button shows its action's key: not when that key works only inside another view
+ * the step does not need (the agents view's `a` for "Connect an agent…" from the hub).
+ */
+const VIEW_ONLY = new Set(["agents", "devsets", "traps", "hub"]);
+function chipWorks(id: ActionId, needs: string): boolean {
+  const scopes = registry.get(id)?.scopes ?? [];
+  return !(needs === "none" && scopes.length > 0 && scopes.every((s) => VIEW_ONLY.has(s)));
+}
+
+/** One getting-started path (src/hub/guides.ts): numbered steps, keys, a live done mark, a "Do it" button. */
+function GuideSteps({ guide, tool }: { guide: Guide; tool: ToolEntry }) {
+  const checks = useGuideChecks();
+  // plans follow focus and cursors like Try: re-read on engine notifications
+  const plans = useEngineValue(
+    () => guide.steps.map((s) => { const t = stepAsTool(tool, s); return t ? tryPlan(t) : null; }),
+    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  );
+  return (
+    <section className="hub-sec hub-guide" aria-label={guide.title}>
+      <h3 className="hub-h t-label">Getting started: {guide.title}</h3>
+      <ol className="hub-steps">
+        {guide.steps.map((s, i) => {
+          const done = s.done ? checks[s.done] : false;
+          const plan = plans[i];
+          const t = stepAsTool(tool, s);
+          return (
+            <li key={s.title} className="hub-step" data-done={done || undefined}>
+              <div className="hub-step-head">
+                <span className="hub-step-n">{done ? <Icon name="check" /> : i + 1}</span>
+                <span className="hub-step-title">{s.title}</span>
+                {s.optional && <span className="muted">optional</span>}
+              </div>
+              <p className="hub-step-body">{inline(s.body)}</p>
+              {(t || s.command) && (
+                <div className="hub-step-do">
+                  {t && plan && s.run && (
+                    <Button
+                      action={chipWorks(s.run.action, s.run.needs) ? s.run.action : undefined}
+                      className="hub-btn"
+                      tabIndex={-1}
+                      aria-disabled={!plan.ok || undefined}
+                      {...tip(plan.ok ? (s.run.writes ? "Opens its dialog; nothing changes until you confirm there" : s.run.label) : plan.reason, { reason: plan.ok ? "Ctrl+click opens beside" : undefined })}
+                      onMouseDown={keepFocus}
+                      onClick={(e: MouseEvent) => void runToolTry(t, e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null)}
+                    >
+                      {plan.ok ? plan.label.replace(/^Try: /, "") : s.run.label}
+                    </Button>
+                  )}
+                  {s.command && <code>{s.command}</code>}
+                  {plan && !plan.ok && <span className="hub-reason muted">{plan.reason}</span>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** The getting-started paths at the top of the list: each opens the entry that shows it. */
+function StartHere({ pane, onOpen }: { pane: string; onOpen: () => void }) {
+  return (
+    <div className="hub-start" role="group" aria-label="Start here">
+      <span className="hub-start-label t-label">Start here</span>
+      {GUIDES.map((g) => (
+        <Button
+          key={g.id}
+          variant="tertiary"
+          className="hub-btn"
+          tabIndex={-1}
+          {...tip(g.summary, { reason: `:tools ${g.id}` })}
+          onMouseDown={keepFocus}
+          onClick={() => {
+            if (focusedPane() !== pane) focusPane(pane);
+            engine.run("hub.open", { source: "pointer", args: [g.tool] });
+            onOpen();
+          }}
+        >
+          {g.title}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClose?: () => void }) {
   const built = tool.built();
+  const extra = TOOL_EXTRAS[tool.id];
+  const guide = guideForTool(tool.id);
+  // `:mcp demo` exists only in the browser dev build (docs/plan-features.md §2.11)
+  // an action without a key already shows its `:command` in its own row: not twice
+  const shownAsRow = new Set(
+    tool.actions.flatMap((id) => {
+      const def = registry.get(id);
+      return def?.built && def.command && engine.bindingsFor(id).length === 0 ? [`:${def.command}`] : [];
+    }),
+  );
+  const commands = tool.commands.filter((c) => (SHOW_DEV_COMMANDS || !DEV_ONLY_COMMANDS.has(c)) && !shownAsRow.has(c));
   // the plan follows the focus, the cursor rows and the registry: re-read on engine notifications
   const plan = useEngineValue(() => tryPlan(tool), (a, b) => JSON.stringify(a) === JSON.stringify(b));
-  const mouse = useMemo(() => (built ? toolMousePaths(tool) : []), [tool, built]);
+  const mouse = useMemo(() => (built ? [...toolMousePaths(tool), ...(extra?.mouse ?? [])] : []), [tool, built, extra]);
   const runTryClick = (e: MouseEvent) => runAction("nav.open", { pane, newPane: e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null });
   return (
     <div className="hub-detail t-ui-multi" aria-label={`${tool.title} details`}>
@@ -200,27 +323,32 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
         </p>
       )}
       {!built && <p className="hub-coming">Not built yet: this tool is coming in a later version of kns.</p>}
+      {built && guide && <GuideSteps guide={guide} tool={tool} />}
 
       <section className="hub-sec">
         <h3 className="hub-h t-label">How to start</h3>
+        {extra?.how && <p>{inline(extra.how)}</p>}
         <ul className="hub-how">
           {tool.actions.map((id) => (
             <ActionKeys key={id} id={id} />
           ))}
         </ul>
-        {tool.commands.length > 0 && (
+        {commands.length > 0 && (
           <p className="hub-cmds">
-            {tool.commands.map((c) => (
+            {commands.map((c) => (
               <code key={c}>{c}</code>
             ))}
           </p>
         )}
         {mouse.length > 0 && (
-          <ul className="hub-mouse">
-            {mouse.map((m) => (
-              <li key={m}>{m}</li>
-            ))}
-          </ul>
+          <>
+            <h4 className="hub-sub t-label">With the mouse</h4>
+            <ul className="hub-mouse">
+              {mouse.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          </>
         )}
         {built && <p className="muted">Every action is also in the palette (Ctrl+K) under its name.</p>}
       </section>
@@ -242,6 +370,13 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
           </Button>
           {!plan.ok && <span className="hub-reason muted">{plan.reason}</span>}
           {plan.ok && plan.writes && <span className="hub-reason muted">opens its dialog; nothing changes until you confirm there</span>}
+        </section>
+      )}
+
+      {built && !tool.try && extra?.noTry && (
+        <section className="hub-sec">
+          <h3 className="hub-h t-label">Try it</h3>
+          <p className="muted">No try here: {extra.noTry}.</p>
         </section>
       )}
 
@@ -371,12 +506,15 @@ export default function HubView({ pane, view, focused }: ViewProps<"hub">) {
         <PaneSlot name="chips">{filtering ? <FilterBar value={filter} onChange={setFilter} /> : <FilterChip mode="FILTER" value={filter} onRemove={() => setFilter("")} />}</PaneSlot>
       )}
       {!narrowDetail && (
-        <div ref={list} className="hub-list" tabIndex={-1} role="listbox" aria-label="Tools" onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={(e) => goTo(rowAt(e))}>
-          {matched === 0 ? (
-            <EmptyState compact>Nothing matches “{filter}”</EmptyState>
-          ) : (
-            rows.map((r, i) => <Row key={r.key} row={r} index={i} focus={i === index} binding={r.type === "item" ? bindings.get(r.key) : undefined} version={version} />)
-          )}
+        <div className="hub-side">
+          {!filter && !filtering && <StartHere pane={pane} onOpen={() => !wide && setDetail(true)} />}
+          <div ref={list} className="hub-list" tabIndex={-1} role="listbox" aria-label="Tools" onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={(e) => goTo(rowAt(e))}>
+            {matched === 0 ? (
+              <EmptyState compact>Nothing matches “{filter}”</EmptyState>
+            ) : (
+              rows.map((r, i) => <Row key={r.key} row={r} index={i} focus={i === index} binding={r.type === "item" ? bindings.get(r.key) : undefined} version={version} />)
+            )}
+          </div>
         </div>
       )}
       {showDetail && current && <Detail key={current.id} tool={toolById(current.id) ?? current} pane={pane} onClose={narrowDetail ? () => setDetail(false) : undefined} />}

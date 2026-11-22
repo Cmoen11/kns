@@ -1,5 +1,5 @@
-//! `:why`: deterministic findings with evidence (§3 C1). Owner: C1 (C3 extends with Ingress,
-//! Flux and Job rules).
+//! `:why`: deterministic findings with evidence (§3 C1). Owner: C1; C3 added Ingress, Flux and
+//! Job/CronJob rules in `diagnose/c3.rs`.
 //!
 //! Two layers. The fetch layer (`diagnose`) reads the object and what the rules need (events,
 //! pods, ReplicaSets, PVCs, a short previous-log tail) and never fails because a side read did:
@@ -40,6 +40,11 @@ pub enum Target {
     DaemonSet,
     ReplicaSet,
     Service,
+    Ingress,
+    Job,
+    CronJob,
+    /// any `*.toolkit.fluxcd.io` object with a Ready condition (Kustomization, HelmRelease, sources)
+    Flux,
 }
 
 /// The kinds `:why` has rules for (the UI's `canWhy` mirrors this list).
@@ -51,6 +56,10 @@ pub fn target_of(gvr: &Gvr) -> Option<Target> {
         ("apps", "daemonsets") => Some(Target::DaemonSet),
         ("apps", "replicasets") => Some(Target::ReplicaSet),
         ("", "services") => Some(Target::Service),
+        ("networking.k8s.io", "ingresses") => Some(Target::Ingress),
+        ("batch", "jobs") => Some(Target::Job),
+        ("batch", "cronjobs") => Some(Target::CronJob),
+        (g, _) if g.ends_with(c3::FLUX_SUFFIX) => Some(Target::Flux),
         _ => None,
     }
 }
@@ -1068,7 +1077,7 @@ pub async fn diagnose(state: &AppState, context: &str, obj_ref: &ObjRef) -> Resu
     let at = Timestamp::now().to_string();
     let mut out = Out::default();
     let Some(target) = target_of(&obj_ref.gvr) else {
-        out.check(&format!("no rules for {} yet (pods, workloads and Services)", obj_ref.gvr.resource));
+        out.check(&format!("no rules for {} yet (pods, workloads, Services, Ingresses, Jobs, CronJobs and Flux objects)", obj_ref.gvr.resource));
         return Ok(finish(obj_ref, out, at));
     };
     let session = state.session(context).await?;
@@ -1131,6 +1140,7 @@ pub async fn diagnose(state: &AppState, context: &str, obj_ref: &ObjRef) -> Resu
             let input = WorkloadInput { obj, events, replica_sets, pods, deep };
             workload_rules(obj_ref, target, &input, &mut out);
         }
+        Target::Ingress | Target::Job | Target::CronJob | Target::Flux => c3::run(state, &session, target, obj_ref, obj, &mut out).await?,
     }
     Ok(finish(obj_ref, out, at))
 }
@@ -1144,6 +1154,9 @@ pub mod cmd {
         super::diagnose(&state, &obj_ref.context, &obj_ref).await
     }
 }
+
+mod c3;
+pub use c3::flux_source_ref;
 
 #[cfg(test)]
 mod tests;

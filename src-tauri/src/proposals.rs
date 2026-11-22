@@ -38,6 +38,10 @@ const UNCLAIM_GRACE: Duration = Duration::from_secs(60);
 pub const KEEP: usize = 100;
 pub const PER_MINUTE: usize = 6;
 pub const REASON_MAX: usize = 500;
+/// An `executing` proposal with no step running that made no progress for this long is ended
+/// (the window that ran it was reloaded or closed). Every executor calls its next step at once,
+/// so a live one never waits this long; a step that holds a ticket is never ended this way.
+pub const EXEC_STALL: Duration = Duration::from_secs(10 * 60);
 
 /// Proof that a command may run one step of an approved proposal. Not constructible outside
 /// this module; commands read owner and secret inclusion from here only.
@@ -186,6 +190,8 @@ struct Entry {
     done: Vec<(String, Json)>,
     /// the step a command holds a ticket for (one ticket per step)
     in_flight: Option<usize>,
+    /// when `executing` last moved (approval, a step started or finished): see [`EXEC_STALL`]
+    progress_ms: i64,
 }
 
 impl Entry {
@@ -194,6 +200,21 @@ impl Entry {
         self.proposal.state = state;
         self.proposal.result = Some(result);
         self.proposal.resolved_at = Some(rfc3339(now));
+    }
+
+    /// Ends an `executing` proposal whose next step will not run (H3): `failed` when no step ran,
+    /// else `approved` with what ran and `data.<next step>.error`, like a failing later step
+    /// (§2.6 "Partial failure"). The caller made sure no step holds a ticket.
+    fn interrupt(&mut self, error: BackendError, now: i64) {
+        if self.done.is_empty() {
+            self.finish(ProposalState::Failed, ProposalResult { error: Some(error), ..Default::default() }, now);
+            return;
+        }
+        let next = self.steps.get(self.done.len()).copied().unwrap_or("next");
+        self.done.push((next.to_string(), json!({ "error": error })));
+        let data = self.data();
+        let text = format!("step \"{next}\" did not run; earlier steps stay in effect");
+        self.finish(ProposalState::Approved, ProposalResult { data: Some(data), ..message(text) }, now);
     }
 
     fn data(&self) -> Json {
@@ -228,6 +249,9 @@ impl Store {
         for e in &mut self.entries {
             if e.is_open() && e.expires_ms <= now {
                 e.finish(ProposalState::Expired, message("the human did not answer in time"), now);
+            } else if e.proposal.state == ProposalState::Executing && e.in_flight.is_none() && now - e.progress_ms >= EXEC_STALL.as_millis() as i64 {
+                let error = BackendError::new(0, "Interrupted", "kns did not run the approved request (its window was reloaded or closed); nothing more will run");
+                e.interrupt(error, now);
             }
         }
     }
@@ -274,7 +298,7 @@ impl Store {
             result: None,
             resolved_at: None,
         };
-        self.entries.push_back(Entry { proposal: proposal.clone(), created_ms: now, expires_ms, steps, choices: None, done: Vec::new(), in_flight: None });
+        self.entries.push_back(Entry { proposal: proposal.clone(), created_ms: now, expires_ms, steps, choices: None, done: Vec::new(), in_flight: None, progress_ms: now });
         self.trim();
         Ok(proposal)
     }
@@ -353,10 +377,15 @@ impl Store {
         e.choices = Some(choices);
         e.done.clear();
         e.in_flight = None;
+        e.progress_ms = now;
         Ok(e.proposal.clone())
     }
 
-    /// The webview rejects (from `pending`/`reviewing`), or reports a failure before any step ran.
+    /// The webview rejects (from `pending`/`reviewing`), or reports that the next step of an
+    /// `executing` proposal will not run (it failed before its command was called, or the page was
+    /// reloaded): `failed` when no step ran, else `approved` with what ran ([`Entry::interrupt`]).
+    /// A step that holds a ticket is still running in Rust and reports its own outcome, so it is
+    /// never ended from here (`Conflict`).
     pub fn resolve(&mut self, id: &str, resolution: ProposalResolution, now: i64) -> Result<Proposal> {
         let e = self.entry(id, now)?;
         match resolution {
@@ -369,10 +398,14 @@ impl Store {
             }
             ProposalResolution::Done { ok: false, error } => {
                 let error = error.ok_or_else(|| BackendError::invalid("a failed resolution needs an error"))?;
-                if e.proposal.state != ProposalState::Executing || !e.done.is_empty() {
-                    return Err(conflict(&e.proposal, "executing with no step run"));
+                if e.proposal.state != ProposalState::Executing {
+                    return Err(conflict(&e.proposal, "executing"));
                 }
-                e.finish(ProposalState::Failed, ProposalResult { error: Some(error), ..Default::default() }, now);
+                if let Some(i) = e.in_flight {
+                    let step = e.steps.get(i).copied().unwrap_or_default();
+                    return Err(BackendError::new(409, "Conflict", format!("proposal {id}: step \"{step}\" is still running and reports its own outcome")));
+                }
+                e.interrupt(error, now);
             }
             ProposalResolution::Done { ok: true, .. } => {
                 if e.proposal.state != ProposalState::Executing || e.done.len() < e.steps.len() {
@@ -412,6 +445,7 @@ impl Store {
             return Err(denied(why));
         }
         e.in_flight = Some(index);
+        e.progress_ms = now;
         Ok(GateTicket {
             proposal_id: e.proposal.id.clone(),
             step: step.to_string(),
@@ -432,6 +466,7 @@ impl Store {
             return Err(conflict(&e.proposal, "executing at this step"));
         }
         e.in_flight = None;
+        e.progress_ms = now;
         match outcome {
             Ok(data) => {
                 e.done.push((ticket.step.clone(), data));

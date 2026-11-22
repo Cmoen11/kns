@@ -3,9 +3,10 @@
 // section behind "Learn more". No stores, no DOM: the view and the actions feed it.
 import type { ActionId } from "../actions";
 import type { CurrentObject } from "../store/current";
-import type { ObjectRef, PaneId, ViewKind } from "../types";
+import type { ObjectRef, PaneId, ViewKind, ViewState } from "../types";
 import type { IconName } from "../ui/Glyph";
 import { TOOL_GROUPS, type ToolEntry, type ToolGroup, type ToolId } from "./catalog";
+import { guideForTool } from "./guides";
 
 // ── rows ───────────────────────────────────────────────────────────────────
 
@@ -27,8 +28,10 @@ export const toolIcon = (t: ToolEntry): IconName => t.icon ?? ICON[t.id] ?? GROU
 export type HubRow = { type: "group"; key: string; label: ToolGroup } | { type: "item"; key: ToolId; tool: ToolEntry };
 
 /** What `/` matches: title, summary, id, group, commands and the help text. */
-export const toolSearch = (t: ToolEntry): string =>
-  [t.title, t.summary, t.id, t.group, ...t.commands, t.help.answers, t.help.notFor ?? ""].join(" ").toLowerCase();
+export const toolSearch = (t: ToolEntry): string => {
+  const g = guideForTool(t.id);
+  return [t.title, t.summary, t.id, t.group, ...t.commands, t.help.answers, t.help.notFor ?? "", g ? `${g.title} ${g.summary} getting started guide` : ""].join(" ").toLowerCase();
+};
 
 /** Tools in group order (TOOL_GROUPS, then any group a registration added), each group under its label; filtered by every word of `filter`. */
 export function hubRows(tools: readonly ToolEntry[], filter = ""): HubRow[] {
@@ -60,16 +63,47 @@ export function stepRow(rows: readonly HubRow[], from: number, delta: number): n
 
 // ── try it ─────────────────────────────────────────────────────────────────
 
+/** Needs a pane of a certain view open (TryNeeds ending in "Pane"). */
+export type PaneNeed = "logsPane" | "yamlPane" | "envPane" | "pfPane";
+export const PANE_NEEDS: readonly PaneNeed[] = ["logsPane", "yamlPane", "envPane", "pfPane"];
+
+/** The pane needs a view meets: logs, a YAML doc being read, the env view, the port-forwards list. */
+export function viewFits(v: ViewState | null | undefined): PaneNeed[] {
+  if (!v) return [];
+  switch (v.kind) {
+    case "logs":
+      return ["logsPane"];
+    case "doc":
+      return v.format === "yaml" && v.mode === "view" ? ["yamlPane"] : [];
+    case "env":
+      return ["envPane"];
+    case "portforwards":
+      return ["pfPane"];
+    default:
+      return [];
+  }
+}
+
+const PANE_WORDS: Record<PaneNeed, { these: string; the: string; missing: string }> = {
+  logsPane: { these: "these logs", the: "the logs", missing: "open logs first (l on a row)" },
+  yamlPane: { these: "this YAML", the: "the YAML", missing: "open YAML first (y on a row)" },
+  envPane: { these: "this env", the: "the env view", missing: "open the env of a workload first (E on its row)" },
+  pfPane: { these: "these forwards", the: "the forwards", missing: "open the port-forwards first (:pf), with a forward running" },
+};
+
 /** What the resolution reads about the window; injected so it is tested without stores. */
 export interface TryEnv {
   focused: PaneId | null;
   focusedKind: ViewKind | null;
   /** kind of the focused pane's previous history entry (the view the hub was opened over in place) */
   previousKind: ViewKind | null;
+  /** pane needs the focused view and that previous entry meet (viewFits) */
+  focusedFits?: readonly PaneNeed[];
+  previousFits?: readonly PaneNeed[];
   /** src/store/current.ts currentObject() */
   current: CurrentObject | null;
-  /** panes showing logs right now, most relevant first */
-  logsPanes: readonly PaneId[];
+  /** panes meeting each need right now, most relevant first */
+  panes?: Partial<Record<PaneNeed, readonly PaneId[]>>;
   /** registry label of an action ("why") */
   label: (id: ActionId) => string;
 }
@@ -108,23 +142,26 @@ export function resolveTry(tool: ToolEntry, env: TryEnv): TryPlan {
   const t = tool.try;
   if (!tool.built()) return { ok: false, label: "Try", reason: "not built yet" };
   if (!t) return { ok: false, label: "Try", reason: "nothing to try here: start it with its keys" };
-  const verb = env.label(t.action) || t.action;
+  const verb = t.label ?? (env.label(t.action) || t.action);
   const writes = !!t.writes;
   const fail = (reason: string): TryPlan => ({ ok: false, label: `Try: ${verb}`, reason });
 
   if (t.needs === "none") return { ok: true, label: `Try: ${verb}`, action: t.action, pane: null, back: false, writes };
 
-  if (t.needs === "logsPane") {
-    if (env.focusedKind === "logs") return { ok: true, label: `Try: ${verb} → these logs`, action: t.action, pane: env.focused, back: false, writes };
-    if (env.focusedKind === "hub" && env.previousKind === "logs")
-      return { ok: true, label: `Try: ${verb} → the logs`, action: t.action, pane: env.focused, back: true, writes };
-    const p = env.logsPanes[0];
-    return p ? { ok: true, label: `Try: ${verb} → the logs pane`, action: t.action, pane: p, back: false, writes } : fail("open logs first (l on a row)");
+  if ((PANE_NEEDS as readonly string[]).includes(t.needs)) {
+    const need = t.needs as PaneNeed;
+    const w = PANE_WORDS[need];
+    if (env.focusedFits?.includes(need)) return { ok: true, label: `Try: ${verb} → ${w.these}`, action: t.action, pane: env.focused, back: false, writes };
+    if (env.focusedKind === "hub" && env.previousFits?.includes(need))
+      return { ok: true, label: `Try: ${verb} → ${w.the}`, action: t.action, pane: env.focused, back: true, writes };
+    const p = env.panes?.[need]?.[0];
+    return p ? { ok: true, label: `Try: ${verb} → ${w.the}`, action: t.action, pane: p, back: false, writes } : fail(w.missing);
   }
 
   const cur = env.current;
-  if (!cur) return fail(t.needs === "pod" ? "select a pod first" : t.needs === "workload" ? "select a workload first" : t.needs === "twoMarks" ? "mark two rows first (Space)" : "select a row in a table first");
+  if (!cur) return fail(t.needs === "pod" ? "select a pod first" : t.needs === "podRow" ? "select a pod in the pods table first" : t.needs === "workload" ? "select a workload first" : t.needs === "twoMarks" ? "mark two rows first (Space)" : "select a row in a table first");
   if (t.needs === "pod" && !isPod(cur.ref)) return fail("select a pod first");
+  if (t.needs === "podRow" && (!isPod(cur.ref) || cur.kind !== "table")) return fail("select a pod in the pods table first");
   if (t.needs === "workload" && !isWorkload(cur.ref)) return fail("select a workload first (pod, deployment, statefulset, job …)");
   if (t.needs === "twoMarks" && cur.marked.length < 2) return fail("mark two rows first (Space)");
   // the hub sits in place over the source table: go back to it, then run there

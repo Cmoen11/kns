@@ -146,7 +146,8 @@ export interface EnvExportRequest {
   clearSeconds?: number;
   /** a human confirmed writing to the path Rust asked about (EnvExportResult.confirm); never with a proposal */
   confirmToken?: string;
-  /** with confirmToken: the text the human typed (ExportConfirm.typeToConfirm); Rust compares */
+  /** the text the human typed: with confirmToken the answer to ExportConfirm.typeToConfirm; on the first
+   *  request of a protected context the workload name from the export dialog. Rust compares both */
   confirmText?: string;
   proposalId?: string;
 }
@@ -257,7 +258,8 @@ export interface VolumesExportRequest {
   container?: string;
   volumes: string[];
   confirmToken?: string;
-  /** with confirmToken: the text the human typed (ExportConfirm.typeToConfirm); Rust compares */
+  /** the text the human typed: with confirmToken the answer to ExportConfirm.typeToConfirm; on the first
+   *  request of a protected context the workload name from the export dialog. Rust compares both */
   confirmText?: string;
 }
 

@@ -53,6 +53,10 @@ impl AppState {
     /// one build (credential plugins run once); a failed build is reported to all of them and
     /// then forgotten, so the next call tries again.
     pub async fn session(&self, context: &str) -> Result<Arc<Session>> {
+        // Unit tests never read the developer's kubeconfig or reach a real cluster.
+        if cfg!(test) {
+            return Err(BackendError::config(format!("context \"{context}\": tests never build a cluster session")));
+        }
         let cell = lock(&self.0.sessions).entry(context.to_string()).or_default().clone();
         // Built outside the map lock: a slow credential plugin must not stall the other contexts.
         let built = cell

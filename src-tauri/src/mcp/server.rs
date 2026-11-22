@@ -322,10 +322,10 @@ mod tests {
         let token = add_client(&state, "claude-code").await;
         crate::uistate::publish(&state, crate::ipc::UiState { context: Some("default".into()), connected: vec!["default".into()], ..Default::default() });
         mcp::policy_set(&state, "default", McpPolicy::Read, None).await.unwrap();
-        // a saved set, so the id tools get past the lookup and meet the policy check
-        crate::devset::use_dir(&state, base.join("devsets"));
-        let draft = crate::ipc::DevSetDraft {
-            id: None,
+        // a saved set, so the id tools get past the lookup and meet the policy check; the store file
+        // is written directly (`devset::save` checks the namespaces in a cluster)
+        let set = crate::ipc::DevSet {
+            id: "ds-web".into(),
             name: "web-dev".into(),
             context: "default".into(),
             forwards: vec![crate::ipc::DevForward {
@@ -340,8 +340,17 @@ mod tests {
             env: None,
             auto_start: false,
             conn_secrets: None,
+            origin: crate::ipc::DevSetOrigin::Agent { client: "claude-code".into(), at: "t".into() },
+            hash: "h".into(),
+            approved_hash: None,
+            approved_snapshot: None,
+            updated_at: "t".into(),
         };
-        let id = crate::devset::save(&state, draft, crate::ipc::DevSetOrigin::Agent { client: "claude-code".into(), at: "t".into() }).await.unwrap().set.id;
+        let id = set.id.clone();
+        std::fs::create_dir_all(base.join("devsets")).unwrap();
+        std::fs::write(base.join("devsets").join("devsets.json"), json!({ "schema": 1, "sets": [set] }).to_string()).unwrap();
+        crate::devset::use_dir(&state, base.join("devsets"));
+        assert!(crate::devset::get(&state, &id).await.unwrap().is_some());
         let hdr = [("mcp-protocol-version", "2025-11-25")];
         let r = json!({ "context": "default", "kind": "deployments", "namespace": "kns-spike", "name": "web" });
         let calls = [

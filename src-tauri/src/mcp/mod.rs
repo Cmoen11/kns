@@ -6,6 +6,7 @@
 //! - `describe.rs`, `instructions.rs`: the tool table and the server instructions.
 //! - `server.rs`: the loopback HTTP listener (axum + rmcp Streamable HTTP, stateless).
 //! - `tools/`: the tool implementations.
+//! - `shim.rs`: the stdio shim `kns-mcp` (`src/bin/kns-mcp.rs`, H3); std-only, no `crate::` paths.
 //!
 //! State lives in `McpState` (`state.ext`), persisted to `rust/mcp.json` (only Rust writes it):
 //! `{schema, enabled, port, clients: [{name, tokenSha256, createdAt}], policies: {ctx: {policy, namespaces?}}}`.
@@ -20,6 +21,9 @@ pub mod prompts;
 pub mod resources;
 pub mod scope;
 pub mod server;
+pub mod shim;
+#[cfg(test)]
+mod shim_e2e;
 pub mod tools;
 
 use std::{

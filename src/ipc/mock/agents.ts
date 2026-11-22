@@ -298,8 +298,16 @@ export const agentsMock: AgentsBackend = {
       const e = execs.get(p.id);
       if (p.state !== "executing") return reject("Conflict", `proposal is ${p.state}`, 409);
       if (resolution.ok && e && e.done.length < e.steps.length) return reject("Conflict", "steps of this proposal have not run yet", 409);
-      if (!resolution.ok && e && e.done.length > 0) return reject("Conflict", "a step already ran", 409);
-      Object.assign(p, resolution.ok ? { state: "approved", resolvedAt: nowIso(), result: { data: Object.fromEntries(e?.done ?? []) } } : { state: "failed", resolvedAt: nowIso(), result: { error: resolution.error } });
+      // like Rust (H3): a step holding a ticket reports its own outcome; after a finished step the
+      // proposal ends approved with what ran and `data.<next step>.error`
+      if (!resolution.ok && e?.inFlight) return reject("Conflict", "a step is still running and reports its own outcome", 409);
+      if (!resolution.ok && e && e.done.length > 0) {
+        const next = e.steps[e.done.length] ?? "next";
+        const data = { ...Object.fromEntries(e.done), [next]: { error: resolution.error } };
+        Object.assign(p, { state: "approved", resolvedAt: nowIso(), result: { data, message: `step "${next}" did not run; earlier steps stay in effect` } });
+      } else {
+        Object.assign(p, resolution.ok ? { state: "approved", resolvedAt: nowIso(), result: { data: Object.fromEntries(e?.done ?? []) } } : { state: "failed", resolvedAt: nowIso(), result: { error: resolution.error } });
+      }
     }
     changed();
     return delay({ ...p });
@@ -512,7 +520,9 @@ export function installMockGate(b: Backend): void {
           devSet = set.id;
         }
         // everything from the approved payload and the choices, nothing from the request
-        return o.envExport({ devSet, spec, rewrites: [], destination: "file", context: p.context });
+        // the approval dialog already asked for the typed context name (the gate checks it); the
+        // inner human-export check of a protected context is satisfied with the workload name
+        return o.envExport({ devSet, spec, rewrites: [], destination: "file", context: p.context, confirmText: spec?.workload.name });
       },
       (r): Json => (r.cancelled ? { cancelled: true } : { keys: r.keys, secretKeys: r.secretKeys, path: r.path ?? null }),
     );

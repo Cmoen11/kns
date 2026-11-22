@@ -9,7 +9,7 @@ import type {
 import { inMockRepo, MOCK_REPO, mockSaveDialog } from "./dialog";
 import { emitMock } from "./events";
 import { mockServiceInfo, mockStartForward, registerMockObjects } from "./fwd";
-import { delay, fail, mockForwards, mockHash, mockId, nowIso } from "./shared";
+import { delay, fail, mockContextFlags, mockForwards, mockHash, mockId, nowIso } from "./shared";
 
 const DEPLOY = { group: "apps", version: "v1", resource: "deployments" };
 registerMockObjects("deployments", [{ namespace: "personlig", name: "collector", cells: ["1/1", 1, 1, "12d"] }]);
@@ -312,6 +312,8 @@ const connMock: Pick<DevBackend, "connSecretsList" | "forwardConnInfo" | "forwar
       return "path" in p ? { files: 2, secretFiles: 2, path: p.path } : p.error;
     }
     if (req.volumes.length === 0) return fail("Invalid", "pick at least one volume");
+    const prot = protectedConfirm(req.ref.context, req.ref.name, req.confirmText);
+    if (prot) return prot;
     let files = 0;
     let secretFiles = 0;
     for (const id of req.volumes) {
@@ -327,6 +329,12 @@ const connMock: Pick<DevBackend, "connSecretsList" | "forwardConnInfo" | "forwar
     return { files, secretFiles, path };
   },
 };
+
+/** Rust: env::protected_confirm */
+function protectedConfirm(context: string, expect: string, typed: string | undefined): Promise<never> | undefined {
+  if (!mockContextFlags(context).protected || typed?.trim() === expect) return undefined;
+  return fail("ConfirmText", `${context} is a protected context: type ${expect} to export`, 409);
+}
 
 // typed confirmations the mock asked for (Rust keeps them in PendingExports / PendingVolumeExports)
 const pendingConfirms = new Map<string, { path: string; expect: string }>();
@@ -439,6 +447,9 @@ export const devMock: DevBackend = {
       const p = takeConfirm(req.confirmToken, req.confirmText);
       return "path" in p ? exportResult(keys, secretKeys, { path: p.path }) : p.error;
     }
+    // like Rust: a human export from a protected context carries the typed workload name
+    const prot = req.proposalId ? undefined : protectedConfirm(req.context ?? set?.context ?? "", spec.workload.name, req.confirmText);
+    if (prot) return prot;
     if (req.destination === "clipboard") {
       if (req.proposalId) return fail("Invalid", "an agent's export goes to a file chosen in the save dialog");
       return delay(exportResult(keys, secretKeys, { clearSeconds: req.clearSeconds ?? 60, historyExcluded: false }));

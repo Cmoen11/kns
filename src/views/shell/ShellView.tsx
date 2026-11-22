@@ -140,6 +140,8 @@ export default function ShellView(props: ViewProps<"shell" | "attach">) {
       "|",
       { action: "terminal.container", icon: "container", label: "open another container" },
       { action: "terminal.end", icon: "stop" },
+      "|",
+      "hub.help",
     ],
     [copy],
   );
