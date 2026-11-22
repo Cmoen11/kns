@@ -1469,7 +1469,7 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 - **Secret** (`x`): keys listed with values masked (`••••`). `Enter` reveals the value on the cursor line; `x` toggles all. Revealed values re-mask when the pane loses focus.
 - **Syntax theme:** only `--k-syn-*` tokens, in YAML, JSON, secrets, EDIT, REVIEW and with vim keys alike. Five hues of our own, one set per mode and the same in every theme (owner request; Tet has too few hues): keys blue (`key`), string values green (`string`; quoted, plain and block scalars), numbers violet (`number`), `true` / `false` / `null` / `~` teal (`atom`), and `---`, directives, block scalar headers, anchors, aliases and tags pink (`meta`). Punctuation is tertiary text and comments are muted, both from the theme. Describe has no grammar: its `Key:` labels use `key`, the rest is secondary text. No italics.
   - Contrast: every hue is at least 4.5:1 on b1–b4 (editor, cursor line, diff-add, match) and 3.8:1 on b5 in all six combinations; comments are at least 3.2:1. Hues stay clear of warn and error.
-  - A search match and selected text are primary text, whatever token they cover. Removed diff lines stay muted; added lines keep their syntax colours.
+  - A search match is primary text, whatever token it covers. Removed diff lines stay muted; added lines keep their syntax colours. On the selection (b5) a token that keeps its colour is at least 3.8:1.
   - Numbers and constants are marked from the syntax tree (plain scalars only), so a key, a comment, a quoted `"true"` or a block scalar line is never coloured as one.
 
 ### 13.2 Edit, diff and apply
