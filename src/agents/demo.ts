@@ -3,10 +3,10 @@
 // `pnpm dev` without Tauri (the mock ships in the production bundle; the guard is required).
 //
 // The script, as `claude-code`:
-// get_status → get_selection → get_workload_dependencies(deploy/collector) → draft_dev_set_from_workload
+// get_status → get_selection → get_workload_dependencies(deploy/orders) → draft_dev_set_from_workload
 // → save_dev_set → show_in_kns(devset) → propose_dev_set_up(exportEnv) → wait_proposal (until the
 // human decides) → propose_scale on `staging` (denied by policy) → save_dev_set on the human's set
-// `personlig` (refused NotOwner). Each step is a toast, so the human sees what an agent does.
+// `shop` (refused NotOwner). Each step is a toast, so the human sees what an agent does.
 import { flash, isTauri, toast, toasts } from "../foundation";
 import type { Json } from "../ipc/types";
 
@@ -30,17 +30,17 @@ export async function demoScript(call: Call, wait: (ms: number) => Promise<void>
   }
   log(`get_status: ${contexts.map((c) => `${c.name} (${c.policy})`).join(", ")}`);
   await call("get_selection");
-  const ref = { kind: "deployments", namespace: "personlig", name: "collector" };
+  const ref = { kind: "deployments", namespace: "shop", name: "orders" };
   const deps = await call("get_workload_dependencies", { ref });
   if (!deps.ok) throw new Error(deps.error.message);
   const depNames = ((deps.data as { deps?: { service: { name: string } }[] }).deps ?? []).map((d) => d.service.name);
-  log(`get_workload_dependencies: deploy/collector talks to ${depNames.join(", ")}`);
+  log(`get_workload_dependencies: deploy/orders talks to ${depNames.join(", ")}`);
   await wait(600);
   // a name not taken yet, so the demo runs more than once
   const listed = await call("list_dev_sets");
   const taken = listed.ok ? ((listed.data as { sets?: { name: string }[] }).sets ?? []).map((s) => s.name) : [];
-  let name = "collector-agent";
-  for (let n = 2; taken.includes(name); n++) name = `collector-agent-${n}`;
+  let name = "orders-agent";
+  for (let n = 2; taken.includes(name); n++) name = `orders-agent-${n}`;
   const draft = await call("draft_dev_set_from_workload", { ref, name });
   if (!draft.ok) throw new Error(draft.error.message);
   const set = (draft.data as { set: Record<string, unknown> }).set;
@@ -51,7 +51,7 @@ export async function demoScript(call: Call, wait: (ms: number) => Promise<void>
   const id = String((saved.data as { id: string }).id);
   log(`save_dev_set: saved ${id} (inert, not approved)`);
   await call("show_in_kns", { view: "devset", devSet: id });
-  const proposed = await call("propose_dev_set_up", { id, exportEnv: { format: "dotenv" }, reason: "forwards and a .env for running collector locally" });
+  const proposed = await call("propose_dev_set_up", { id, exportEnv: { format: "dotenv" }, reason: "forwards and a .env for running orders locally" });
   if (!proposed.ok) throw new Error(proposed.error.message);
   const pid = String((proposed.data as { proposal: { id: string } }).proposal.id);
   log(`propose_dev_set_up: ${pid} is waiting for you · leader y or "agent 1" in the bottom row`, "warn");
@@ -69,8 +69,8 @@ export async function demoScript(call: Call, wait: (ms: number) => Promise<void>
   await wait(800);
   const scale = await call("propose_scale", { ref: { kind: "deployments", namespace: "default", name: "web", context: "staging" }, replicas: 3, reason: "more replicas" });
   log(scale.ok ? "propose_scale on staging: created (policy allowed it)" : `propose_scale on staging: ${scale.error.code} · ${scale.error.hint ?? scale.error.message}`, scale.ok ? "warn" : "info");
-  const human = await call("save_dev_set", { set: { id: "ds-personlig", name: "personlig", forwards: [] } });
-  log(human.ok ? "save_dev_set on personlig: saved (unexpected)" : `save_dev_set on your set personlig: ${human.error.code}`, human.ok ? "warn" : "info");
+  const human = await call("save_dev_set", { set: { id: "ds-shop", name: "shop", forwards: [] } });
+  log(human.ok ? "save_dev_set on shop: saved (unexpected)" : `save_dev_set on your set shop: ${human.error.code}`, human.ok ? "warn" : "info");
   return String(final.state);
 }
 

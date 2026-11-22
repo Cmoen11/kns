@@ -74,12 +74,12 @@ Formulas: table rows = floor((H − 40) / 20); log lines = floor((H − 20) / 16
 +------------------------------------------------------------------------------------------------+
 | default v1.32                      [Ctrl K  Search or run]              debug    [ _  []  X ] | 32
 +===============================================+------------------------------------------------+
-| personlig / pods   /web  FAULTS    14/52  #-o | personlig / services                   9  #-o | 20
+| shop / pods   /web  FAULTS    14/52  #-o | shop / services                   9  #-o | 20
 |    NAME              STATUS     RDY RST AGE CPU MEM | NAME      TYPE       PORTS CLUSTER-IP   AGE | 20
 | |  web-7d9f8-abcde   # Running  1/1   0 2d4h 12  84 | web       ClusterIP  80    10.43.1.20   41d | 20
 |    api-5c6b7-fghij   # Running  2/2   1  5h  40 210 |   ... 15 rows ...                            |
 |    job-migrate-x1    o Error    0/1   3 12m   0   0 +------------------------------------------------+
-|   ... 33 rows ...                             | personlig / pods / api-5c6b7 / logs  FOLLOW   #-o | 20
+|   ... 33 rows ...                             | shop / pods / api-5c6b7 / logs  FOLLOW   #-o | 20
 |                                               | 12:01:07 api  GET /healthz 200                    | 16
 |                                               |   ... 21 lines ...                                |
 +-----------------------------------------------+------------------------------------------------+
@@ -101,7 +101,7 @@ Legend: `===` focus line (2px `--aksent`), `|` at row start is the cursor bar, `
 +=================================+----------------------------------+-----------------------------------+
 | flux-system / kustomizations #-o| * / pods   FAULTS       3/61 #-o | flux-system / apps / describe <-1 | 20
 |    NAME   READY   REVISION  AGE |    NS  NAME  STATUS  RDY RST AGE |  1  Name:       apps              |
-| |  apps   # True  main@1a2b 41d |  personlig job-x o Error 0/1 ... |  2  Namespace:  flux-system       |
+| |  apps   # True  main@1a2b 41d |  shop job-x o Error 0/1 ... |  2  Namespace:  flux-system       |
 |   ... 49 rows ...               |  ... 23 rows ...                 |  ... 63 lines ...                 |
 |                                 +----------------------------------+                                   |
 |                                 | * / events   WARNING   12/340 #-o|                                   |
@@ -117,7 +117,7 @@ Legend: `===` focus line (2px `--aksent`), `|` at row start is the cursor bar, `
 +----------------------------------------------------------------------------------------------------------------+
 | (o o o)  default  k3s / admin  v1.32      [⌘K  Search or run]                                         drift   | 32
 +=========+--------------------------+--------------------------+--------------------------+--------------------+
-| home    | * / pods            #-o  | flux / helmreleases #-o  | personlig / deploy/web   | personlig / web-7d |
+| home    | * / pods            #-o  | flux / helmreleases #-o  | shop / deploy/web   | shop / web-7d |
 | FAVOR.  |  ... 67 rows, tier 4 ... |  ... 32 rows ...         |   / logs  FOLLOW         |   / shell   TERM   |
 | RECENT  |                          +--------------------------+  ... 85 lines ...        |  ... 85 lines ...  |
 | WORKL.  |                          | * / events  WARNING      |                          |                    |
@@ -934,7 +934,7 @@ All WebView2 rows depend on `AreBrowserAcceleratorKeysEnabled = false` (§18.24)
 ### 7.3 Picker (`'`)
 
 - It is the palette with the `'` prefix: one list in three groups (Views, Layouts, Parked). Typing filters, digits included. `Tab` completes.
-- Rows are 20px: slot digit, name, summary (`pods · personlig · /web`). Layout rows add a 48×16 mini-map drawn from the tree (P1; the text summary `pods | svc / logs` is P0).
+- Rows are 20px: slot digit, name, summary (`pods · shop · /web`). Layout rows add a 48×16 mini-map drawn from the tree (P1; the text summary `pods | svc / logs` is P0).
 - `Enter` opens; `Ctrl/⌘+Enter` and `Alt/⌥+Enter` open in a new pane. `F2` renames, `Ctrl/⌘+Shift+Backspace` deletes (after an `Enter` confirm), `Shift+↑/↓` moves between slots.
 - Favourites also appear in the `home` view and the palette.
 
@@ -1714,7 +1714,7 @@ Windows keys are shown. On macOS: `Ctrl` → `⌘`, `Alt+arrows` → `⌥⌘arro
 
 1. `Ctrl+N`, type `flux`, `Enter`: the focused pane moves to `flux-system`.
 2. `0`: all namespaces. `2`: namespace favourite slot 2, which keeps its number.
-3. `Ctrl+Shift+N`, type `pers`, `Enter`: every table pane moves to `personlig`.
+3. `Ctrl+Shift+N`, type `pers`, `Enter`: every table pane moves to `shop`.
 4. `Ctrl+Shift+K`, `↓`, `Enter`: switch context; that context's own workspace is restored.
 5. `:` `protect on` `Enter`: the context is protected. From now on every write asks for the resource name.
 
@@ -1730,7 +1730,7 @@ Windows keys are shown. On macOS: `Ctrl` → `⌘`, `Alt+arrows` → `⌥⌘arro
 
 ### J4. Scale and edit safely
 
-1. `:` `dp personlig` `Enter`, `j` to the row.
+1. `:` `dp shop` `Enter`, `j` to the row.
 2. `s`, type `3`, `Enter`: scaled. `Ctrl+Z` restores the previous count, as long as focus is still in the table.
 3. `e`: the YAML opens in EDIT. `Ctrl+Z` now belongs to the editor; the scale undo is still under `Ctrl+K` `>undo` until its toast expires. Change the YAML; `Ctrl+D` selects the next occurrence for a multi-cursor edit.
 4. `Ctrl+S`: REVIEW with the diff and the dry-run result. If the object is Flux-managed, `T` suspends the owner first.

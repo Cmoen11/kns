@@ -21,12 +21,12 @@ const pod: Json = {
   apiVersion: "v1",
   kind: "Pod",
   metadata: {
-    name: "web-7d9f8", namespace: "personlig", creationTimestamp: ago(2 * 86_400_000),
+    name: "web-7d9f8", namespace: "shop", creationTimestamp: ago(2 * 86_400_000),
     labels: { app: "web" }, ownerReferences: [{ kind: "ReplicaSet", name: "web-7d9f8" }],
     annotations: { "kubectl.kubernetes.io/last-applied-configuration": "LASTAPPLIED", note: "x".repeat(400) },
   },
   spec: {
-    nodeName: "vps-1", serviceAccountName: "web",
+    nodeName: "node-1", serviceAccountName: "web",
     initContainers: [{ name: "migrate", image: "ghcr.io/x/migrate:1" }],
     containers: [
       {
@@ -60,12 +60,12 @@ suite("describe", () => {
   it("renders a pod with containers, state, restarts and events", () => {
     const text = describe(pod, events, NOW);
     expect(text).toContain("Name:           web-7d9f8");
-    expect(text).toContain("Namespace:      personlig");
+    expect(text).toContain("Namespace:      shop");
     expect(text).toContain("Kind:           Pod (v1)");
     expect(text).toContain("(2d ago)");
     expect(text).toContain("Labels:         app=web");
     expect(text).toContain("Controlled By:  ReplicaSet/web-7d9f8");
-    expect(text).toContain("Node:           vps-1 (192.168.1.2)");
+    expect(text).toContain("Node:           node-1 (192.168.1.2)");
     expect(text).toContain("Restarts:       7");
     expect(text).toMatch(/Init Containers:\n {2}migrate:\n {4}Image: +ghcr\.io\/x\/migrate:1/);
     expect(text).toContain("    State:          Running (started 1h ago)");
@@ -101,7 +101,7 @@ suite("describe", () => {
   it("renders a deployment with replicas, strategy and the pod template", () => {
     const text = describe(
       {
-        apiVersion: "apps/v1", kind: "Deployment", metadata: { name: "web", namespace: "personlig" },
+        apiVersion: "apps/v1", kind: "Deployment", metadata: { name: "web", namespace: "shop" },
         spec: {
           replicas: 3, selector: { matchLabels: { app: "web" } }, strategy: { type: "RollingUpdate", rollingUpdate: { maxSurge: "25%", maxUnavailable: 0 } },
           template: { metadata: { labels: { app: "web" } }, spec: { containers: [{ name: "main", image: "web:2" }] } },
@@ -147,7 +147,7 @@ suite("describe", () => {
   it("renders a node with roles, taints, capacity and conditions", () => {
     const text = describe(
       {
-        apiVersion: "v1", kind: "Node", metadata: { name: "vps-1", labels: { "node-role.kubernetes.io/control-plane": "true" } },
+        apiVersion: "v1", kind: "Node", metadata: { name: "node-1", labels: { "node-role.kubernetes.io/control-plane": "true" } },
         spec: { unschedulable: true, taints: [{ key: "node.kubernetes.io/unschedulable", effect: "NoSchedule" }] },
         status: {
           addresses: [{ type: "InternalIP", address: "192.168.1.2" }], capacity: { cpu: "4", memory: "8Gi" }, allocatable: { cpu: "4", memory: "7Gi" },

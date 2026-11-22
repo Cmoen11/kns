@@ -420,11 +420,11 @@ mod tests {
             s("kafka", "kafka", &[9092, 9094]),
             s("kafka-headless", "kafka", &[9092]),
             s("schema-registry", "kafka", &[8081]),
-            s("postgres", "redm-mcp", &[5432]),
+            s("postgres", "payments", &[5432]),
             s("web", "kns-spike", &[80]),
             s("db", "kns-spike", &[5432]),
-            s("redis", "personlig", &[6379]),
-            s("api", "personlig", &[8080, 9090]),
+            s("redis", "shop", &[6379]),
+            s("api", "shop", &[8080, 9090]),
         ]
     }
 
@@ -445,12 +445,12 @@ mod tests {
 
     #[test]
     fn every_spelling() {
-        assert_eq!(one("kafka.kafka.svc.cluster.local:9092", "personlig"), ("kafka".into(), 9092));
-        assert_eq!(one("kafka.kafka.svc:9092", "personlig"), ("kafka".into(), 9092));
-        assert_eq!(one("kafka.kafka:9094", "personlig"), ("kafka".into(), 9094));
-        assert_eq!(one("redis:6379", "personlig"), ("redis".into(), 6379));
-        assert_eq!(hits_k("redis", "personlig", true), vec![("redis".into(), "personlig".into(), 6379)], "a whole value of an address key; single port");
-        assert!(hits("redis", "personlig").is_empty(), "not for any key");
+        assert_eq!(one("kafka.kafka.svc.cluster.local:9092", "shop"), ("kafka".into(), 9092));
+        assert_eq!(one("kafka.kafka.svc:9092", "shop"), ("kafka".into(), 9092));
+        assert_eq!(one("kafka.kafka:9094", "shop"), ("kafka".into(), 9094));
+        assert_eq!(one("redis:6379", "shop"), ("redis".into(), 6379));
+        assert_eq!(hits_k("redis", "shop", true), vec![("redis".into(), "shop".into(), 6379)], "a whole value of an address key; single port");
+        assert!(hits("redis", "shop").is_empty(), "not for any key");
         assert_eq!(one("http://web.kns-spike.svc.cluster.local:80", "kns-spike"), ("web".into(), 80));
         assert_eq!(one("http://web.kns-spike.svc.cluster.local", "x"), ("web".into(), 80), "port from the scheme");
         assert_eq!(one("KAFKA.KAFKA.SVC:9092", "x"), ("kafka".into(), 9092), "case-insensitive");
@@ -459,18 +459,18 @@ mod tests {
 
     #[test]
     fn urls_dsns_jdbc_and_lists() {
-        assert_eq!(one("postgres://app:pw@postgres.redm-mcp.svc:5432/app?sslmode=disable", "x"), ("postgres".into(), 5432));
+        assert_eq!(one("postgres://app:pw@postgres.payments.svc:5432/app?sslmode=disable", "x"), ("postgres".into(), 5432));
         assert_eq!(one("postgres://app:pw@db/app", "kns-spike"), ("db".into(), 5432), "bare after @");
-        assert_eq!(one("jdbc:postgresql://postgres.redm-mcp:5432/app", "x"), ("postgres".into(), 5432));
-        assert_eq!(one("jdbc:postgresql://postgres.redm-mcp/app", "x"), ("postgres".into(), 5432), "jdbc scheme default");
+        assert_eq!(one("jdbc:postgresql://postgres.payments:5432/app", "x"), ("postgres".into(), 5432));
+        assert_eq!(one("jdbc:postgresql://postgres.payments/app", "x"), ("postgres".into(), 5432), "jdbc scheme default");
         assert_eq!(one("host=db port=5432 dbname=app user=app", "kns-spike"), ("db".into(), 5432));
-        assert_eq!(one("host=postgres.redm-mcp.svc dbname=app", "x"), ("postgres".into(), 5432), "single port");
+        assert_eq!(one("host=postgres.payments.svc dbname=app", "x"), ("postgres".into(), 5432), "single port");
         let list = hits("kafka-0.kafka-headless.kafka.svc.cluster.local:9092,kafka-1.kafka-headless.kafka.svc:9092", "x");
         assert_eq!(list.len(), 2);
         assert!(list.iter().all(|h| h.0 == "kafka-headless" && h.2 == 9092));
         assert_eq!(hits("kafka:9092, redis:6379", "kafka").len(), 1, "redis is not in namespace kafka");
         assert_eq!(hits("kafka.kafka:9092,schema-registry.kafka:8081", "x").len(), 2);
-        assert_eq!(one("redis://:secret@redis.personlig:6379/0", "x"), ("redis".into(), 6379));
+        assert_eq!(one("redis://:secret@redis.shop:6379/0", "x"), ("redis".into(), 6379));
         assert_eq!(one("http://schema-registry.kafka:8081/subjects", "x"), ("schema-registry".into(), 8081));
     }
 
@@ -483,17 +483,17 @@ mod tests {
             "web_server",
             "api.github.com",
             "kafka.example.com:9092",
-            "redis.personlig.example:6379",
+            "redis.shop.example:6379",
             "web.other-ns:80",
-            "api.personlig:7777",
+            "api.shop:7777",
             "db_host",
             "v1.web.kns-spike",
             "",
             "info",
         ] {
-            assert!(hits(v, "kns-spike").is_empty() && hits(v, "personlig").is_empty(), "{v}");
+            assert!(hits(v, "kns-spike").is_empty() && hits(v, "shop").is_empty(), "{v}");
         }
-        assert!(hits("api.personlig", "x").is_empty(), "two ports and no hint: unknown port, no hit");
+        assert!(hits("api.shop", "x").is_empty(), "two ports and no hint: unknown port, no hit");
         // single-port Services in the home namespace: app names and prose stay text
         for v in ["web", "db", "use web for events", "web db", " web "] {
             assert!(hits(v, "kns-spike").is_empty(), "{v}");
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(hits_k("web, db", "kns-spike", true).len(), 2, "a list of an address key");
         assert!(address_key("DB_HOST") && address_key("KAFKA_BOOTSTRAP_SERVERS") && address_key("SCHEMA_REGISTRY_URL"));
         assert!(!address_key("OTEL_SERVICE_NAME") && !address_key("SPRING_APPLICATION_NAME"));
-        assert!(hits("http://api.personlig", "x").is_empty(), "scheme port 80 is not one of its ports");
+        assert!(hits("http://api.shop", "x").is_empty(), "scheme port 80 is not one of its ports");
     }
 
     #[test]
@@ -518,7 +518,7 @@ mod tests {
         vec![
             t("kafka", "kafka", 9092, 9094),
             t("kafka-headless", "kafka", 9092, 9094),
-            t("postgres", "redm-mcp", 5432, 15432),
+            t("postgres", "payments", 5432, 15432),
             t("db", "kns-spike", 5432, 15433),
             t("web", "kns-spike", 80, 18080),
             t("schema-registry", "kafka", 8081, 18081),
@@ -532,8 +532,8 @@ mod tests {
     #[test]
     fn rewrites_keep_scheme_userinfo_path_query() {
         assert_eq!(rw("kafka.kafka.svc.cluster.local:9092", "x"), "localhost:9094");
-        assert_eq!(rw("postgres://app:pw@postgres.redm-mcp.svc:5432/app?sslmode=disable", "x"), "postgres://app:pw@localhost:15432/app?sslmode=disable");
-        assert_eq!(rw("jdbc:postgresql://postgres.redm-mcp/app", "x"), "jdbc:postgresql://localhost:15432/app");
+        assert_eq!(rw("postgres://app:pw@postgres.payments.svc:5432/app?sslmode=disable", "x"), "postgres://app:pw@localhost:15432/app?sslmode=disable");
+        assert_eq!(rw("jdbc:postgresql://postgres.payments/app", "x"), "jdbc:postgresql://localhost:15432/app");
         assert_eq!(rw("http://web.kns-spike.svc.cluster.local", "x"), "http://localhost:18080");
         assert_eq!(rw("http://web.kns-spike.svc.cluster.local:80/health?x=1", "x"), "http://localhost:18080/health?x=1");
         assert_eq!(rw("host=db port=5432 dbname=app", "kns-spike"), "host=localhost port=15433 dbname=app");
@@ -542,7 +542,7 @@ mod tests {
             "localhost:9094,localhost:9094"
         );
         assert_eq!(rw("kafka.kafka:9092,schema-registry.kafka:8081", "x"), "localhost:9094,localhost:18081");
-        assert_eq!(rw("redis.personlig:6379", "x"), "redis.personlig:6379", "no target: unchanged");
+        assert_eq!(rw("redis.shop:6379", "x"), "redis.shop:6379", "no target: unchanged");
         assert_eq!(rw("kafka.kafka:9094", "x"), "kafka.kafka:9094", "another port of the Service: unchanged");
         assert_eq!(rw("plain text", "x"), "plain text");
     }

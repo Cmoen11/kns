@@ -6,14 +6,14 @@ import { drill, selectorString } from "./drill";
 const g = (group: string, resource: string, version = "v1"): Gvr => ({ group, version, resource });
 const resolve = (name: string) =>
   name === "widgets.example.com" ? { gvr: g("example.com", "widgets"), namespaced: true } : name === "pod" ? { gvr: g("", "pods"), namespaced: true } : undefined;
-const run = (gvr: Gvr, name = "web", namespace: string | undefined = "personlig", eventObject?: string) =>
+const run = (gvr: Gvr, name = "web", namespace: string | undefined = "shop", eventObject?: string) =>
   drill({ gvr, ref: { gvr, namespace, name, uid: "u1" }, eventObject, resolve });
 
 describe("drill-down (§4.3)", () => {
   it("workloads open their pods, scoped by owner", () => {
     for (const r of ["deployments", "statefulsets", "daemonsets", "replicasets"]) {
       expect(run(g("apps", r))).toMatchObject({
-        view: { kind: "table", gvr: { resource: "pods" }, namespace: "personlig", scope: { by: "owner", ref: { name: "web", uid: "u1" } } },
+        view: { kind: "table", gvr: { resource: "pods" }, namespace: "shop", scope: { by: "owner", ref: { name: "web", uid: "u1" } } },
       });
     }
     expect(run(g("batch", "jobs"))).toMatchObject({ view: { gvr: { resource: "pods" }, scope: { by: "owner" } } });
@@ -21,11 +21,11 @@ describe("drill-down (§4.3)", () => {
   it("cronjob -> jobs by owner; pod -> containers; node -> pods on the node; namespace -> its pods", () => {
     expect(run(g("batch", "cronjobs"))).toMatchObject({ view: { gvr: { group: "batch", resource: "jobs" }, scope: { by: "owner" } } });
     expect(run(g("", "pods"))).toMatchObject({ view: { kind: "containers", pod: { name: "web" } } });
-    expect(run(g("", "nodes"), "vps-1", undefined)).toMatchObject({ view: { gvr: { resource: "pods" }, namespace: "*", scope: { by: "node", name: "vps-1" } } });
+    expect(run(g("", "nodes"), "node-1", undefined)).toMatchObject({ view: { gvr: { resource: "pods" }, namespace: "*", scope: { by: "node", name: "node-1" } } });
     expect(run(g("", "namespaces"), "kafka", undefined)).toMatchObject({ view: { gvr: { resource: "pods" }, namespace: "kafka" } });
   });
   it("a service needs its selector first", () => {
-    expect(run(g("", "services"))).toEqual({ service: { gvr: g("", "services"), namespace: "personlig", name: "web", uid: "u1" } });
+    expect(run(g("", "services"))).toEqual({ service: { gvr: g("", "services"), namespace: "shop", name: "web", uid: "u1" } });
     expect(selectorString({ app: "web", tier: "api" })).toBe("app=web,tier=api");
     expect(selectorString({})).toBeNull();
     expect(selectorString(null)).toBeNull();
@@ -37,10 +37,10 @@ describe("drill-down (§4.3)", () => {
     expect(run(g("apiextensions.k8s.io", "customresourcedefinitions"), "gone.example.com", undefined)).toMatchObject({ view: { kind: "doc", format: "describe" } });
   });
   it("an event opens the describe of the involved object", () => {
-    expect(run(g("", "events"), "web.17a", "personlig", "pod/web-7d9f8")).toMatchObject({
-      view: { kind: "doc", format: "describe", ref: { gvr: { resource: "pods" }, namespace: "personlig", name: "web-7d9f8" } },
+    expect(run(g("", "events"), "web.17a", "shop", "pod/web-7d9f8")).toMatchObject({
+      view: { kind: "doc", format: "describe", ref: { gvr: { resource: "pods" }, namespace: "shop", name: "web-7d9f8" } },
     });
-    expect(run(g("", "events"), "web.17a", "personlig", "thing/x")).toMatchObject({ view: { kind: "doc", ref: { name: "web.17a" } } });
+    expect(run(g("", "events"), "web.17a", "shop", "thing/x")).toMatchObject({ view: { kind: "doc", ref: { name: "web.17a" } } });
   });
   it("everything else is describe; a secret is never decoded", () => {
     for (const r of ["configmaps", "secrets", "persistentvolumeclaims"]) {
@@ -53,7 +53,7 @@ describe("drill-down (§4.3)", () => {
 describe("containerRows (§12.5)", () => {
   it("lists init, regular and ephemeral containers in spec order with their state", () => {
     const rows = containerRows({
-      metadata: { namespace: "personlig", creationTimestamp: "2026-01-01T00:00:00Z" },
+      metadata: { namespace: "shop", creationTimestamp: "2026-01-01T00:00:00Z" },
       spec: {
         initContainers: [{ name: "init", image: "busybox" }],
         containers: [{ name: "main", image: "app:1", ports: [{ containerPort: 8080 }, { containerPort: 53, protocol: "UDP" }] }, { name: "sidecar", image: "proxy:2" }],

@@ -15,7 +15,7 @@ pub fn list() -> Vec<Prompt> {
         Some(vec![
             PromptArgument::new("target")
                 .with_title("Target")
-                .with_description("The service or workload, e.g. `collectors`, `deploy/collectors`, or `collectors in personlig`.")
+                .with_description("The service or workload, e.g. `orders`, `deploy/orders`, or `orders in shop`.")
                 .with_required(true),
             PromptArgument::new("mode")
                 .with_title("Mode")
@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn recipe_names_real_tools_and_cleans_arguments() {
-        let t = dev_config_text("collectors\u{202E}x", Some("run-locally")).unwrap();
+        let t = dev_config_text("orders\u{202E}x", Some("run-locally")).unwrap();
         assert!(!t.contains('\u{202E}'));
         assert!(t.contains("Mode: run it locally"));
         for tool in ["get_status", "get_workload_dependencies", "draft_dev_set_from_workload", "save_dev_set", "propose_dev_set_up", "wait_proposal", "stop_dev_set", "show_in_kns", "propose_forward", "get_service_info"] {

@@ -73,7 +73,7 @@ export const payloads = [
       }
     ],
     "spec": {
-      "container": "collector",
+      "container": "orders",
       "exclude": [
         "JAVA_OPTS"
       ],
@@ -84,7 +84,7 @@ export const payloads = [
       "overrides": [
         {
           "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-          "value": "collector-local-me"
+          "value": "orders-local-me"
         }
       ],
       "workload": {
@@ -93,8 +93,8 @@ export const payloads = [
           "resource": "deployments",
           "version": "v1"
         },
-        "name": "collector",
-        "namespace": "personlig"
+        "name": "orders",
+        "namespace": "shop"
       }
     }
   },
@@ -122,7 +122,7 @@ export const payloads = [
         ],
         "context": "default",
         "env": {
-          "container": "collector",
+          "container": "orders",
           "exclude": [
             "JAVA_OPTS"
           ],
@@ -133,7 +133,7 @@ export const payloads = [
           "overrides": [
             {
               "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-              "value": "collector-local-me"
+              "value": "orders-local-me"
             }
           ],
           "workload": {
@@ -142,8 +142,8 @@ export const payloads = [
               "resource": "deployments",
               "version": "v1"
             },
-            "name": "collector",
-            "namespace": "personlig"
+            "name": "orders",
+            "namespace": "shop"
           }
         },
         "forwards": [
@@ -171,14 +171,14 @@ export const payloads = [
                 "version": "v1"
               },
               "kind": "workload",
-              "name": "collector",
-              "namespace": "personlig"
+              "name": "orders",
+              "namespace": "shop"
             }
           }
         ],
         "hash": "aa",
         "id": "ds1",
-        "name": "collector-dev",
+        "name": "orders-dev",
         "origin": {
           "at": "2026-11-22T09:00:00Z",
           "by": "agent",
@@ -212,7 +212,7 @@ export const payloads = [
       ],
       "context": "default",
       "env": {
-        "container": "collector",
+        "container": "orders",
         "exclude": [
           "JAVA_OPTS"
         ],
@@ -223,7 +223,7 @@ export const payloads = [
         "overrides": [
           {
             "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-            "value": "collector-local-me"
+            "value": "orders-local-me"
           }
         ],
         "workload": {
@@ -232,8 +232,8 @@ export const payloads = [
             "resource": "deployments",
             "version": "v1"
           },
-          "name": "collector",
-          "namespace": "personlig"
+          "name": "orders",
+          "namespace": "shop"
         }
       },
       "forwards": [
@@ -261,14 +261,14 @@ export const payloads = [
               "version": "v1"
             },
             "kind": "workload",
-            "name": "collector",
-            "namespace": "personlig"
+            "name": "orders",
+            "namespace": "shop"
           }
         }
       ],
       "hash": "bb",
       "id": "ds1",
-      "name": "collector-dev",
+      "name": "orders-dev",
       "origin": {
         "by": "user"
       },
@@ -379,7 +379,7 @@ export const approvalChoices = [
       "by": "user"
     },
     "shownHash": "bb",
-    "typed": "collector"
+    "typed": "orders"
   },
   {
     "owner": {
@@ -403,7 +403,7 @@ export const proposal = {
     "hash": "bb",
     "kind": "devSetUp"
   },
-  "reason": "forwards for running collector locally",
+  "reason": "forwards for running orders locally",
   "resolvedAt": "2026-11-22T10:01:00Z",
   "result": {
     "data": {

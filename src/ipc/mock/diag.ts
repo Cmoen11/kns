@@ -271,8 +271,8 @@ async function c3Diagnosis(ref: ObjRef): Promise<{ findings: Finding[]; checked:
   const app = ref.name.split("-")[0];
   if (ref.gvr.group === "networking.k8s.io" && r === "ingresses") {
     const checked = ["backend Services", "Service ports", "TLS secrets", "cert-manager Certificates", "address", "events"];
-    if (app === "web" || app === "bot") return { findings: [], checked };
-    if (app === "api" || app === "mcp") {
+    if (app === "web" || app === "checkout") return { findings: [], checked };
+    if (app === "api" || app === "search") {
       return {
         checked,
         findings: [{
@@ -478,10 +478,10 @@ function relations(ref: ObjRef): RelationNode {
 
 const step = (name: string, ok: boolean | null, detail: string): ReachStep => ({ name, ok, detail });
 
-/** svc/api and svc/postgres: denied by a policy; svc/worker and svc/redis: no ready endpoints; svc/bot and svc/kafka: egress limited without DNS; the rest pass. */
+/** svc/api and svc/postgres: denied by a policy; svc/worker and svc/redis: no ready endpoints; svc/checkout and svc/kafka: egress limited without DNS; the rest pass. */
 const DENIED = new Set(["api", "postgres"]);
 const NO_ENDPOINTS = new Set(["worker", "redis"]);
-const NO_DNS = new Set(["bot", "kafka"]);
+const NO_DNS = new Set(["checkout", "kafka"]);
 function reachCheck(from: ObjRef, to: ObjRef, port: number | string | undefined): ReachCheck {
   const steps: ReachStep[] = [];
   const name = to.name;

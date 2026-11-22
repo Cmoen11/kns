@@ -13,7 +13,7 @@ describe(":mcp words", () => {
     expect(parseMcpArgs(["revoke", "cursor.1"])).toEqual({ kind: "revoke", name: "cursor.1" });
     expect(parseMcpArgs(["port", "7100"])).toEqual({ kind: "port", port: 7100 });
     expect(parseMcpArgs(["policy", "propose"])).toEqual({ kind: "policy", policy: "propose" });
-    expect(parseMcpArgs(["policy", "read", "staging", "kns-spike,personlig"])).toEqual({ kind: "policy", policy: "read", context: "staging", namespaces: ["kns-spike", "personlig"] });
+    expect(parseMcpArgs(["policy", "read", "staging", "kns-spike,shop"])).toEqual({ kind: "policy", policy: "read", context: "staging", namespaces: ["kns-spike", "shop"] });
   });
 
   it("refuses bad input with a usage line", () => {

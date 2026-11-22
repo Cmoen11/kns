@@ -264,7 +264,7 @@ pub(crate) mod fixtures {
         ForwardTarget::Service { namespace: "kafka".into(), name: "kafka".into() }
     }
     pub fn workload() -> ForwardTarget {
-        ForwardTarget::Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "personlig".into(), name: "collector".into() }
+        ForwardTarget::Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "shop".into(), name: "orders".into() }
     }
     pub fn obj(resource: &str, namespace: &str, name: &str) -> ObjRef {
         let gvr = match resource {
@@ -361,8 +361,8 @@ mod tests {
         let waiting = Forward {
             id: "f2".into(),
             target: workload(),
-            pod: "workload/collector".into(),
-            namespace: "personlig".into(),
+            pod: "workload/orders".into(),
+            namespace: "shop".into(),
             resolved_pod: None,
             remote_port: PortRef::Name("http".into()),
             resolved_port: None,

@@ -188,7 +188,7 @@ export function saveRunning(name?: string): void {
 // ── export ──
 
 export interface ExportProps {
-  /** `deploy/collector` */
+  /** `deploy/orders` */
   workload: string;
   context: string;
   keys: number;

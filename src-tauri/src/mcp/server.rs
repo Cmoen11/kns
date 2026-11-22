@@ -462,10 +462,10 @@ mod tests {
         assert!(v["result"]["capabilities"]["prompts"].is_object() && v["result"]["capabilities"]["resources"].is_object(), "{v}");
         let (_, v) = send(&state, post(Some(&token), json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" }), &hdr)).await;
         assert_eq!(v["result"]["prompts"][0]["name"], "dev_config", "{v}");
-        let get = json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": { "name": "dev_config", "arguments": { "target": "collectors", "mode": "run-locally" } } });
+        let get = json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": { "name": "dev_config", "arguments": { "target": "orders", "mode": "run-locally" } } });
         let (_, v) = send(&state, post(Some(&token), get, &hdr)).await;
         let text = v["result"]["messages"][0]["content"]["text"].as_str().unwrap_or_default();
-        assert!(text.contains("collectors") && text.contains("propose_dev_set_up"), "{v}");
+        assert!(text.contains("orders") && text.contains("propose_dev_set_up"), "{v}");
         let (_, v) = send(&state, post(Some(&token), json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }), &hdr)).await;
         assert!(v["result"]["resources"].as_array().unwrap().iter().any(|r| r["uri"] == "kns://selection"), "{v}");
         let read = json!({ "jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": { "uri": "kns://selection" } });

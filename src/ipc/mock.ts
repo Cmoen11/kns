@@ -35,7 +35,7 @@ const CONTEXTS = [
   { name: "staging", cluster: "k3s-staging", user: "dev" },
 ];
 
-const NAMESPACES = ["default", "kube-system", "flux-system", "personlig", "toreinarbot", "games", "kafka", "redm-mcp"];
+const NAMESPACES = ["default", "kube-system", "flux-system", "shop", "support", "games", "kafka", "payments"];
 
 function res(
   group: string,
@@ -104,7 +104,7 @@ const COLUMNS: Record<string, Column[]> = {
 };
 const DEFAULT_COLUMNS = [col("Name"), col("Age")];
 
-const APPS = ["web", "api", "worker", "bot", "admin", "mcp", "collector", "postgres", "redis", "kafka", "proxy", "backup"];
+const APPS = ["web", "api", "worker", "checkout", "admin", "search", "orders", "postgres", "redis", "kafka", "proxy", "backup"];
 const POD_STATUS = ["Running", "Running", "Running", "Running", "Running", "Running", "Pending", "CrashLoopBackOff", "Completed", "ImagePullBackOff", "Terminating", "ContainerCreating"];
 
 let seed = 42;
@@ -168,7 +168,7 @@ function makeRow(resource: string, ns: string | undefined, i: number): Row {
         name,
         deleting: status === "Terminating" ? ago(5000) : undefined,
         owners: [{ kind: "ReplicaSet", name: `${app}-${rsHash(app)}`, uid: ownerUid("replicasets", ns, app), apiVersion: "apps/v1" }],
-        cells: [name, ready, status, restarts, a, `10.42.0.${Math.floor(rnd() * 250)}`, "vps-20c3586e"],
+        cells: [name, ready, status, restarts, a, `10.42.0.${Math.floor(rnd() * 250)}`, "node-7f3a9c21"],
       };
     }
     case "deployments": {
@@ -187,7 +187,7 @@ function makeRow(resource: string, ns: string | undefined, i: number): Row {
     case "services":
       return { ...base, name: app, cells: [app, "ClusterIP", `10.43.${i}.${Math.floor(rnd() * 250)}`, "<none>", "80/TCP", a] };
     case "nodes":
-      return { ...base, namespace: undefined, name: `vps-${hex(8)}`, cells: [`vps-${i}`, "Ready", "control-plane,master", a, "v1.35.10+k3s1"] };
+      return { ...base, namespace: undefined, name: `node-${hex(8)}`, cells: [`node-${i}`, "Ready", "control-plane,master", a, "v1.35.10+k3s1"] };
     case "namespaces": {
       const name = NAMESPACES[i % NAMESPACES.length];
       return { ...base, namespace: undefined, name, cells: [name, "Active", a] };
@@ -225,7 +225,7 @@ function rowsFor(q: TableQuery): Row[] {
     const per = COUNT[q.gvr.resource] ?? 4;
     if (r && !r.namespaced) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, undefined, i));
     else for (const ns of NAMESPACES) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, ns, i));
-    // named objects the feature mocks describe in detail (svc/kafka, deploy/collector, ...)
+    // named objects the feature mocks describe in detail (svc/kafka, deploy/orders, ...)
     for (const x of mockExtraObjects(q.gvr.resource)) {
       const row = makeRow(q.gvr.resource, x.namespace, 0);
       all.push({ ...row, uid: `${q.gvr.resource}-${x.namespace}-${x.name}`, name: x.name, labels: { app: x.name }, cells: [x.name, ...(x.cells ?? row.cells.slice(1))] });
@@ -424,7 +424,7 @@ export const mockBackend: Backend = {
         : rowsFor({ context: ref.context, gvr: { group: "", version: "v1", resource: "pods" }, namespace: ref.namespace, labelSelector: `app=${app}` }).map((r) => r.name);
     return delay(
       (names.length ? names : [`${app}-${rsHash(app)}-00000`]).map(
-        (name): PodRef => ({ namespace: ref.namespace ?? "default", name, containers: ["main", "sidecar"], initContainers: ["init"], ephemeralContainers: [], phase: "Running", node: "vps-20c3586e" }),
+        (name): PodRef => ({ namespace: ref.namespace ?? "default", name, containers: ["main", "sidecar"], initContainers: ["init"], ephemeralContainers: [], phase: "Running", node: "node-7f3a9c21" }),
       ),
     );
   },
@@ -454,7 +454,7 @@ export const mockBackend: Backend = {
         .filter((r) => !namespace || r.namespace === namespace)
         .map((r) => ({ namespace: r.namespace ?? "", name: r.name, cpuMilli: Math.floor(rnd() * 400), memBytes: Math.floor(rnd() * 512) * 1048576 })),
     ),
-  nodeMetrics: () => delay([{ name: "vps-0", cpuMilli: 1840, memBytes: 9.2 * 2 ** 30, cpuAllocMilli: 8000, memAllocBytes: 16 * 2 ** 30 }]),
+  nodeMetrics: () => delay([{ name: "node-0", cpuMilli: 1840, memBytes: 9.2 * 2 ** 30, cpuAllocMilli: 8000, memAllocBytes: 16 * 2 ** 30 }]),
 
   exec: (query, onEvent): Promise<ExecSession> => {
     const send = (s: string) => onEvent({ type: "data", b64: btoa(s) });

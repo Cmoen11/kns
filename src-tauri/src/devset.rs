@@ -123,7 +123,7 @@ fn slug(s: &str, max: usize) -> bool {
 }
 
 /// An override an agent may set: only the side-effect keys kns itself suggests (consumer group,
-/// Streams application id, migrations), with a plain value (`collectors-local-me`,
+/// Streams application id, migrations), with a plain value (`orders-local-me`,
 /// `com.example.app-local-me`, `false`). Anything else (`DATABASE_URL`, a broker list) could point
 /// a local run at another host after the structured rewrites. Humans set anything.
 pub fn agent_override_ok(key: &str, value: &str) -> bool {
@@ -897,7 +897,7 @@ mod tests {
     fn draft() -> DevSetDraft {
         DevSetDraft {
             id: None,
-            name: "collector-dev".into(),
+            name: "orders-dev".into(),
             context: "default".into(),
             forwards: vec![fwd("kafka", 9094), fwd("postgres", 5432)],
             rewrites: vec![Rewrite {
@@ -906,7 +906,7 @@ mod tests {
                 to: RewriteTo { forward: "kafka".into() },
             }],
             env: Some(EnvSpec {
-                workload: Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "personlig".into(), name: "collector".into() },
+                workload: Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "shop".into(), name: "orders".into() },
                 container: None,
                 include: None,
                 exclude: None,
@@ -931,7 +931,7 @@ mod tests {
     fn validation_rules() {
         assert!(validate(&draft()).is_ok());
         let mut d = draft();
-        d.name = "Collector Dev".into();
+        d.name = "Orders Dev".into();
         assert!(validate(&d).is_err(), "name");
         let mut d = draft();
         d.forwards[1].local_port = d.forwards[0].local_port;
@@ -955,14 +955,14 @@ mod tests {
         let mut d = draft();
         d.env.as_mut().unwrap().overrides = Some(vec![crate::ipc::EnvOverride { key: "BAD KEY".into(), value: "x".into() }]);
         assert!(validate(&d).is_err(), "override key");
-        assert_eq!(namespaces(&draft()), vec!["kafka".to_string(), "personlig".to_string()]);
+        assert_eq!(namespaces(&draft()), vec!["kafka".to_string(), "shop".to_string()]);
     }
 
     #[test]
     fn allowlist() {
         let ns = namespaces(&draft());
         assert!(check_allowlist(&ns, None).is_ok());
-        assert!(check_allowlist(&ns, Some(&["kafka".into(), "personlig".into()])).is_ok());
+        assert!(check_allowlist(&ns, Some(&["kafka".into(), "shop".into()])).is_ok());
         assert_eq!(check_allowlist(&ns, Some(&["kafka".into()])).unwrap_err().reason, "PolicyDenied", "the env workload's namespace counts too");
     }
 
@@ -995,7 +995,7 @@ mod tests {
             assert_eq!(save_as(None, ov(k, v), agent("claude-code")).unwrap_err().reason, "Invalid", "{k}={v}");
         }
         // kns's own suggestions pass, dotted group ids included
-        assert!(save_as(None, ov("SPRING_KAFKA_CONSUMER_GROUP_ID", "com.example.collectors-local-me"), agent("claude-code")).is_ok());
+        assert!(save_as(None, ov("SPRING_KAFKA_CONSUMER_GROUP_ID", "com.example.orders-local-me"), agent("claude-code")).is_ok());
         assert!(save_as(None, ov("SPRING_FLYWAY_ENABLED", "false"), agent("claude-code")).is_ok());
         assert!(save_as(None, ov("DATABASE_URL", "postgres://localhost:5432/x"), DevSetOrigin::User).is_ok());
         // the same client may update it; the hash covers the change
@@ -1056,7 +1056,7 @@ mod tests {
         let set = save_as(None, draft(), DevSetOrigin::User).unwrap();
         assert_eq!(set.hash.len(), 64);
         assert_eq!(set.hash, hash_of(&set));
-        assert_eq!(set.hash, "745551fdc96431bfec65fea862eccb911f336203a4315ae86059cc469fb58862", "update when the contract changes on purpose");
+        assert_eq!(set.hash, "b5a5ef71fb1383c31397c5500df3c57119a2f48b603381565d54783ab8934881", "update when the contract changes on purpose");
     }
 
     #[test]

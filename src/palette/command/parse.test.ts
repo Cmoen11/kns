@@ -19,7 +19,7 @@ const env: CompleteEnv = {
   ],
   isResource: (a) => RESOURCES.includes(a),
   resources: RESOURCES,
-  namespaces: ["default", "flux-system", "personlig", "kube-system"],
+  namespaces: ["default", "flux-system", "shop", "kube-system"],
   contexts: ["default", "staging"],
   favourites: ["warnings", "web pods"],
   layouts: ["triage", "work"],
@@ -65,8 +65,8 @@ describe("parseCommand: resources", () => {
   });
 
   it("combines arguments in any order", () => {
-    expect(p(":pod personlig app=web /api -f x @staging")).toEqual({
-      type: "resource", alias: "pod", namespace: "personlig", context: "staging",
+    expect(p(":pod shop app=web /api -f x @staging")).toEqual({
+      type: "resource", alias: "pod", namespace: "shop", context: "staging",
       filters: [{ mode: "label", selector: "app=web" }, { mode: "re", text: "api" }, { mode: "fuzzy", text: "x" }],
     });
   });
@@ -163,8 +163,8 @@ describe("completion", () => {
     expect(complete(":po ku", env)).toBe("po kube-system");
     expect(complete(":ns fl", env)).toBe("ns flux-system");
     // one namespace only
-    expect(complete(":po default pe", env)).toBeNull();
-    expect(complete(":po app=x pe", env)).toBe("po app=x personlig");
+    expect(complete(":po default sh", env)).toBeNull();
+    expect(complete(":po app=x sh", env)).toBe("po app=x shop");
   });
 
   it("completes contexts after ctx and @", () => {

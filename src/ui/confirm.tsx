@@ -1,7 +1,7 @@
 // Confirm tiers for destructive actions (docs/ux.md §14). Imperative API:
 //
 //   const r = await confirm({ tier: 2, title: "Delete deployment", typeToConfirm: "web",
-//                             facts: objectFacts({ kind: "Deployment", name: "web", namespace: "personlig", context }),
+//                             facts: objectFacts({ kind: "Deployment", name: "web", namespace: "shop", context }),
 //                             delete: true });
 //   if (r) await backend.deleteObject(ref, { propagation: r.propagation, gracePeriodSeconds: r.force ? 0 : undefined });
 //

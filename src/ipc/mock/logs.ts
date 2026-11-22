@@ -26,14 +26,14 @@ export const TEMPLATES: readonly Template[] = [
   },
   (r) => {
     const ms = int(r, 500, 2000);
-    return { text: `\u001b[33mWARN\u001b[0m  slow query took ${ms}ms table=charge_sessions`, level: "warn", msg: `slow query took ${ms}ms`, fields: [["table", "charge_sessions"]] };
+    return { text: `\u001b[33mWARN\u001b[0m  slow query took ${ms}ms table=orders`, level: "warn", msg: `slow query took ${ms}ms`, fields: [["table", "orders"]] };
   },
   () => ({ text: "\u001b[31mERROR\u001b[0m failed to connect to kafka:9092: connection refused", level: "error", msg: "failed to connect to kafka:9092: connection refused" }),
   (r) => {
     const lag = int(r, 0, 40);
     return {
-      text: `{"level":"info","msg":"consumer lag","topic":"energy.spot-prices","lag":${lag}}`,
-      level: "info", msg: "consumer lag", fields: [["topic", "energy.spot-prices"], ["lag", String(lag)]],
+      text: `{"level":"info","msg":"consumer lag","topic":"orders.created","lag":${lag}}`,
+      level: "info", msg: "consumer lag", fields: [["topic", "orders.created"], ["lag", String(lag)]],
     };
   },
   (r) => {

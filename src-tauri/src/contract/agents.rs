@@ -366,7 +366,7 @@ mod tests {
                 ApprovalChoices {
                     owner: Some(ChoiceOwner::User),
                     include_secrets: Some(vec!["DATABASE_URL".into()]),
-                    typed: Some("collector".into()),
+                    typed: Some("orders".into()),
                     shown_hash: Some("bb".into()),
                 },
                 ApprovalChoices { owner: Some(ChoiceOwner::Agent { idle_stop_minutes: 15 }), ..Default::default() },
@@ -382,7 +382,7 @@ mod tests {
                 created_at: "2026-11-22T10:00:00Z".into(),
                 expires_at: "2026-11-22T10:10:00Z".into(),
                 state: ProposalState::Failed,
-                reason: Some("forwards for running collector locally".into()),
+                reason: Some("forwards for running orders locally".into()),
                 payload: payloads().remove(0),
                 result: Some(ProposalResult {
                     message: Some("up failed".into()),

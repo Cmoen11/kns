@@ -22,7 +22,7 @@ export function tier2Kind(payload: ProposalPayload): boolean {
 const refText = (r: { gvr: { resource: string }; namespace?: string; name: string }): string =>
   `${r.gvr.resource}/${r.namespace ? `${r.namespace}/` : ""}${r.name}`;
 
-/** What the agent asks for, as the rest of a sentence: `start dev set collectors-dev`. */
+/** What the agent asks for, as the rest of a sentence: `start dev set orders-dev`. */
 export function askText(payload: ProposalPayload, setName?: (id: string) => string | undefined): string {
   const set = (id: string) => cleanUntrusted(setName?.(id) ?? id, 60);
   switch (payload.kind) {
@@ -49,7 +49,7 @@ export function askText(payload: ProposalPayload, setName?: (id: string) => stri
   }
 }
 
-/** The dialog title: `claude-code asks to start dev set collectors-dev`. */
+/** The dialog title: `claude-code asks to start dev set orders-dev`. */
 export function titleText(p: Proposal, setName?: (id: string) => string | undefined): string {
   return `${cleanUntrusted(p.client, 40)} asks to ${askText(p.payload, setName)}`;
 }

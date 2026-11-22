@@ -273,7 +273,7 @@ pub struct WorkloadArg {
 pub struct OverrideArg {
     /// Env key. Agents may only override side-effect keys kns detects: Kafka consumer group ids, Kafka Streams application ids and migration switches (Flyway, Liquibase, `*MIGRATE*`).
     pub key: String,
-    /// Plain value: A-Z a-z 0-9 . _ - only (`collectors-local-me`, `false`).
+    /// Plain value: A-Z a-z 0-9 . _ - only (`orders-local-me`, `false`).
     pub value: String,
 }
 
@@ -323,7 +323,7 @@ pub struct DevSetArg {
     /// Id of a saved set you created, to update it; omit to create a new set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// Set name: 1-40 of a-z 0-9 - (`collectors-dev`), unique per context.
+    /// Set name: 1-40 of a-z 0-9 - (`orders-dev`), unique per context.
     pub name: String,
     /// Kubernetes context of every target; omit for the one the human is looking at.
     #[serde(default, skip_serializing_if = "Option::is_none")]

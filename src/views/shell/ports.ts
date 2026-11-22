@@ -78,7 +78,7 @@ const WORKLOAD_SHORT: Readonly<Record<string, string>> = {
   deployments: "deploy", statefulsets: "sts", daemonsets: "ds", replicasets: "rs", jobs: "job", cronjobs: "cj",
 };
 
-/** `svc/kafka`, `deploy/collector`, `pod/web-1`. */
+/** `svc/kafka`, `deploy/orders`, `pod/web-1`. */
 export function targetName(t: ForwardTarget): string {
   if (t.kind === "pod") return `pod/${t.name}`;
   if (t.kind === "service") return `svc/${t.name}`;

@@ -27,7 +27,7 @@ describe("templateOf", () => {
   it.each([
     ["GET /healthz 200 3ms", "GET /healthz <*> <*>ms"],
     ["INFO  request completed path=/api/items/42 status=200 dur=12ms", "INFO request completed path=/api/items/<*> status=<*> dur=<*>ms"],
-    ['{"level":"info","msg":"consumer lag","topic":"energy.spot-prices","lag":3}', '{"level":"info","msg":"consumer lag","topic":"<*>","lag":<*>}'],
+    ['{"level":"info","msg":"consumer lag","topic":"orders.created","lag":3}', '{"level":"info","msg":"consumer lag","topic":"<*>","lag":<*>}'],
     ['level=debug msg="cache hit" key=user:42 err="dial tcp 10.0.0.1:9092"', 'level=debug msg="cache hit" key=user:<*> err="<*>"'],
     ["req 3f2a9c1e-1b2c-4d5e-8f90-a1b2c3d4e5f6 from 10.42.0.7:5432 at 2026-11-22T10:00:00.123Z", "req <*> from <*> at <*>"],
     ["took 15:04:05.123 sha 9f86d081884c7d65 k8s v2", "took <*> sha <*> k8s v2"],

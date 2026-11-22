@@ -33,10 +33,10 @@ describe("k9s port-forward annotations", () => {
 
 describe("address per service", () => {
   it("is stable, in 127.0.1.2-254, and skips taken ones", () => {
-    const a = serviceAddress("redm-mcp/postgres", []);
+    const a = serviceAddress("payments/postgres", []);
     expect(a).toMatch(/^127\.0\.1\.(\d+)$/);
-    expect(serviceAddress("redm-mcp/postgres", [])).toBe(a);
-    const b = serviceAddress("redm-mcp/postgres", [a!]);
+    expect(serviceAddress("payments/postgres", [])).toBe(a);
+    const b = serviceAddress("payments/postgres", [a!]);
     expect(b).not.toBe(a);
     expect(Number(b!.split(".")[3])).toBeGreaterThanOrEqual(2);
     const all = Array.from({ length: 253 }, (_, i) => `127.0.1.${i + 2}`);

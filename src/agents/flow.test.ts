@@ -36,7 +36,7 @@ describe("the dev-config flow in the mock", () => {
       const set = (await mockBackend.devSetsList()).find((s) => p.payload.kind === "devSetUp" && s.id === p.payload.devSet)!;
       // the typed workload name is required once a secret is ticked
       await expect(mockBackend.proposalApprove(p.id, { includeSecrets: ["DATABASE_URL"], shownHash: set.hash })).rejects.toMatchObject({ reason: "NeedsApproval" });
-      const approved = await mockBackend.proposalApprove(p.id, { includeSecrets: ["DATABASE_URL"], typed: "collector", shownHash: set.hash, owner: { by: "user" } });
+      const approved = await mockBackend.proposalApprove(p.id, { includeSecrets: ["DATABASE_URL"], typed: "orders", shownHash: set.hash, owner: { by: "user" } });
       return execute(approved);
     })();
     const out = await demoScript(call, async () => {}, (s) => logs.push(s));
@@ -55,20 +55,20 @@ describe("the dev-config flow in the mock", () => {
     expect(fwds.every((f) => f.owner.by === "user")).toBe(true);
     // the refusals at the end of the script
     expect(logs.some((l) => l.includes("propose_scale on staging: PolicyDenied"))).toBe(true);
-    expect(logs.some((l) => l.includes("personlig: NotOwner"))).toBe(true);
+    expect(logs.some((l) => l.includes("shop: NotOwner"))).toBe(true);
     // stop_dev_set: the agent may stop what its proposal started
-    const set = (await mockBackend.devSetsList()).find((s) => s.name === "collector-agent")!;
+    const set = (await mockBackend.devSetsList()).find((s) => s.name === "orders-agent")!;
     expect(await call("stop_dev_set", { id: set.id })).toMatchObject({ ok: true, data: { stopped: 3 } });
   });
 
   it("runs every proposal kind through its gated command", async () => {
     await mockBackend.mcpPolicySet("default", "propose");
     const ref = { context: "default", gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "default", name: "web" };
-    const human = (await mockBackend.devSetsList()).find((s) => s.id === "ds-personlig")!;
+    const human = (await mockBackend.devSetsList()).find((s) => s.id === "ds-shop")!;
     const spare = mockSaveDevSet({ name: "spare-set", context: "default", forwards: [], rewrites: [], autoStart: false }, { by: "agent", client: "kinds", at: "t" }).set;
     const cases: { name: string; payload: ProposalPayload; data: (d: Record<string, unknown>) => void }[] = [
       { name: "forward", payload: { kind: "forward", context: "default", target: { kind: "service", namespace: "kafka", name: "kafka-ui" }, remotePort: 8080 }, data: (d) => expect(d.forward).toMatchObject({ address: "127.0.0.1" }) },
-      { name: "envExport", payload: { kind: "envExport", spec: { workload: { gvr: ref.gvr, namespace: "personlig", name: "collector" }, format: "posix" }, rewrites: [] }, data: (d) => expect(d.export).toMatchObject({ secretKeys: 0 }) },
+      { name: "envExport", payload: { kind: "envExport", spec: { workload: { gvr: ref.gvr, namespace: "shop", name: "orders" }, format: "posix" }, rewrites: [] }, data: (d) => expect(d.export).toMatchObject({ secretKeys: 0 }) },
       { name: "devSetDelete", payload: { kind: "devSetDelete", devSet: spare.id }, data: (d) => expect(d.delete).toEqual({ deleted: true }) },
       { name: "devSetUpdate", payload: { kind: "devSetUpdate", devSet: human.id, proposed: { ...human, forwards: human.forwards.slice(0, 1) } }, data: (d) => expect(d.update).toEqual({ set: human.id }) },
       { name: "scale", payload: { kind: "scale", ref, replicas: 2 }, data: (d) => expect(d.scale).toEqual({ ok: true }) },
@@ -94,7 +94,7 @@ describe("the dev-config flow in the mock", () => {
   });
 
   it("refuses overrides that point elsewhere, human-only fields and sets of others", async () => {
-    const draft = await call("draft_dev_set_from_workload", { ref: { kind: "deployments", namespace: "personlig", name: "collector" }, name: "other-dev" });
+    const draft = await call("draft_dev_set_from_workload", { ref: { kind: "deployments", namespace: "shop", name: "orders" }, name: "other-dev" });
     expect(draft.ok).toBe(true);
     const set = (draft as unknown as { data: { set: Record<string, Json> } }).data.set;
     const env = set.env as Record<string, Json>;
@@ -103,7 +103,7 @@ describe("the dev-config flow in the mock", () => {
     expect(await call("save_dev_set", { set: { ...set, autoStart: true } })).toMatchObject({ ok: false, error: { code: "Invalid" } });
     expect(await call("save_dev_set", { set: { ...set, env: { ...env, includeSecrets: ["DATABASE_URL"] } } })).toMatchObject({ ok: false, error: { code: "Invalid" } });
     // a change to the human's set becomes a proposal only when asked
-    const human = { ...set, id: "ds-personlig", name: "personlig" };
+    const human = { ...set, id: "ds-shop", name: "shop" };
     expect(await call("save_dev_set", { set: human })).toMatchObject({ ok: false, error: { code: "NotOwner" } });
     const asked = await call("save_dev_set", { set: human, asProposal: true, reason: "add schema-registry" });
     expect(asked).toMatchObject({ ok: true, data: { proposal: { state: "pending", kind: "devSetUpdate" } } });

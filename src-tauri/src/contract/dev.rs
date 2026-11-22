@@ -457,19 +457,19 @@ pub(crate) mod fixtures {
     }
     pub fn env_spec() -> EnvSpec {
         EnvSpec {
-            workload: Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "personlig".into(), name: "collector".into() },
-            container: Some("collector".into()),
+            workload: Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "shop".into(), name: "orders".into() },
+            container: Some("orders".into()),
             include: None,
             exclude: Some(vec!["JAVA_OPTS".into()]),
             include_secrets: Some(vec!["DATABASE_URL".into()]),
-            overrides: Some(vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "collector-local-me".into() }]),
+            overrides: Some(vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "orders-local-me".into() }]),
             format: EnvFormat::Dotenv,
         }
     }
     pub fn dev_set() -> DevSet {
         let mut snapshot = DevSet {
             id: "ds1".into(),
-            name: "collector-dev".into(),
+            name: "orders-dev".into(),
             context: "default".into(),
             forwards: vec![
                 forward(),
@@ -517,7 +517,7 @@ mod tests {
             "DevSetDraft",
             &DevSetDraft {
                 id: None,
-                name: "collector-dev".into(),
+                name: "orders-dev".into(),
                 context: "default".into(),
                 forwards: vec![forward()],
                 rewrites: vec![rewrite()],
@@ -529,15 +529,15 @@ mod tests {
         f.add(
             "devSetFailures",
             "DevSetFailure[]",
-            &vec![DevSetFailure { dev_set: "ds1".into(), name: "collector-dev".into(), context: "default".into(), message: "local port 9094 is taken".into(), at: "2026-11-22T10:00:00Z".into() }],
+            &vec![DevSetFailure { dev_set: "ds1".into(), name: "orders-dev".into(), context: "default".into(), message: "local port 9094 is taken".into(), at: "2026-11-22T10:00:00Z".into() }],
         );
         f.add("devSetSaved", "DevSetSaved", &DevSetSaved { set: dev_set(), warnings: vec!["rewrite matched nothing".into()] });
         f.add(
             "envReport",
             "EnvReport",
             &EnvReport {
-                container: "collector".into(),
-                containers: vec!["collector".into(), "istio-proxy".into()],
+                container: "orders".into(),
+                containers: vec!["orders".into(), "istio-proxy".into()],
                 rows: vec![
                     EnvRow {
                         key: "KAFKA_BOOTSTRAP_SERVERS".into(),
@@ -550,12 +550,12 @@ mod tests {
                     EnvRow {
                         key: "DATABASE_URL".into(),
                         source: EnvSource::Secret,
-                        from: Some("secret/collector:DATABASE_URL".into()),
+                        from: Some("secret/orders:DATABASE_URL".into()),
                         value: None,
                         masked: true,
-                        hits: vec![Hit { service: "postgres".into(), namespace: "redm-mcp".into(), port: 5432, span: None }],
+                        hits: vec![Hit { service: "postgres".into(), namespace: "payments".into(), port: 5432, span: None }],
                     },
-                    EnvRow { key: "APP_CM".into(), source: EnvSource::ConfigMap, from: Some("configmap/collector".into()), value: Some("x".into()), masked: false, hits: vec![] },
+                    EnvRow { key: "APP_CM".into(), source: EnvSource::ConfigMap, from: Some("configmap/orders".into()), value: Some("x".into()), masked: false, hits: vec![] },
                     EnvRow { key: "POD_IP".into(), source: EnvSource::Field, from: Some("status.podIP".into()), value: None, masked: false, hits: vec![] },
                     EnvRow { key: "MEM".into(), source: EnvSource::ResourceField, from: Some("limits.memory".into()), value: None, masked: false, hits: vec![] },
                 ],
@@ -568,8 +568,8 @@ mod tests {
                     suggested_rewrite: rewrite(),
                     notes: vec!["listener INTERNAL advertises kafka.kafka.svc.cluster.local:9092; use LOCAL, pinned 9094".into()],
                 }],
-                warnings: vec!["SPRING_KAFKA_CONSUMER_GROUP_ID=collector: a local run joins the in-cluster consumer group".into()],
-                overrides: vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "collector-local-me".into() }],
+                warnings: vec!["SPRING_KAFKA_CONSUMER_GROUP_ID=orders: a local run joins the in-cluster consumer group".into()],
+                overrides: vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "orders-local-me".into() }],
                 redactions: crate::contract::pack::fixtures::report(),
             },
         );
@@ -598,7 +598,7 @@ mod tests {
                     forwards: Some(vec![forward()]),
                     clear_seconds: Some(60),
                     confirm_token: Some("t1".into()),
-                    confirm_text: Some("collector".into()),
+                    confirm_text: Some("orders".into()),
                     proposal_id: None,
                 },
             ],
@@ -610,7 +610,7 @@ mod tests {
                 EnvExportResult {
                     keys: 14,
                     secret_keys: 1,
-                    path: Some("C:\\work\\collector\\.env.kns".into()),
+                    path: Some("C:\\work\\orders\\.env.kns".into()),
                     cancelled: None,
                     clear_seconds: None,
                     history_excluded: None,
@@ -644,13 +644,13 @@ mod tests {
                     cancelled: None,
                     clear_seconds: None,
                     history_excluded: None,
-                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\.env.kns".into(), reason: "not git-ignored in C:\\work\\repo".into(), type_to_confirm: "collector".into() }),
+                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\.env.kns".into(), reason: "not git-ignored in C:\\work\\repo".into(), type_to_confirm: "orders".into() }),
                     warnings: vec![],
                 },
             ],
         );
         f.add("envFormats", "EnvFormat[]", &vec![EnvFormat::Dotenv, EnvFormat::Powershell, EnvFormat::Posix]);
-        let pick = SecretKeyRef { namespace: "redm-mcp".into(), name: "postgres".into(), key: "DATABASE_URL".into() };
+        let pick = SecretKeyRef { namespace: "payments".into(), name: "postgres".into(), key: "DATABASE_URL".into() };
         f.add("secretKeys", "SecretKeys", &SecretKeys { name: "postgres".into(), type_: "Opaque".into(), keys: vec!["DATABASE_URL".into(), "PASSWORD".into()] });
         f.add(
             "connInfo",
@@ -699,13 +699,13 @@ mod tests {
             "volumeReport",
             "VolumeReport",
             &VolumeReport {
-                container: "collector".into(),
-                containers: vec!["collector".into()],
+                container: "orders".into(),
+                containers: vec!["orders".into()],
                 volumes: vec![
                     VolumeInfo {
                         id: "config".into(),
                         source: VolumeSource::ConfigMap,
-                        object: "collector".into(),
+                        object: "orders".into(),
                         mount_path: Some("/config".into()),
                         files: vec!["application.yaml".into()],
                         readable: true,
@@ -726,7 +726,7 @@ mod tests {
         f.add(
             "volumesExportRequest",
             "VolumesExportRequest",
-            &VolumesExportRequest { obj_ref: obj("deployments", "personlig", "collector"), container: None, volumes: vec!["config".into()], confirm_token: Some("t1".into()), confirm_text: Some("collector".into()) },
+            &VolumesExportRequest { obj_ref: obj("deployments", "shop", "orders"), container: None, volumes: vec!["config".into()], confirm_token: Some("t1".into()), confirm_text: Some("orders".into()) },
         );
         f.add(
             "volumesExportResults",
@@ -738,7 +738,7 @@ mod tests {
                     secret_files: 1,
                     path: None,
                     cancelled: None,
-                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\vol".into(), reason: "not git-ignored".into(), type_to_confirm: "collector".into() }),
+                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\vol".into(), reason: "not git-ignored".into(), type_to_confirm: "orders".into() }),
                     warnings: vec!["the folder is synced by OneDrive".into()],
                 },
                 VolumesExportResult { files: 0, secret_files: 0, path: None, cancelled: Some(true), confirm: None, warnings: vec![] },

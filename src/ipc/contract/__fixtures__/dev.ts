@@ -19,7 +19,7 @@ export const devSet = {
     ],
     "context": "default",
     "env": {
-      "container": "collector",
+      "container": "orders",
       "exclude": [
         "JAVA_OPTS"
       ],
@@ -30,7 +30,7 @@ export const devSet = {
       "overrides": [
         {
           "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-          "value": "collector-local-me"
+          "value": "orders-local-me"
         }
       ],
       "workload": {
@@ -39,8 +39,8 @@ export const devSet = {
           "resource": "deployments",
           "version": "v1"
         },
-        "name": "collector",
-        "namespace": "personlig"
+        "name": "orders",
+        "namespace": "shop"
       }
     },
     "forwards": [
@@ -68,14 +68,14 @@ export const devSet = {
             "version": "v1"
           },
           "kind": "workload",
-          "name": "collector",
-          "namespace": "personlig"
+          "name": "orders",
+          "namespace": "shop"
         }
       }
     ],
     "hash": "aa",
     "id": "ds1",
-    "name": "collector-dev",
+    "name": "orders-dev",
     "origin": {
       "at": "2026-11-22T09:00:00Z",
       "by": "agent",
@@ -109,7 +109,7 @@ export const devSet = {
   ],
   "context": "default",
   "env": {
-    "container": "collector",
+    "container": "orders",
     "exclude": [
       "JAVA_OPTS"
     ],
@@ -120,7 +120,7 @@ export const devSet = {
     "overrides": [
       {
         "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-        "value": "collector-local-me"
+        "value": "orders-local-me"
       }
     ],
     "workload": {
@@ -129,8 +129,8 @@ export const devSet = {
         "resource": "deployments",
         "version": "v1"
       },
-      "name": "collector",
-      "namespace": "personlig"
+      "name": "orders",
+      "namespace": "shop"
     }
   },
   "forwards": [
@@ -158,14 +158,14 @@ export const devSet = {
           "version": "v1"
         },
         "kind": "workload",
-        "name": "collector",
-        "namespace": "personlig"
+        "name": "orders",
+        "namespace": "shop"
       }
     }
   ],
   "hash": "bb",
   "id": "ds1",
-  "name": "collector-dev",
+  "name": "orders-dev",
   "origin": {
     "by": "user"
   },
@@ -202,7 +202,7 @@ export const devSetDraft = {
       }
     }
   ],
-  "name": "collector-dev",
+  "name": "orders-dev",
   "rewrites": [
     {
       "envKey": "KAFKA_BOOTSTRAP_SERVERS",
@@ -224,7 +224,7 @@ export const devSetFailures = [
     "context": "default",
     "devSet": "ds1",
     "message": "local port 9094 is taken",
-    "name": "collector-dev"
+    "name": "orders-dev"
   }
 ] satisfies T.DevSetFailure[];
 
@@ -246,7 +246,7 @@ export const devSetSaved = {
       ],
       "context": "default",
       "env": {
-        "container": "collector",
+        "container": "orders",
         "exclude": [
           "JAVA_OPTS"
         ],
@@ -257,7 +257,7 @@ export const devSetSaved = {
         "overrides": [
           {
             "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-            "value": "collector-local-me"
+            "value": "orders-local-me"
           }
         ],
         "workload": {
@@ -266,8 +266,8 @@ export const devSetSaved = {
             "resource": "deployments",
             "version": "v1"
           },
-          "name": "collector",
-          "namespace": "personlig"
+          "name": "orders",
+          "namespace": "shop"
         }
       },
       "forwards": [
@@ -295,14 +295,14 @@ export const devSetSaved = {
               "version": "v1"
             },
             "kind": "workload",
-            "name": "collector",
-            "namespace": "personlig"
+            "name": "orders",
+            "namespace": "shop"
           }
         }
       ],
       "hash": "aa",
       "id": "ds1",
-      "name": "collector-dev",
+      "name": "orders-dev",
       "origin": {
         "at": "2026-11-22T09:00:00Z",
         "by": "agent",
@@ -336,7 +336,7 @@ export const devSetSaved = {
     ],
     "context": "default",
     "env": {
-      "container": "collector",
+      "container": "orders",
       "exclude": [
         "JAVA_OPTS"
       ],
@@ -347,7 +347,7 @@ export const devSetSaved = {
       "overrides": [
         {
           "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-          "value": "collector-local-me"
+          "value": "orders-local-me"
         }
       ],
       "workload": {
@@ -356,8 +356,8 @@ export const devSetSaved = {
           "resource": "deployments",
           "version": "v1"
         },
-        "name": "collector",
-        "namespace": "personlig"
+        "name": "orders",
+        "namespace": "shop"
       }
     },
     "forwards": [
@@ -385,14 +385,14 @@ export const devSetSaved = {
             "version": "v1"
           },
           "kind": "workload",
-          "name": "collector",
-          "namespace": "personlig"
+          "name": "orders",
+          "namespace": "shop"
         }
       }
     ],
     "hash": "bb",
     "id": "ds1",
-    "name": "collector-dev",
+    "name": "orders-dev",
     "origin": {
       "by": "user"
     },
@@ -417,9 +417,9 @@ export const devSetSaved = {
 } satisfies T.DevSetSaved;
 
 export const envReport = {
-  "container": "collector",
+  "container": "orders",
   "containers": [
-    "collector",
+    "orders",
     "istio-proxy"
   ],
   "deps": [
@@ -468,7 +468,7 @@ export const envReport = {
   "overrides": [
     {
       "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-      "value": "collector-local-me"
+      "value": "orders-local-me"
     }
   ],
   "redactions": {
@@ -497,10 +497,10 @@ export const envReport = {
       "value": "kafka.kafka.svc.cluster.local:9092"
     },
     {
-      "from": "secret/collector:DATABASE_URL",
+      "from": "secret/orders:DATABASE_URL",
       "hits": [
         {
-          "namespace": "redm-mcp",
+          "namespace": "payments",
           "port": 5432,
           "service": "postgres"
         }
@@ -510,7 +510,7 @@ export const envReport = {
       "source": "secret"
     },
     {
-      "from": "configmap/collector",
+      "from": "configmap/orders",
       "hits": [],
       "key": "APP_CM",
       "masked": false,
@@ -533,7 +533,7 @@ export const envReport = {
     }
   ],
   "warnings": [
-    "SPRING_KAFKA_CONSUMER_GROUP_ID=collector: a local run joins the in-cluster consumer group"
+    "SPRING_KAFKA_CONSUMER_GROUP_ID=orders: a local run joins the in-cluster consumer group"
   ]
 } satisfies T.EnvReport;
 
@@ -546,7 +546,7 @@ export const envExportRequests = [
   },
   {
     "clearSeconds": 60,
-    "confirmText": "collector",
+    "confirmText": "orders",
     "confirmToken": "t1",
     "context": "default",
     "destination": "clipboard",
@@ -578,7 +578,7 @@ export const envExportRequests = [
       }
     ],
     "spec": {
-      "container": "collector",
+      "container": "orders",
       "exclude": [
         "JAVA_OPTS"
       ],
@@ -589,7 +589,7 @@ export const envExportRequests = [
       "overrides": [
         {
           "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
-          "value": "collector-local-me"
+          "value": "orders-local-me"
         }
       ],
       "workload": {
@@ -598,8 +598,8 @@ export const envExportRequests = [
           "resource": "deployments",
           "version": "v1"
         },
-        "name": "collector",
-        "namespace": "personlig"
+        "name": "orders",
+        "namespace": "shop"
       }
     }
   }
@@ -608,7 +608,7 @@ export const envExportRequests = [
 export const envExportResults = [
   {
     "keys": 14,
-    "path": "C:\\work\\collector\\.env.kns",
+    "path": "C:\\work\\orders\\.env.kns",
     "secretKeys": 1,
     "warnings": [
       "the folder is synced by OneDrive"
@@ -630,7 +630,7 @@ export const envExportResults = [
       "path": "C:\\work\\repo\\.env.kns",
       "reason": "not git-ignored in C:\\work\\repo",
       "token": "t1",
-      "typeToConfirm": "collector"
+      "typeToConfirm": "orders"
     },
     "keys": 0,
     "secretKeys": 0
@@ -662,7 +662,7 @@ export const connInfo = {
   "remembered": {
     "key": "DATABASE_URL",
     "name": "postgres",
-    "namespace": "redm-mcp"
+    "namespace": "payments"
   }
 } satisfies T.ConnInfo;
 
@@ -679,7 +679,7 @@ export const connCopyRequest = {
   "secret": {
     "key": "DATABASE_URL",
     "name": "postgres",
-    "namespace": "redm-mcp"
+    "namespace": "payments"
   }
 } satisfies T.ConnCopyRequest;
 
@@ -693,7 +693,7 @@ export const connCopyResults = [
     "secret": {
       "key": "DATABASE_URL",
       "name": "postgres",
-      "namespace": "redm-mcp"
+      "namespace": "payments"
     }
   },
   {
@@ -704,9 +704,9 @@ export const connCopyResults = [
 ] satisfies T.ConnCopyResult[];
 
 export const volumeReport = {
-  "container": "collector",
+  "container": "orders",
   "containers": [
-    "collector"
+    "orders"
   ],
   "volumes": [
     {
@@ -715,7 +715,7 @@ export const volumeReport = {
       ],
       "id": "config",
       "mountPath": "/config",
-      "object": "collector",
+      "object": "orders",
       "readable": true,
       "source": "configMap"
     },
@@ -731,7 +731,7 @@ export const volumeReport = {
 } satisfies T.VolumeReport;
 
 export const volumesExportRequest = {
-  "confirmText": "collector",
+  "confirmText": "orders",
   "confirmToken": "t1",
   "ref": {
     "context": "default",
@@ -740,8 +740,8 @@ export const volumesExportRequest = {
       "resource": "deployments",
       "version": "v1"
     },
-    "name": "collector",
-    "namespace": "personlig"
+    "name": "orders",
+    "namespace": "shop"
   },
   "volumes": [
     "config"
@@ -759,7 +759,7 @@ export const volumesExportResults = [
       "path": "C:\\work\\repo\\vol",
       "reason": "not git-ignored",
       "token": "t1",
-      "typeToConfirm": "collector"
+      "typeToConfirm": "orders"
     },
     "files": 3,
     "secretFiles": 1,

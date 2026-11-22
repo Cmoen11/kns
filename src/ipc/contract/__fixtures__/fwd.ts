@@ -20,8 +20,8 @@ export const forwardTargets = [
       "version": "v1"
     },
     "kind": "workload",
-    "name": "collector",
-    "namespace": "personlig"
+    "name": "orders",
+    "namespace": "shop"
   }
 ] satisfies T.ForwardTarget[];
 
@@ -176,11 +176,11 @@ export const forwards = [
     "id": "f2",
     "localPort": 9094,
     "message": "no ready pod",
-    "namespace": "personlig",
+    "namespace": "shop",
     "owner": {
       "by": "user"
     },
-    "pod": "workload/collector",
+    "pod": "workload/orders",
     "remotePort": "http",
     "startedAt": 1763800000000,
     "status": "waiting",
@@ -191,8 +191,8 @@ export const forwards = [
         "version": "v1"
       },
       "kind": "workload",
-      "name": "collector",
-      "namespace": "personlig"
+      "name": "orders",
+      "namespace": "shop"
     }
   },
   {
@@ -202,11 +202,11 @@ export const forwards = [
     "id": "f3",
     "localPort": 9094,
     "message": "connection refused",
-    "namespace": "personlig",
+    "namespace": "shop",
     "owner": {
       "by": "user"
     },
-    "pod": "workload/collector",
+    "pod": "workload/orders",
     "remotePort": "http",
     "startedAt": 1763800000000,
     "status": "error",
@@ -217,8 +217,8 @@ export const forwards = [
         "version": "v1"
       },
       "kind": "workload",
-      "name": "collector",
-      "namespace": "personlig"
+      "name": "orders",
+      "namespace": "shop"
     }
   }
 ] satisfies T.Forward[];

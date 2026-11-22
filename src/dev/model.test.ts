@@ -7,11 +7,11 @@ import {
 
 const svc = (namespace: string, name: string) => ({ context: "default", gvr: { group: "", version: "v1", resource: "services" }, namespace, name });
 const report: EnvReport = {
-  container: "collector",
-  containers: ["collector"],
+  container: "orders",
+  containers: ["orders"],
   rows: [
     { key: "KAFKA", source: "literal", value: "x kafka.kafka.svc:9092", masked: false, hits: [{ service: "kafka", namespace: "kafka", port: 9092, span: [2, 22] }] },
-    { key: "DATABASE_URL", source: "secret", from: "secret/c:DATABASE_URL", masked: true, hits: [{ service: "postgres", namespace: "redm-mcp", port: 5432 }] },
+    { key: "DATABASE_URL", source: "secret", from: "secret/c:DATABASE_URL", masked: true, hits: [{ service: "postgres", namespace: "payments", port: 5432 }] },
     { key: "API_PASSWORD", source: "secret", masked: true, hits: [] },
     { key: "POD_IP", source: "field", from: "status.podIP", masked: false, hits: [] },
   ],
@@ -22,16 +22,16 @@ const report: EnvReport = {
       suggestedRewrite: { match: { service: "kafka", namespace: "kafka", port: 9092 }, to: { forward: "kafka" } },
     },
     {
-      service: svc("redm-mcp", "postgres"), port: 5432, kind: "postgres", ready: true, notes: [],
-      suggestedForward: { key: "postgres", target: { kind: "service", namespace: "redm-mcp", name: "postgres" }, remotePort: 5432, localPort: 15432, pin: true },
-      suggestedRewrite: { match: { service: "postgres", namespace: "redm-mcp", port: 5432 }, to: { forward: "postgres" } },
+      service: svc("payments", "postgres"), port: 5432, kind: "postgres", ready: true, notes: [],
+      suggestedForward: { key: "postgres", target: { kind: "service", namespace: "payments", name: "postgres" }, remotePort: 5432, localPort: 15432, pin: true },
+      suggestedRewrite: { match: { service: "postgres", namespace: "payments", port: 5432 }, to: { forward: "postgres" } },
     },
   ],
   warnings: ["GROUP: a local run joins"],
   overrides: [{ key: "GROUP", value: "g-local-me" }],
   redactions: { count: 0, byRule: {} },
 };
-const workload = { gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "personlig", name: "collector" };
+const workload = { gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "shop", name: "orders" };
 
 describe("env view model", () => {
   it("summarises the report", () => {
@@ -53,16 +53,16 @@ describe("env view model", () => {
     expect(spec.overrides).toEqual(report.overrides);
     const all = specOf(report, workload, initialIncluded(report), "posix");
     expect(all.include).toBeUndefined();
-    const d = draftFromReport("collector-dev", "default", report, spec, false);
+    const d = draftFromReport("orders-dev", "default", report, spec, false);
     expect(d.forwards.map((f) => f.localPort)).toEqual([9094, 15432]);
     expect(d.rewrites.map((r) => r.to.forward)).toEqual(["kafka", "postgres"]);
     expect(initialIncluded(report, spec)).toEqual(new Set(["KAFKA", "DATABASE_URL"]));
-    expect(suggestName("Collector_API")).toBe("collector-api-dev");
+    expect(suggestName("Orders_API")).toBe("orders-api-dev");
   });
 });
 
 const set = (patch: Partial<DevSet> = {}): DevSet => ({
-  id: "ds1", name: "collector-dev", context: "default",
+  id: "ds1", name: "orders-dev", context: "default",
   forwards: report.deps.map((d) => d.suggestedForward), rewrites: report.deps.map((d) => d.suggestedRewrite),
   autoStart: false, origin: { by: "user" }, hash: "h1", approvedHash: "h1", updatedAt: "", ...patch,
 });
@@ -74,13 +74,13 @@ describe("dev sets model", () => {
   });
   it("lists forwards and rewrites as the approval list does", () => {
     expect(forwardLine(set().forwards[0])).toBe("kafka: svc/kafka.kafka:9094 → 127.0.0.1:9094 (pinned)");
-    expect(rewriteLine(set().rewrites[1], set().forwards)).toBe("postgres.redm-mcp:5432 → localhost:15432 (postgres)");
+    expect(rewriteLine(set().rewrites[1], set().forwards)).toBe("postgres.payments:5432 → localhost:15432 (postgres)");
   });
   it("diffs against the approved snapshot", () => {
     const snap = set();
     const changed = set({ hash: "h2", forwards: [snap.forwards[0], { ...snap.forwards[1], localPort: 25432 }], approvedSnapshot: { ...snap } });
     const lines = diffLines(changed);
-    expect(lines.some((l) => l.startsWith("+ postgres: svc/postgres.redm-mcp:5432 → 127.0.0.1:25432"))).toBe(true);
+    expect(lines.some((l) => l.startsWith("+ postgres: svc/postgres.payments:5432 → 127.0.0.1:25432"))).toBe(true);
     expect(lines.some((l) => l.startsWith("- postgres:"))).toBe(true);
     expect(diffLines(snap)).toEqual([]);
   });
@@ -91,7 +91,7 @@ describe("dev sets model", () => {
     });
     const d = draftFromForwards("mine", "default", [f("a"), f("b", { localPort: 9095 }), f("c", { devSet: "x" }), f("d", { context: "staging" })]);
     expect(d.forwards.map((x) => [x.key, x.localPort, x.pin])).toEqual([["kafka", 9094, true], ["kafka-2", 9095, true]]);
-    expect(statusText([set()], ["ds1"], [f("a", { devSet: "ds1" }), f("b", { devSet: "ds1" })])).toBe("collector-dev up · 2 forwards");
+    expect(statusText([set()], ["ds1"], [f("a", { devSet: "ds1" }), f("b", { devSet: "ds1" })])).toBe("orders-dev up · 2 forwards");
     expect(statusText([set()], [], [])).toBeNull();
   });
   it("updating a set's env keeps its forwards and rewrites", () => {

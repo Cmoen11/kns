@@ -14,11 +14,11 @@ const prop = (payload: ProposalPayload, over: Partial<Proposal> = {}): Proposal 
   ...over,
 });
 const up: ProposalPayload = { kind: "devSetUp", devSet: "ds-1", hash: "h", exportEnv: { format: "dotenv" } };
-const exportP: ProposalPayload = { kind: "envExport", spec: { workload: { gvr: DEPLOY, namespace: "personlig", name: "collector" }, format: "dotenv" }, rewrites: [] };
+const exportP: ProposalPayload = { kind: "envExport", spec: { workload: { gvr: DEPLOY, namespace: "shop", name: "orders" }, format: "dotenv" }, rewrites: [] };
 
 describe("proposal model", () => {
   it("says what the agent asks for, with set names and cleaned client names", () => {
-    expect(askText(up, (id) => (id === "ds-1" ? "collectors-dev" : undefined))).toBe("start dev set collectors-dev and export its env");
+    expect(askText(up, (id) => (id === "ds-1" ? "orders-dev" : undefined))).toBe("start dev set orders-dev and export its env");
     expect(askText({ kind: "forward", context: "default", target: { kind: "service", namespace: "kafka", name: "kafka" }, remotePort: 9094 })).toBe("forward svc/kafka:9094");
     expect(askText({ kind: "scale", ref: { context: "default", gvr: DEPLOY, namespace: "default", name: "web" }, replicas: 3 })).toBe("scale deployments/default/web to 3");
     expect(titleText(prop(up, { client: "claude\u202E-code" }))).toBe("claude-code asks to start dev set ds-1 and export its env");
@@ -28,8 +28,8 @@ describe("proposal model", () => {
     const p = prop(up);
     expect(expectedTyped(p, { protected: false, includeSecrets: [] })).toBeNull();
     expect(expectedTyped(p, { protected: true, includeSecrets: [] })).toBe("default");
-    expect(expectedTyped(p, { protected: false, includeSecrets: ["DATABASE_URL"], workload: "collector" })).toBe("collector");
-    expect(expectedTyped(prop(exportP), { protected: true, includeSecrets: ["X"] })).toBe("collector");
+    expect(expectedTyped(p, { protected: false, includeSecrets: ["DATABASE_URL"], workload: "orders" })).toBe("orders");
+    expect(expectedTyped(prop(exportP), { protected: true, includeSecrets: ["X"] })).toBe("orders");
     const secretApply = prop({ kind: "apply", context: "default", yaml: "", parsed: { gvr: { group: "", version: "v1", resource: "secrets" }, namespace: "a", name: "x", dryRun: "ok" } });
     expect(expectedTyped(secretApply, { protected: false, includeSecrets: [] })).toBe("default");
     expect(approvalTier(p, { protected: false, includeSecrets: [] })).toBe(1);

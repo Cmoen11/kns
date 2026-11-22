@@ -49,7 +49,7 @@ describe("label selectors", () => {
 });
 
 describe("compileFilters", () => {
-  const row = ["web-7d9f8", "1/1", "Running", "personlig"];
+  const row = ["web-7d9f8", "1/1", "Running", "shop"];
   it("no chips: everything passes", () => {
     const m = compileFilters([]);
     expect(m.empty).toBe(true);
@@ -60,7 +60,7 @@ describe("compileFilters", () => {
     expect(compileFilters([{ mode: "re", text: "^api" }]).test(row, "web-7d9f8")).toBe(false);
   });
   it("NOT excludes rows where any cell matches", () => {
-    expect(compileFilters([{ mode: "not", text: "personlig" }]).test(row, "web-7d9f8")).toBe(false);
+    expect(compileFilters([{ mode: "not", text: "shop" }]).test(row, "web-7d9f8")).toBe(false);
     expect(compileFilters([{ mode: "not", text: "kube" }]).test(row, "web-7d9f8")).toBe(true);
   });
   it("FUZZY matches the name as a subsequence", () => {

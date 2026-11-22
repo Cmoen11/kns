@@ -4,8 +4,8 @@ Status: proposals only. Nothing here is built, scheduled or promised. Written fr
 
 **Evidence tags** (same idea as `research.md`):
 
-- `[code]` read in this repo (or in the local cargo registry / the gitops repo) today
-- `[docs]` stated in this repo's docs or in `home/docs/cluster.md`
+- `[code]` read in this repo (or in the local cargo registry / the owner's cluster manifests) today
+- `[docs]` stated in this repo's docs or in the owner's cluster notes
 - `[web]` checked on the web today (sources at the end)
 - `[recall]` from memory, not re-checked
 - `[assumed]` a guess; test before relying on it
@@ -45,7 +45,7 @@ What exists `[docs, README]`: describe with live events, logs (follow, previous,
 Limits that shape this theme:
 
 - Events expire: the apiserver default `--event-ttl` is 1h `[web]`; k3s is assumed to keep that default `[assumed]`.
-- `metrics.k8s.io` serves the latest sample only, no history `[recall]`. There is no Prometheus in the owner's cluster (nothing in the gitops repo `[code]`).
+- `metrics.k8s.io` serves the latest sample only, no history `[recall]`. There is no Prometheus in the owner's cluster (nothing in the cluster manifests `[code]`).
 - So history must be collected by kns while it runs, or reconstructed from object state (ReplicaSets, `lastState`, Flux status).
 
 ### D1. `:why` — explain a broken resource
@@ -53,8 +53,8 @@ Limits that shape this theme:
 - **Pitch:** one key on any row answers "why is this not running / not reachable / not ready" as an ordered list of findings, each with its evidence and a jump.
 - **Flow:** `:why` or *(key? `W`)* on a row; `+ W` opens it beside and it follows the cursor like describe (ux §4.5). The view is a short list, most likely cause first:
   ```
-  personlig / pods / collectors-6f7c9 / why                     FOLLOW <-1
-  ✕ container collectors: CrashLoopBackOff, 14 restarts, last exit 1 after 3s
+  shop / pods / orders-6f7c9 / why                     FOLLOW <-1
+  ✕ container orders: CrashLoopBackOff, 14 restarts, last exit 1 after 3s
       last lines (previous):  Caused by: UnknownHostException: kafka.kafka.svc…    Enter → logs at that line
   ! rollout 12m ago changed image …:20261122101500-ab12 → …-cd34                    Enter → diff of the two ReplicaSets
   · node node-1: no pressure, 61% memory allocatable used
@@ -115,13 +115,13 @@ Limits that shape this theme:
 - **Pitch:** show the path from a pod to a target as a chain of checks, first failure highlighted.
 - **Flow:** `:reach <target>` from a pod row (target picked with the palette's object search). Result view:
   ```
-  collectors-6f7c9  →  kafka.kafka:9092
+  orders-6f7c9  →  kafka.kafka:9092
   ✓ Service kafka/kafka exists, port 9092 → targetPort 9092
   ✓ 1 ready endpoint: kafka-0
   ✓ NetworkPolicy kafka/kafka-broker selects the target: allows all namespaces on 9092
   ? active probe not run            Enter runs: DNS + TCP connect from the pod
   ```
-- **Two levels:** (1) static, read-only: Service → EndpointSlice → pod readiness → port match → NetworkPolicy evaluation (which policies select the target, does the source match). The owner's `kafka` namespace uses NetworkPolicies `[code: gitops]`, so this is not hypothetical. (2) active, on `Enter`: exec a one-liner in the source container if it has `nc`/`wget`/`curl`/bash `/dev/tcp`; otherwise offer D5 with a toolbox image.
+- **Two levels:** (1) static, read-only: Service → EndpointSlice → pod readiness → port match → NetworkPolicy evaluation (which policies select the target, does the source match). The owner's `kafka` namespace uses NetworkPolicies `[code: cluster manifests]`, so this is not hypothetical. (2) active, on `Enter`: exec a one-liner in the source container if it has `nc`/`wget`/`curl`/bash `/dev/tcp`; otherwise offer D5 with a toolbox image.
 - **Backend:** `reach(from, to, port) -> Check[]`; reads only. Active probe = existing `exec` with a fixed command, output parsed.
 - **Effort:** M static, +S active. **Risk:** NetworkPolicy semantics (and CNI-specific policies) are easy to get subtly wrong; label the static verdict "by standard NetworkPolicy rules" and let the active probe be the truth.
 - **Beats:** today this is five kubectl commands and a mental model.
@@ -147,7 +147,7 @@ Limits that shape this theme:
 ### D9. Trap — catch the next failure
 
 - **Pitch:** arm a workload; when it next restarts, fails a probe or gets a Warning, kns captures the evidence automatically.
-- **Flow:** `:trap` on a row → the activity panel shows `trap: collectors (armed 2h)`. On trigger: toast + an **incident bundle** saved locally: previous logs, the last N lines before death, events, pod YAML, metric samples (D8), the `:why` findings. `Enter` on the bundle opens it as a doc; `:trap list` is a tool view.
+- **Flow:** `:trap` on a row → the activity panel shows `trap: orders (armed 2h)`. On trigger: toast + an **incident bundle** saved locally: previous logs, the last N lines before death, events, pod YAML, metric samples (D8), the `:why` findings. `Enter` on the bundle opens it as a doc; `:trap list` is a tool view.
 - **Backend:** a watch on the pods of the target + `diagnose` + log tail; bundle = files under app data, secrets redacted (A1's redactor).
 - **Effort:** M. **Risk:** only works while kns runs; say so in the row (`armed while kns is open`).
 - **Beats:** intermittent crash loops are the classic "it was fine when I looked" problem; no desktop tool captures them unattended. The bundle is also exactly what an agent wants (theme 3).
@@ -163,10 +163,10 @@ Limits that shape this theme:
 
 ## Theme 2 — Local development against the cluster
 
-The owner's setup, which the examples use `[docs: home/docs/cluster.md; code: gitops]`:
+The example cluster these ideas were written against `[docs: cluster notes; code: cluster manifests]`:
 
-- Single-node k3s 1.35, Flux, Kafka (KRaft, PLAINTEXT), Schema Registry, kafka-ui, Postgres (pgvector) and memcached in `redm-mcp`, apps wired by env (`KAFKA_BOOTSTRAP_SERVERS`, `DATABASE_URL`, `envFrom` a Secret, many `secretKeyRef`s).
-- Kafka has two listeners: `INTERNAL` advertising `kafka.kafka.svc.cluster.local:9092` and `LOCAL` advertising `localhost:9094`, made for port-forwarding `[code: gitops apps/kafka/kafka.yaml]`. So a forward of 9092 connects and then fails on the advertised name; a forward of 9094 works **only on local port 9094**. A dev tool that knows this is worth more than a generic one.
+- Single-node k3s 1.35, Flux, Kafka (KRaft, PLAINTEXT), Schema Registry, kafka-ui, Postgres (pgvector) and memcached in `payments`, apps wired by env (`KAFKA_BOOTSTRAP_SERVERS`, `DATABASE_URL`, `envFrom` a Secret, many `secretKeyRef`s).
+- Kafka has two listeners: `INTERNAL` advertising `kafka.kafka.svc.cluster.local:9092` and `LOCAL` advertising `localhost:9094`, made for port-forwarding `[code: cluster manifests]`. So a forward of 9092 connects and then fails on the advertised name; a forward of 9094 works **only on local port 9094**. A dev tool that knows this is worth more than a generic one.
 
 What kube-rs + Tauri can do without admin rights on Windows and macOS:
 
@@ -193,9 +193,9 @@ What kube-rs + Tauri can do without admin rights on Windows and macOS:
 ### L2. Dev sets
 
 - **Pitch:** "bring up my dev environment" is one command.
-- **Flow:** `:dev` opens the picker (the `'` picker component with a `dev` group); `:dev up personlig`, `:dev down`. The activity panel's port-forward group gets a set header with start/stop-all (`x` on the header). `:dev save <name>` turns the forwards running right now into a set. Home view gets a "Dev sets" section. Optional auto-start at launch per set (ux §3.6 lists forward restore as P1 opt-in `[planned]`).
+- **Flow:** `:dev` opens the picker (the `'` picker component with a `dev` group); `:dev up shop`, `:dev down`. The activity panel's port-forward group gets a set header with start/stop-all (`x` on the header). `:dev save <name>` turns the forwards running right now into a set. Home view gets a "Dev sets" section. Optional auto-start at launch per set (ux §3.6 lists forward restore as P1 opt-in `[planned]`).
 - **Data:** `DevSet {id, name, context, forwards: [{target, remotePort, localPort, address, label}], rewrites: [{from, to}], env?: {workload, container}}` in `PersistedState`. Optionally also readable from a `kns.dev.yaml` in a project folder so a set lives with the repo (no secrets in it: only references).
-- **Example for this cluster:** set `personlig`: `svc/kafka 9094 → 9094` (pinned), `svc/schema-registry 8081 → 8081`, `svc/kafka-ui 8080 → 8080`; rewrite `kafka.kafka.svc.cluster.local:9092 → localhost:9094`.
+- **Example for this cluster:** set `shop`: `svc/kafka 9094 → 9094` (pinned), `svc/schema-registry 8081 → 8081`, `svc/kafka-ui 8080 → 8080`; rewrite `kafka.kafka.svc.cluster.local:9092 → localhost:9094`.
 - **Port conflicts:** `AddrInUse` exists as an error reason `[docs architecture]`. A pinned port that is taken fails loudly with "retry / pick another"; an unpinned one silently takes the next free port and the rewrite follows it.
 - **Backend:** none beyond L1; `start_forward` in a loop. **Effort:** S–M. **Risk:** low.
 - **Beats:** kftray does profiles as a separate tray app with JSON/Git sync `[web]`; kubefwd needs sudo `[web]`. Here sets sit next to the resources, share the keyboard model, and feed L4.
@@ -214,7 +214,7 @@ Ordered by how much I would build:
 - **Pitch:** pick a Deployment, get what you need to run it locally: its dependencies forwarded and its environment in a file, with cluster addresses pointing at the forwards.
 - **Flow:** `:dev from` (or `:env`) on a workload → a review screen (same shape as REVIEW):
   ```
-  personlig / deploy / collectors / env                         14 keys · 9 from secrets
+  shop / deploy / orders / env                         14 keys · 9 from secrets
   KEY                       SOURCE                     VALUE                                  →
   KAFKA_BOOTSTRAP_SERVERS   literal                    kafka.kafka.svc.cluster.local:9092     localhost:9094   (listener LOCAL)
   SCHEMA_REGISTRY_URL       literal                    http://schema-registry.kafka…:8081     http://localhost:8081
@@ -225,12 +225,12 @@ Ordered by how much I would build:
   Keys: `Space` include/exclude a key, `x` reveal one value (re-masks on blur, as secrets do today), `Enter` exports. Export targets: file (`.env`), clipboard as dotenv / PowerShell `$env:…` / `export …`.
 - **What it resolves:** `env` literals, `valueFrom` (ConfigMap key, Secret key, field refs where knowable), `envFrom` (ConfigMap, Secret), per container. Optionally mounted ConfigMap/Secret volumes written to a local folder.
 - **Dependency detection:** values are scanned for in-cluster addresses (`name.ns.svc[.cluster.local][:port]`, `name.ns:port`, same-namespace `name:port` that matches a Service). Each hit proposes a forward and a rewrite. That is how a dev set can be generated from a workload instead of typed.
-- **Kafka awareness:** if the target is a Kafka broker, kns reads the broker pod's `KAFKA_ADVERTISED_LISTENERS`. It warns when the forwarded port's listener advertises a name the laptop cannot reach, and suggests the listener that advertises `localhost:<port>` with that exact local port pinned. On this cluster that turns `…:9092` into `localhost:9094` automatically `[code: gitops]`.
+- **Kafka awareness:** if the target is a Kafka broker, kns reads the broker pod's `KAFKA_ADVERTISED_LISTENERS`. It warns when the forwarded port's listener advertises a name the laptop cannot reach, and suggests the listener that advertises `localhost:<port>` with that exact local port pinned. On this cluster that turns `…:9092` into `localhost:9094` automatically `[code: cluster manifests]`.
 - **Safety:**
   - Secret values are fetched and written **in Rust**; the webview receives masked rows and gets a value only on explicit reveal.
   - File export refuses a path inside a git work tree that is not ignored (`git check-ignore`), unless confirmed; file mode 0600 on macOS.
   - Clipboard export offers auto-clear after 60s. kns never persists values, only references.
-  - The activity panel records `exported 14 keys (9 secret) of deploy/collectors to <path>` — names, never values.
+  - The activity panel records `exported 14 keys (9 secret) of deploy/orders to <path>` — names, never values.
   - Protected context: tier 2 (type the workload name). Read-only mode does not block it (it is not a cluster write) but the confirm still applies.
 - **Backend:** `resolve_env(ref, container) -> EnvRow[]` (masked), `reveal_env(ref, container, key)`, `export_env(ref, container, keys, rewrites, target)`.
 - **Effort:** M. **Risk:** this is a secrets-to-disk feature; the guards above are the feature, not decoration.
@@ -251,7 +251,7 @@ Detection by container image and port (Postgres 5432, Redis 6379, memcached 1121
 ### L6. Reverse traffic and intercepts — honest assessment
 
 - **What real intercept tools need** `[web]`: mirrord starts a privileged agent pod and injects a library into the local process (no native Windows injection). Telepresence needs a cluster-side traffic manager and a local root daemon / Windows service. Neither fits "no admin, no cluster agent".
-- **What kns could do: preview route (P2, L effort).** A small unprivileged relay pod (kns-owned image) accepts connections in the cluster and relays them over a stream kns opened (port-forward to the relay's control port), to a local port. A **new** Service (and optionally Ingress host) points at the relay: `dev-collectors.personlig`. Existing objects are untouched, so Flux has nothing to revert. Use case: webhooks and callbacks hitting the laptop.
+- **What kns could do: preview route (P2, L effort).** A small unprivileged relay pod (kns-owned image) accepts connections in the cluster and relays them over a stream kns opened (port-forward to the relay's control port), to a local port. A **new** Service (and optionally Ingress host) points at the relay: `dev-orders.shop`. Existing objects are untouched, so Flux has nothing to revert. Use case: webhooks and callbacks hitting the laptop.
 - **True intercept (not recommended):** repoint an existing Service's selector at the relay. Flux reverts it at the next reconcile `[docs research §5]`, so it must go through the existing suspend offer in REVIEW, and it steals all traffic on a single-replica app. On a personal cluster that is survivable, but it is the riskiest thing in this document.
 - **Costs either way:** an image to publish and patch, a multiplexing protocol, crash cleanup (label + `activeDeadlineSeconds`), a write path with tiers.
 - **Cheap alternative:** if `mirrord` is installed (macOS/Linux/WSL), `:mirrord` on a pod copies or launches `mirrord exec --target pod/<name> -- …` in the OS terminal. S effort, zero new machinery.
@@ -295,7 +295,7 @@ Residual risk to state plainly: an agent that can read logs and also has web acc
 
 ### A2. kns as an MCP server (direction a — recommended first)
 
-- **Pitch:** an agent the owner already uses (Claude Code, started in the home repo `[docs: home AGENTS.md]`) can see what kns sees and ask for changes, and every change is approved in kns.
+- **Pitch:** an agent the owner already uses (Claude Code in a terminal) can see what kns sees and ask for changes, and every change is approved in kns.
 - **Why inside the app, not a standalone server:** the running app has the sessions, the caches, the UI state ("what is selected") and the confirm dialogs. A standalone stdio server would be one more kubeconfig-reading process with its own policy.
 - **Transport (decision):** Streamable HTTP served by the Rust backend on `127.0.0.1:<port>`, off by default (`:mcp on`).
   - The spec requires Origin validation (403 on a bad Origin), says local servers should bind to localhost only, and that servers should authenticate all connections `[web: spec 2026-07-28]`. kns does all three: Origin check, Host allowlist (loopback names only; a missing Host check was the rmcp DNS-rebinding advisory `[web]`), and a bearer token.
@@ -326,7 +326,7 @@ Residual risk to state plainly: an agent that can read logs and also has web acc
 - **Recommendation:** do not start with a chat pane. The owner already has an agent in the terminal; a second one inside kns adds key management, a renderer and a model-choice UI for little gain. Start with a one-shot.
 - **`:explain` (first step):** runs D1, sends the *findings and redacted evidence* (not raw objects) to a model, and shows the answer in a doc pane next to the `:why` pane. The deterministic findings stay visible beside the prose, so a wrong summary is easy to spot.
 - **Assistant pane (later):** a view kind `assistant` (one view per pane): transcript above, input below; linked to a source pane with the existing follow link, so "this" is that pane's cursor row. It uses the same tool layer and policy as A2 — one enforcement point, not two.
-- **Patches:** "propose a fix" opens the object in EDIT in a pane beside, buffer pre-filled, header label `AGENT DRAFT`. From there it is the normal flow: the user reads, `Ctrl/⌘+S` → REVIEW (server dry run) → `Enter`. The assistant has no way to press either key. For a Flux-managed object the assistant must say that the durable fix belongs in the gitops repo; if a local checkout path is configured it names the file, and never commits.
+- **Patches:** "propose a fix" opens the object in EDIT in a pane beside, buffer pre-filled, header label `AGENT DRAFT`. From there it is the normal flow: the user reads, `Ctrl/⌘+S` → REVIEW (server dry run) → `Enter`. The assistant has no way to press either key. For a Flux-managed object the assistant must say that the durable fix belongs in the GitOps source repository; if a local checkout path is configured it names the file, and never commits.
 - **Model access:** calls go out from Rust only (CSP unchanged `[code]`); API key in the OS keychain. Options: bring-your-own API key; a local model server on localhost; or no key at all by driving an installed agent CLI as a subprocess with only the kns MCP attached `[assumed feasible]`.
 - **Rendering:** model output is untrusted too: markdown through a renderer that builds DOM nodes (no `innerHTML`), no remote images, links shown as text and opened only by an explicit action.
 - **Effort:** S–M for `:explain`, L for the pane. **Risk:** cost and privacy of sending cluster data to a provider; per-context policy (principle 8) applies and the first call per context asks.
@@ -334,7 +334,7 @@ Residual risk to state plainly: an agent that can read logs and also has web acc
 ### A4. Hand-offs that tie the themes together (unscored: each is S on top of A2 and carries A2's risks)
 
 - **Incident bundle → agent:** a trap bundle (D9) or a context pack (A1) is exposed as an MCP resource (`kns://bundle/<id>`, `kns://selection`); with a client connected, "send to agent" is one key and the agent reads it by reference instead of through the clipboard.
-- **Agent → dev set:** an agent about to run tests can `propose_dev_set_up("personlig")`; the user approves in kns (each time, see A2) and the forwards from L2 come up. The agent gets `localhost:9094`, not a secret, but also whatever that port allows an unauthenticated client to do.
+- **Agent → dev set:** an agent about to run tests can `propose_dev_set_up("shop")`; the user approves in kns (each time, see A2) and the forwards from L2 come up. The agent gets `localhost:9094`, not a secret, but also whatever that port allows an unauthenticated client to do.
 - **Agent → your screen:** `show` (A2) during an explanation: the evidence opens beside what you are reading.
 
 ---

@@ -43,7 +43,7 @@ export function filterText(f: Filter): string {
   return f.mode === "re" ? `/${f.text}` : f.mode === "not" ? `/!${f.text}` : `-f ${f.text}`;
 }
 
-/** `pods · personlig · /web` */
+/** `pods · shop · /web` */
 export function favouriteSummary(fav: FavView): string {
   const parts = [fav.gvr.resource, typeof fav.namespace === "string" ? (fav.namespace === "*" ? "all" : fav.namespace) : "current"];
   for (const f of fav.filters) parts.push(filterText(f));

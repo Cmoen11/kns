@@ -26,7 +26,7 @@ function useStatus(): string | null {
   return useMemo(() => statusText(sets, running, forwards as Forward[]), [sets, running, forwards]);
 }
 
-/** Bottom row: `dev collectors-dev`, a click opens the picker. Nothing while no set is up. */
+/** Bottom row: `dev orders-dev`, a click opens the picker. Nothing while no set is up. */
 function DevIndicator() {
   const text = useStatus();
   if (!text) return null;

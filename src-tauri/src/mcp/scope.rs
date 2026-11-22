@@ -87,8 +87,8 @@ mod tests {
 
     #[test]
     fn allowlist_filters_and_denies_cluster_scoped() {
-        let s = Scope::new(Some(vec!["personlig".into(), "kns-spike".into()]));
-        assert!(s.allows(Some("personlig")));
+        let s = Scope::new(Some(vec!["shop".into(), "kns-spike".into()]));
+        assert!(s.allows(Some("shop")));
         assert!(!s.allows(Some("kafka")));
         assert!(!s.allows(None));
         assert_eq!(s.check("c", None, false).unwrap_err().code, "PolicyDenied");

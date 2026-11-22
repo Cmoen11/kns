@@ -10,7 +10,7 @@ import {
 const g = (resource: string, group = "", version = "v1"): Gvr => ({ group, version, resource });
 const pod: KubeTarget = { context: "default", gvr: g("pods"), namespace: "kns-spike", name: "web-1", container: "nginx" };
 const deploy: KubeTarget = { context: "default", gvr: g("deployments", "apps"), namespace: "kns-spike", name: "web" };
-const node: KubeTarget = { context: "default", gvr: g("nodes"), name: "vps-1" };
+const node: KubeTarget = { context: "default", gvr: g("nodes"), name: "node-1" };
 const ks: KubeTarget = { context: "default", gvr: g("kustomizations", "kustomize.toolkit.fluxcd.io", "v1"), namespace: "flux-system", name: "apps" };
 const NOW = "2026-11-22T10:00:00.000Z";
 
@@ -78,7 +78,7 @@ describe("kubectl templates", () => {
     expect(kubectlFor("res.logs", pod)).toBe("kubectl logs web-1 -c nginx --tail=200 -f --context default -n kns-spike");
     expect(kubectlFor("res.logs", deploy)).toBe("kubectl logs deployments/web --tail=200 -f --context default -n kns-spike");
     expect(kubectlFor("pod.shell", pod)).toBe("kubectl exec -it web-1 -c nginx --context default -n kns-spike -- sh");
-    expect(kubectlFor("node.cordon", node)).toBe("kubectl cordon vps-1 --context default");
+    expect(kubectlFor("node.cordon", node)).toBe("kubectl cordon node-1 --context default");
     expect(kubectlFor("flux.suspendResume", ks, { suspend: false })).toBe(
       `kubectl patch kustomizations.kustomize.toolkit.fluxcd.io apps --type=merge -p '{"spec":{"suspend":false}}' --context default -n flux-system`,
     );

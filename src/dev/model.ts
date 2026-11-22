@@ -93,7 +93,7 @@ export function draftUpdate(set: DevSet, spec: EnvSpec, name: string, autoStart:
   return { id: set.id, name, context: set.context, forwards: set.forwards, rewrites: set.rewrites, env: spec, autoStart, connSecrets: set.connSecrets };
 }
 
-/** A set name from a workload name: `collector-dev`. */
+/** A set name from a workload name: `orders-dev`. */
 export function suggestName(workload: string): string {
   const base = workload.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36);
   return `${base || "set"}-dev`;
@@ -170,7 +170,7 @@ export function secretKeysOf(report: EnvReport | null): string[] {
   return report ? report.rows.filter((r) => r.source === "secret").map((r) => r.key) : [];
 }
 
-/** `collectors-dev up · 3 forwards` for the status hook and the bottom row. */
+/** `orders-dev up · 3 forwards` for the status hook and the bottom row. */
 export function statusText(sets: readonly DevSet[], running: readonly string[], forwards: readonly Forward[]): string | null {
   const up = sets.filter((s) => running.includes(s.id));
   if (up.length === 0) return null;

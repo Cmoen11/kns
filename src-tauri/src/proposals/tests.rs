@@ -149,12 +149,12 @@ fn secrets_need_an_export_and_the_workload_name() {
     assert_eq!(s.approve(&p.id, secrets.clone(), &ok_check(), T0).unwrap_err().reason, "Invalid");
     s.resolve(&p.id, ProposalResolution::Rejected { reason: None }, T0).unwrap();
 
-    let export = payloads().remove(2); // envExport of deploy/collector
+    let export = payloads().remove(2); // envExport of deploy/orders
     let q = s.create("a", "default", export, None, T0 + 1).unwrap();
     s.claim(&q.id, T0 + 1).unwrap();
     let err = s.approve(&q.id, secrets.clone(), &ok_check(), T0 + 1).unwrap_err();
-    assert_eq!(err.message, "type \"collector\" to approve");
-    let typed = ApprovalChoices { typed: Some("collector".into()), ..secrets };
+    assert_eq!(err.message, "type \"orders\" to approve");
+    let typed = ApprovalChoices { typed: Some("orders".into()), ..secrets };
     s.approve(&q.id, typed, &ok_check(), T0 + 1).unwrap();
     let ticket = s.gate(&q.id, "export", LIVE.0, LIVE.1, T0 + 2).unwrap();
     assert_eq!(ticket.include_secrets(), ["DATABASE_URL".to_string()]);

@@ -16,7 +16,7 @@ const FORMATS: readonly { value: EnvFormat; label: string }[] = [
   { value: "posix", label: "POSIX shell (export KEY='value')" },
 ];
 
-/** `config · configmap/collector · 2 files → /config` */
+/** `config · configmap/orders · 2 files → /config` */
 export function volumeLabel(v: VolumeInfo): string {
   const what = `${v.source === "secret" ? "secret" : "configmap"}/${cleanUntrusted(v.object, 120)}`;
   const files = v.readable ? `${v.files.length} file${v.files.length === 1 ? "" : "s"}` : `not readable${v.message ? ` (${cleanUntrusted(v.message, 80)})` : ""}`;

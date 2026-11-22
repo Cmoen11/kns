@@ -1,5 +1,5 @@
 // Mock of FwdBackend (contract/fwd.ts). Owner B-fwd.
-// Services `kafka`, `schema-registry`, `kafka-ui` (namespace kafka) and `postgres` (redm-mcp) are
+// Services `kafka`, `schema-registry`, `kafka-ui` (namespace kafka) and `postgres` (payments) are
 // known in detail. A mock rollout (`restart`) of a workload puts its forwards in `waiting` for 2 s,
 // then they resolve to a new pod.
 import type { Forward, ForwardQuery, ForwardTarget, FwdBackend, NameProxyStatus, ObjRef, ServiceInfo } from "../types";
@@ -38,7 +38,7 @@ const SERVICES: Record<string, Omit<ServiceInfo, "ref">> = {
     // the pod carries `k9scli.io/port-forwards: kafka-ui::18080:8080` (B2): the F dialog preselects it
     hints: [{ container: "kafka-ui", remotePort: 80, localPort: 18080, auto: false }],
   },
-  "redm-mcp/postgres": {
+  "payments/postgres": {
     type: "ClusterIP",
     ports: [{ name: "postgres", port: 5432, targetPort: 5432, protocol: "TCP" }],
     selector: { app: "postgres" },
@@ -75,7 +75,7 @@ const extraObjects: Record<string, MockObject[]> = {
   }),
 };
 
-/** Feature mocks add the objects their flows need (B-dev: deploy/collector). */
+/** Feature mocks add the objects their flows need (B-dev: deploy/orders). */
 export function registerMockObjects(resource: string, objects: MockObject[]): void {
   extraObjects[resource] = [...(extraObjects[resource] ?? []), ...objects];
 }

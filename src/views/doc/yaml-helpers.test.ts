@@ -135,11 +135,11 @@ describe("secrets", () => {
   it("builds the manifest: edited values re-encoded, binary kept, identity kept", () => {
     const obj = {
       apiVersion: "v1", kind: "Secret", type: "kubernetes.io/tls",
-      metadata: { name: "db", namespace: "personlig", uid: "u", resourceVersion: "9", labels: { app: "db" }, managedFields: [] },
+      metadata: { name: "db", namespace: "shop", uid: "u", resourceVersion: "9", labels: { app: "db" }, managedFields: [] },
       data: { password: "b2xk", "tls.crt": "AAEC", gone: "eA==" },
     };
     const out = parse(secretManifest(obj, { password: "nytt ø" }, { password: "old", "tls.crt": null, gone: "x" })) as Record<string, unknown>;
-    expect(out.metadata).toEqual({ name: "db", namespace: "personlig", labels: { app: "db" } });
+    expect(out.metadata).toEqual({ name: "db", namespace: "shop", labels: { app: "db" } });
     expect(out.type).toBe("kubernetes.io/tls");
     expect(out.data).toEqual({ password: toBase64("nytt ø"), "tls.crt": "AAEC" });
     expect(atob(toBase64("abc"))).toBe("abc");

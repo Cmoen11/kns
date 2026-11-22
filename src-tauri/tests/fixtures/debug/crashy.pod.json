@@ -14,7 +14,7 @@
     "managedFields": [{ "manager": "kube-controller-manager" }]
   },
   "spec": {
-    "nodeName": "vps-1",
+    "nodeName": "node-1",
     "restartPolicy": "Always",
     "serviceAccountName": "default",
     "containers": [

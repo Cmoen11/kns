@@ -45,13 +45,13 @@ describe("recent tables", () => {
     focused: "b",
     mru: ["b", "a"],
     panes: {
-      a: { index: 1, history: [{ kind: "table", gvr: pods, namespace: "*" }, { kind: "table", gvr: svc, namespace: "personlig" }] },
-      b: { index: 2, history: [{ kind: "table", gvr: pods, namespace: "personlig" }, { kind: "doc" }, { kind: "home" }] },
+      a: { index: 1, history: [{ kind: "table", gvr: pods, namespace: "*" }, { kind: "table", gvr: svc, namespace: "shop" }] },
+      b: { index: 2, history: [{ kind: "table", gvr: pods, namespace: "shop" }, { kind: "doc" }, { kind: "home" }] },
     },
   };
 
   it("lists the focused pane first, newest first, without duplicates", () => {
-    expect(recentTables(ws).map((r) => `${r.gvr.resource}@${r.namespace}`)).toEqual(["pods@personlig", "services@personlig", "pods@*"]);
+    expect(recentTables(ws).map((r) => `${r.gvr.resource}@${r.namespace}`)).toEqual(["pods@shop", "services@shop", "pods@*"]);
   });
   it("honours the limit and an absent workspace", () => {
     expect(recentTables(ws, 1)).toHaveLength(1);

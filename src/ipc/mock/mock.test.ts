@@ -74,9 +74,9 @@ describe("mock proposals", () => {
   });
 
   it("expires a dev-set proposal whose set changed while shown", async () => {
-    const set = mockDevSet("ds-collectors-dev");
+    const set = mockDevSet("ds-orders-dev");
     expect(set).toBeDefined();
-    const p = mockPropose("agent-e", { kind: "devSetUp", devSet: "ds-collectors-dev", hash: set?.hash ?? "" });
+    const p = mockPropose("agent-e", { kind: "devSetUp", devSet: "ds-orders-dev", hash: set?.hash ?? "" });
     await mockBackend.proposalClaim(p.id);
     await expect(mockBackend.proposalApprove(p.id, { shownHash: "stale" })).rejects.toMatchObject({ reason: "NeedsApproval" });
     expect((await mockBackend.proposalsList()).find((x) => x.id === p.id)?.state).toBe("expired");
@@ -94,7 +94,7 @@ describe("mock proposals", () => {
   });
 
   it("cancels a client's waiting proposals when its token is revoked", async () => {
-    const p = mockPropose("agent-f", scaleOn("default", "bot"));
+    const p = mockPropose("agent-f", scaleOn("default", "checkout"));
     await mockBackend.mcpClientRevoke("agent-f");
     expect((await mockBackend.proposalsList()).find((x) => x.id === p.id)?.state).toBe("cancelled");
   });
@@ -102,9 +102,9 @@ describe("mock proposals", () => {
 
 describe("mock dev sets", () => {
   it("refuses an agent update of a human set and strips human-only fields", () => {
-    const human = mockDevSet("ds-personlig");
+    const human = mockDevSet("ds-shop");
     expect(human).toBeDefined();
-    const draft = { id: human?.id, name: "personlig", context: "default", forwards: [], rewrites: [], autoStart: true };
+    const draft = { id: human?.id, name: "shop", context: "default", forwards: [], rewrites: [], autoStart: true };
     expect(() => mockSaveDevSet(draft, { by: "agent", client: "claude-code", at: "now" })).toThrow(expect.objectContaining({ reason: "NotOwner" }) as Error);
     const { set } = mockSaveDevSet({ ...draft, id: undefined, name: "copy", connSecrets: [] }, { by: "agent", client: "claude-code", at: "now" });
     expect(set.autoStart).toBe(false);
@@ -113,11 +113,11 @@ describe("mock dev sets", () => {
   });
 
   it("refuses to start a set whose shown hash is stale", async () => {
-    await expect(mockBackend.devSetUp("ds-personlig", "stale")).rejects.toMatchObject({ reason: "NeedsApproval" });
-    const set = mockDevSet("ds-personlig");
-    const started = await mockBackend.devSetUp("ds-personlig", set?.hash ?? "");
+    await expect(mockBackend.devSetUp("ds-shop", "stale")).rejects.toMatchObject({ reason: "NeedsApproval" });
+    const set = mockDevSet("ds-shop");
+    const started = await mockBackend.devSetUp("ds-shop", set?.hash ?? "");
     expect(started.map((f) => f.localPort)).toEqual([9094, 15432]);
-    await mockBackend.devSetDown("ds-personlig");
+    await mockBackend.devSetDown("ds-shop");
   });
 
   it("checks the typed workload name of a protected context's export (like Rust)", async () => {

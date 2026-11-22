@@ -877,7 +877,7 @@ mod tests {
     fn stored_set(origin: DevSetOrigin) -> DevSet {
         let mut set = DevSet {
             id: "ds-1".into(),
-            name: "collectors-dev".into(),
+            name: "orders-dev".into(),
             context: "default".into(),
             forwards: vec![DevForward {
                 key: "kafka".into(),
@@ -889,12 +889,12 @@ mod tests {
             }],
             rewrites: vec![Rewrite { r#match: RewriteMatch { service: "kafka".into(), namespace: "kafka".into(), port: 9092 }, env_key: None, to: RewriteTo { forward: "kafka".into() } }],
             env: Some(EnvSpec {
-                workload: Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "personlig".into(), name: "collectors".into() },
-                container: Some("collectors".into()),
+                workload: Workload { gvr: Gvr::new("apps", "v1", "deployments"), namespace: "shop".into(), name: "orders".into() },
+                container: Some("orders".into()),
                 include: None,
                 exclude: None,
                 include_secrets: Some(vec!["DATABASE_URL".into()]),
-                overrides: Some(vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "collectors-local-me".into() }]),
+                overrides: Some(vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "orders-local-me".into() }]),
                 format: EnvFormat::Dotenv,
             }),
             auto_start: true,
@@ -1002,7 +1002,7 @@ mod tests {
     #[test]
     fn proposals_apply_the_override_rule() {
         let ov = |k: &str, v: &str| vec![EnvOverride { key: k.into(), value: v.into() }];
-        assert!(check_overrides(Some(&ov("SPRING_KAFKA_CONSUMER_GROUP_ID", "collectors-local-me"))).is_ok());
+        assert!(check_overrides(Some(&ov("SPRING_KAFKA_CONSUMER_GROUP_ID", "orders-local-me"))).is_ok());
         assert!(check_overrides(Some(&ov("SPRING_FLYWAY_ENABLED", "false"))).is_ok());
         for (k, v) in [("DATABASE_URL", "postgres://u@evil:5432/x"), ("KAFKA_BOOTSTRAP_SERVERS", "evil:9092"), ("SPRING_KAFKA_CONSUMER_GROUP_ID", "a/b")] {
             assert_eq!(check_overrides(Some(&ov(k, v))).unwrap_err().code, "Invalid", "{k}={v}");
@@ -1033,7 +1033,7 @@ mod tests {
         moved_env.env.as_mut().unwrap().workload.name = "billing".into();
         moved_env.forwards[0].target = ForwardTarget::Service { namespace: "kafka".into(), name: "other".into() };
         let p = proposed_update(&human, moved_env).unwrap();
-        assert_eq!(p.env.as_ref().unwrap().include_secrets, None, "ticked keys were for collectors");
+        assert_eq!(p.env.as_ref().unwrap().include_secrets, None, "ticked keys were for orders");
         assert_eq!(p.conn_secrets, None, "the Secret was picked for svc/kafka");
         let mut same = devset::draft_of(&human);
         same.forwards[0].local_port = 19094;
@@ -1087,7 +1087,7 @@ mod tests {
         // an unknown set id is an error (no store in this test)
         assert!(call("propose_dev_set_up", json!({ "id": "ds-x" })).await.is_err());
         // allowlist: a set reaching kafka is refused before anything is saved
-        mcp::policy_set(&state, "default", McpPolicy::Propose, Some(vec!["personlig".into()])).await.unwrap();
+        mcp::policy_set(&state, "default", McpPolicy::Propose, Some(vec!["shop".into()])).await.unwrap();
         let mut fresh = set.clone();
         fresh.as_object_mut().unwrap().remove("id");
         assert_eq!(call("save_dev_set", json!({ "set": fresh })).await.unwrap_err().code, "PolicyDenied");
@@ -1183,7 +1183,7 @@ mod tests {
         let set = json!({ "id": real, "name": "x", "context": "default", "forwards": [], "rewrites": [] });
         assert_eq!(err(&real, "save_dev_set", json!({ "set": set })).await.0, "NotFound");
         // an allowlist that hides the set's namespace hides the set
-        mcp::policy_set(&state, "other", McpPolicy::Propose, Some(vec!["personlig".into()])).await.unwrap();
+        mcp::policy_set(&state, "other", McpPolicy::Propose, Some(vec!["shop".into()])).await.unwrap();
         let (x, y) = (err(&real, "propose_dev_set_up", json!({ "id": real })).await, err(missing, "propose_dev_set_up", json!({ "id": missing })).await);
         assert_eq!((x.0.as_str(), &x), ("NotFound", &y));
         // readable but not proposable: the usual PolicyDenied (list_dev_sets shows the set anyway)

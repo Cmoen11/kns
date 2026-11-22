@@ -1,6 +1,6 @@
 // Mock of DevBackend (contract/dev.ts). Owner B-dev.
-// Seeds: a human, approved set `personlig` and an agent-authored, unapproved set `collectors-dev`.
-// deploy/collector in personlig has 14 env keys (9 from secrets), 3 dependencies (kafka with a LOCAL
+// Seeds: a human, approved set `shop` and an agent-authored, unapproved set `orders-dev`.
+// deploy/orders in shop has 14 env keys (9 from secrets), 3 dependencies (kafka with a LOCAL
 // listener, schema-registry, postgres) and one side effect (the consumer group).
 import type {
   ConnCopyResult, ConnInfo, ConnMemory, DevBackend, DevForward, DevSet, DevSetDraft, DevSetFailure, EnvExportResult, ExportConfirm, EnvReport, EnvRow, EnvSpec, Forward, ObjRef,
@@ -12,7 +12,7 @@ import { mockServiceInfo, mockStartForward, registerMockObjects } from "./fwd";
 import { delay, fail, mockContextFlags, mockForwards, mockHash, mockId, nowIso } from "./shared";
 
 const DEPLOY = { group: "apps", version: "v1", resource: "deployments" };
-registerMockObjects("deployments", [{ namespace: "personlig", name: "collector", cells: ["1/1", 1, 1, "12d"] }]);
+registerMockObjects("deployments", [{ namespace: "shop", name: "orders", cells: ["1/1", 1, 1, "12d"] }]);
 
 /** sha256 stand-in over everything except name, updatedAt, origin, approvedHash, hash, approvedSnapshot. */
 export function devSetHash(set: Omit<DevSet, "hash" | "updatedAt"> | DevSet): string {
@@ -23,16 +23,16 @@ export function devSetHash(set: Omit<DevSet, "hash" | "updatedAt"> | DevSet): st
 
 const kafkaFwd: DevForward = { key: "kafka", target: { kind: "service", namespace: "kafka", name: "kafka" }, remotePort: 9094, localPort: 9094, pin: true, label: "kafka" };
 const registryFwd: DevForward = { key: "schema-registry", target: { kind: "service", namespace: "kafka", name: "schema-registry" }, remotePort: 8081, localPort: 18081, pin: true };
-const postgresFwd: DevForward = { key: "postgres", target: { kind: "service", namespace: "redm-mcp", name: "postgres" }, remotePort: 5432, localPort: 15432, pin: true };
+const postgresFwd: DevForward = { key: "postgres", target: { kind: "service", namespace: "payments", name: "postgres" }, remotePort: 5432, localPort: 15432, pin: true };
 const rewrites: Rewrite[] = [
   { match: { service: "kafka", namespace: "kafka", port: 9092 }, to: { forward: "kafka" } },
   { match: { service: "schema-registry", namespace: "kafka", port: 8081 }, to: { forward: "schema-registry" } },
-  { match: { service: "postgres", namespace: "redm-mcp", port: 5432 }, to: { forward: "postgres" } },
+  { match: { service: "postgres", namespace: "payments", port: 5432 }, to: { forward: "postgres" } },
 ];
-const collectorEnv: EnvSpec = {
-  workload: { gvr: DEPLOY, namespace: "personlig", name: "collector" },
-  container: "collector",
-  overrides: [{ key: "SPRING_KAFKA_CONSUMER_GROUP_ID", value: "collector-local-me" }],
+const ordersEnv: EnvSpec = {
+  workload: { gvr: DEPLOY, namespace: "shop", name: "orders" },
+  container: "orders",
+  overrides: [{ key: "SPRING_KAFKA_CONSUMER_GROUP_ID", value: "orders-local-me" }],
   format: "dotenv",
 };
 
@@ -46,9 +46,9 @@ function seal(set: Omit<DevSet, "hash">, approved: boolean): DevSet {
 
 const sets = new Map<string, DevSet>();
 for (const s of [
-  seal({ id: "ds-personlig", name: "personlig", context: "default", forwards: [kafkaFwd, postgresFwd], rewrites: [rewrites[0], rewrites[2]], autoStart: false, origin: { by: "user" }, updatedAt: nowIso() }, true),
+  seal({ id: "ds-shop", name: "shop", context: "default", forwards: [kafkaFwd, postgresFwd], rewrites: [rewrites[0], rewrites[2]], autoStart: false, origin: { by: "user" }, updatedAt: nowIso() }, true),
   seal(
-    { id: "ds-collectors-dev", name: "collectors-dev", context: "default", forwards: [kafkaFwd, registryFwd, postgresFwd], rewrites, env: collectorEnv, autoStart: false, origin: { by: "agent", client: "claude-code", at: nowIso() }, updatedAt: nowIso() },
+    { id: "ds-orders-dev", name: "orders-dev", context: "default", forwards: [kafkaFwd, registryFwd, postgresFwd], rewrites, env: ordersEnv, autoStart: false, origin: { by: "agent", client: "claude-code", at: nowIso() }, updatedAt: nowIso() },
     false,
   ),
 ]) {
@@ -92,33 +92,33 @@ export function mockDevSet(id: string): DevSet | undefined {
 
 const secret = (key: string, from: string, hits: EnvRow["hits"] = []): EnvRow => ({ key, source: "secret", from, masked: true, hits });
 
-function collectorReport(): EnvReport {
+function ordersReport(): EnvReport {
   return {
-    container: "collector",
-    containers: ["collector"],
+    container: "orders",
+    containers: ["orders"],
     rows: [
       { key: "KAFKA_BOOTSTRAP_SERVERS", source: "literal", value: "kafka.kafka.svc.cluster.local:9092", masked: false, hits: [{ service: "kafka", namespace: "kafka", port: 9092, span: [0, 34] }] },
-      { key: "SCHEMA_REGISTRY_URL", source: "configMap", from: "configmap/collector:SCHEMA_REGISTRY_URL", value: "http://schema-registry.kafka:8081", masked: false, hits: [{ service: "schema-registry", namespace: "kafka", port: 8081, span: [7, 33] }] },
-      { key: "SPRING_KAFKA_CONSUMER_GROUP_ID", source: "literal", value: "collector", masked: false, hits: [] },
-      { key: "LOG_LEVEL", source: "configMap", from: "configmap/collector", value: "info", masked: false, hits: [] },
+      { key: "SCHEMA_REGISTRY_URL", source: "configMap", from: "configmap/orders:SCHEMA_REGISTRY_URL", value: "http://schema-registry.kafka:8081", masked: false, hits: [{ service: "schema-registry", namespace: "kafka", port: 8081, span: [7, 33] }] },
+      { key: "SPRING_KAFKA_CONSUMER_GROUP_ID", source: "literal", value: "orders", masked: false, hits: [] },
+      { key: "LOG_LEVEL", source: "configMap", from: "configmap/orders", value: "info", masked: false, hits: [] },
       { key: "JAVA_OPTS", source: "literal", value: "-Xmx256m", masked: false, hits: [] },
-      secret("DATABASE_URL", "secret/collector:DATABASE_URL", [{ service: "postgres", namespace: "redm-mcp", port: 5432 }]),
-      secret("API_PASSWORD", "secret/collector:API_PASSWORD"),
-      secret("DB_USER", "secret/collector-db:username"),
-      secret("DB_PASSWORD", "secret/collector-db:password"),
-      secret("FORTUM_API_KEY", "secret/collector-keys:FORTUM_API_KEY"),
-      secret("FLYTPASS_TOKEN", "secret/collector-keys:FLYTPASS_TOKEN"),
-      secret("VW_CLIENT_SECRET", "secret/collector-keys:VW_CLIENT_SECRET"),
-      secret("OWM_API_KEY", "secret/collector-keys:OWM_API_KEY"),
-      secret("ZAPTEC_PASSWORD", "secret/collector-keys:ZAPTEC_PASSWORD"),
+      secret("DATABASE_URL", "secret/orders:DATABASE_URL", [{ service: "postgres", namespace: "payments", port: 5432 }]),
+      secret("API_PASSWORD", "secret/orders:API_PASSWORD"),
+      secret("DB_USER", "secret/orders-db:username"),
+      secret("DB_PASSWORD", "secret/orders-db:password"),
+      secret("PRICING_API_KEY", "secret/orders-keys:PRICING_API_KEY"),
+      secret("SHIPPING_TOKEN", "secret/orders-keys:SHIPPING_TOKEN"),
+      secret("VW_CLIENT_SECRET", "secret/orders-keys:VW_CLIENT_SECRET"),
+      secret("OWM_API_KEY", "secret/orders-keys:OWM_API_KEY"),
+      secret("PAYMENT_PASSWORD", "secret/orders-keys:PAYMENT_PASSWORD"),
     ],
     deps: [
       { service: svc("kafka", "kafka"), port: 9092, kind: "kafka", ready: true, suggestedForward: kafkaFwd, suggestedRewrite: rewrites[0], notes: ["advertised as kafka.kafka.svc.cluster.local:9092; use listener LOCAL, pinned 9094"] },
       { service: svc("kafka", "schema-registry"), port: 8081, kind: "schemaRegistry", ready: true, suggestedForward: registryFwd, suggestedRewrite: rewrites[1], notes: [] },
-      { service: svc("redm-mcp", "postgres"), port: 5432, kind: "postgres", ready: true, suggestedForward: postgresFwd, suggestedRewrite: rewrites[2], notes: [] },
+      { service: svc("payments", "postgres"), port: 5432, kind: "postgres", ready: true, suggestedForward: postgresFwd, suggestedRewrite: rewrites[2], notes: [] },
     ],
-    warnings: ["SPRING_KAFKA_CONSUMER_GROUP_ID=collector: a local run joins the in-cluster consumer group; override suggested (collector-local-me)"],
-    overrides: [{ key: "SPRING_KAFKA_CONSUMER_GROUP_ID", value: "collector-local-me" }],
+    warnings: ["SPRING_KAFKA_CONSUMER_GROUP_ID=orders: a local run joins the in-cluster consumer group; override suggested (orders-local-me)"],
+    overrides: [{ key: "SPRING_KAFKA_CONSUMER_GROUP_ID", value: "orders-local-me" }],
     redactions: { count: 0, byRule: {} },
   };
 }
@@ -146,7 +146,7 @@ function svc(namespace: string, name: string): ObjRef {
 }
 
 const reportFor = (ref: { name: string; namespace?: string }, container?: string): EnvReport =>
-  ref.name === "collector" ? collectorReport() : otherReport({ context: "default", gvr: DEPLOY, name: ref.name, namespace: ref.namespace }, container);
+  ref.name === "orders" ? ordersReport() : otherReport({ context: "default", gvr: DEPLOY, name: ref.name, namespace: ref.namespace }, container);
 
 /** Keys and secret keys an export of `spec` writes (the mock's export_entries). */
 function exportCounts(spec: EnvSpec): { keys: number; secretKeys: number } {
@@ -174,13 +174,13 @@ const exportResult = (keys: number, secretKeys: number, extra: Partial<EnvExport
 
 /** Secrets per namespace (only key names leave "Rust"); the values feed the mock connection string. */
 const MOCK_SECRETS: Record<string, { name: string; type: string; data: Record<string, string> }[]> = {
-  "redm-mcp": [
-    { name: "postgres", type: "Opaque", data: { DATABASE_URL: "postgres://app:s3cr3t-value@postgres.redm-mcp.svc:5432/app?sslmode=disable", PASSWORD: "s3cr3t-value", USERNAME: "app" } },
+  "payments": [
+    { name: "postgres", type: "Opaque", data: { DATABASE_URL: "postgres://app:s3cr3t-value@postgres.payments.svc:5432/app?sslmode=disable", PASSWORD: "s3cr3t-value", USERNAME: "app" } },
   ],
-  kafka: [{ name: "kafka-user", type: "Opaque", data: { password: "s3cr3t-value", username: "collector" } }],
-  personlig: [
-    { name: "collector", type: "Opaque", data: { DATABASE_URL: "postgres://app:s3cr3t-value@postgres.redm-mcp.svc:5432/app", API_PASSWORD: "s3cr3t-value" } },
-    { name: "collector-db", type: "Opaque", data: { username: "app", password: "s3cr3t-value" } },
+  kafka: [{ name: "kafka-user", type: "Opaque", data: { password: "s3cr3t-value", username: "orders" } }],
+  shop: [
+    { name: "orders", type: "Opaque", data: { DATABASE_URL: "postgres://app:s3cr3t-value@postgres.payments.svc:5432/app", API_PASSWORD: "s3cr3t-value" } },
+    { name: "orders-db", type: "Opaque", data: { username: "app", password: "s3cr3t-value" } },
   ],
 };
 const secretsIn = (ns: string) => MOCK_SECRETS[ns] ?? [{ name: `${ns}-creds`, type: "Opaque", data: { username: "app", password: "s3cr3t-value" } }];
@@ -237,13 +237,13 @@ function mockConnPreview(kind: ServiceKind, host: string, port: number, value: s
   return scheme ? `${scheme}://•••:•••@${host}:${port}/` : `•••:•••@${host}:${port}`;
 }
 
-/** Volumes of a workload's container; deploy/collector mounts a ConfigMap and two Secrets (one unreadable). */
+/** Volumes of a workload's container; deploy/orders mounts a ConfigMap and two Secrets (one unreadable). */
 function mockVolumes(ref: ObjRef): VolumeInfo[] {
-  if (ref.name === "collector") {
+  if (ref.name === "orders") {
     return [
-      { id: "config", source: "configMap", object: "collector", mountPath: "/config", files: ["application.yaml", "logback.xml"], readable: true },
-      { id: "db", source: "secret", object: "collector-db", mountPath: "/run/secrets/db", files: ["username", "password"], readable: true },
-      { id: "keys", source: "secret", object: "collector-keys", mountPath: "/run/secrets/keys", files: [], readable: false, message: "Forbidden" },
+      { id: "config", source: "configMap", object: "orders", mountPath: "/config", files: ["application.yaml", "logback.xml"], readable: true },
+      { id: "db", source: "secret", object: "orders-db", mountPath: "/run/secrets/db", files: ["username", "password"], readable: true },
+      { id: "keys", source: "secret", object: "orders-keys", mountPath: "/run/secrets/keys", files: [], readable: false, message: "Forbidden" },
     ];
   }
   return [{ id: "config", source: "configMap", object: ref.name, mountPath: "/etc/config", files: ["config.yaml"], readable: true }];
@@ -437,7 +437,7 @@ export const devMock: DevBackend = {
     return delay(undefined);
   },
   envResolve: (ref, container) => delay(reportFor(ref, container), 120),
-  envReveal: (_ref, _container, key) => delay(key === "DATABASE_URL" ? "postgres://app:s3cr3t-value@postgres.redm-mcp.svc:5432/app" : "s3cr3t-value"),
+  envReveal: (_ref, _container, key) => delay(key === "DATABASE_URL" ? "postgres://app:s3cr3t-value@postgres.payments.svc:5432/app" : "s3cr3t-value"),
   envExport: async (req) => {
     const set = req.devSet ? sets.get(req.devSet) : undefined;
     const spec = req.spec ?? set?.env;

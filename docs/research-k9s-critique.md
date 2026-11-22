@@ -172,4 +172,4 @@ Weighted for one user on k3s with Flux. Several TUI features turn into ordinary 
 - Popeye: skip; it is dead upstream.
 - Mouse config, vim key parity beyond basics, cow.
 
-Source checkout used: `C:\Users\cmoen\AppData\Local\Temp\claude\9a61a875f9957631\61bd949c-912d-4a5f-a405-eb9d524e1cd1\scratchpad\k9s-src`
+Source checkout used: a temporary local clone of the k9s repository

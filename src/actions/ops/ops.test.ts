@@ -183,7 +183,7 @@ describe("bulk runner", () => {
 });
 
 describe("RBAC cache", () => {
-  const key: AccessKey = { context: "default", verb: "delete", group: "", version: "v1", resource: "pods", namespace: "personlig" };
+  const key: AccessKey = { context: "default", verb: "delete", group: "", version: "v1", resource: "pods", namespace: "shop" };
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
   it("is advisory while unknown, asks once and then answers from the cache", async () => {
@@ -237,7 +237,7 @@ describe("RBAC cache", () => {
     cache.check({ ...key, verb: "patch", subresource: "scale" });
     cache.check({ ...key, namespace: "other" });
     await flush();
-    expect(seen).toEqual(["delete::personlig", "patch:scale:personlig", "delete::other"]);
+    expect(seen).toEqual(["delete::shop", "patch:scale:shop", "delete::other"]);
     expect(cache.check({ ...key, verb: "patch", subresource: "scale" })).toBeUndefined();
     expect(cache.size()).toBe(2);
   });
@@ -247,7 +247,7 @@ describe("re-apply", () => {
   it("strips what the server owns", () => {
     const out = cleanForReapply(
       [
-        "apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: cfg", "  namespace: personlig", "  uid: abc",
+        "apiVersion: v1", "kind: ConfigMap", "metadata:", "  name: cfg", "  namespace: shop", "  uid: abc",
         "  resourceVersion: '12'", "  creationTimestamp: 2026-01-01T00:00:00Z", "  labels:", "    app: web", "data:", "  a: b", "status:", "  x: 1",
       ].join("\n"),
     );

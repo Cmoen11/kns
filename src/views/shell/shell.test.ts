@@ -221,7 +221,7 @@ describe("forward listings", () => {
     const svc = f("a", { target: { kind: "service", namespace: "kafka", name: "kafka" }, resolvedPod: "kafka-0", remotePort: "local", resolvedPort: 9094 });
     expect(targetText(svc)).toBe("svc/kafka → kafka-0");
     expect(targetText({ ...svc, status: "waiting", resolvedPod: undefined })).toBe("svc/kafka → waiting");
-    expect(targetText(f("b", { target: { kind: "workload", gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "p", name: "collector" }, resolvedPod: "collector-1" }))).toBe("deploy/collector → collector-1");
+    expect(targetText(f("b", { target: { kind: "workload", gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "p", name: "orders" }, resolvedPod: "orders-1" }))).toBe("deploy/orders → orders-1");
     expect(targetText(f("c"))).toBe("pod/web");
     expect(remoteText(svc)).toBe("local (9094)");
     expect(remoteText(f("d"))).toBe("80");

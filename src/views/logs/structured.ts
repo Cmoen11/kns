@@ -43,7 +43,7 @@ const INLINE_VALUE_MAX = 80;
 const LEVEL_WIDTH = 5;
 
 export interface Display {
-  /** one line: `WARN  slow query  table=charge_sessions` */
+  /** one line: `WARN  slow query  table=orders` */
   text: string;
   /** tones for buildSegments: fields muted, a quiet level muted */
   spans: AnsiSpan[];

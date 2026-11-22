@@ -1111,11 +1111,11 @@ mod tests {
     /// §6.6 f: the typed confirmation is compared in Rust.
     #[test]
     fn typed_confirm_is_checked_in_rust() {
-        assert!(confirm_text_ok("collector", Some("collector")));
-        assert!(confirm_text_ok("collector", Some(" collector ")));
-        assert!(!confirm_text_ok("collector", Some("Collector")));
-        assert!(!confirm_text_ok("collector", Some("")));
-        assert!(!confirm_text_ok("collector", None));
+        assert!(confirm_text_ok("orders", Some("orders")));
+        assert!(confirm_text_ok("orders", Some(" orders ")));
+        assert!(!confirm_text_ok("orders", Some("Orders")));
+        assert!(!confirm_text_ok("orders", Some("")));
+        assert!(!confirm_text_ok("orders", None));
     }
 
     /// §6.6 open item: a protected context's export needs the typed workload name, in Rust.
@@ -1138,7 +1138,7 @@ mod tests {
 
     const SECRET: &str = "s3cr3t-pw-value";
 
-    /// The envdemo / collector shape: literals, envFrom ConfigMap, secretKeyRef, envFrom secret, fields.
+    /// The envdemo / orders shape: literals, envFrom ConfigMap, secretKeyRef, envFrom secret, fields.
     fn container() -> Json {
         json!({
             "name": "app",
@@ -1227,12 +1227,12 @@ mod tests {
         r.push(RawEnv { key: "SPRING_FLYWAY_ENABLED".into(), source: EnvSource::Literal, from: None, value: Some("true".into()) });
         r.push(RawEnv { key: "DB_MIGRATE".into(), source: EnvSource::Literal, from: None, value: Some("false".into()) });
         r.push(RawEnv { key: "CONSUMER_GROUP_TOKEN".into(), source: EnvSource::Literal, from: None, value: Some(SECRET.into()) });
-        let (warnings, overrides) = side_effects(&r, "cmoen");
-        assert!(warnings.iter().any(|w| w.contains("KAFKA_CONSUMER_GROUP_ID=envdemo") && w.contains("envdemo-local-cmoen")));
+        let (warnings, overrides) = side_effects(&r, "dev");
+        assert!(warnings.iter().any(|w| w.contains("KAFKA_CONSUMER_GROUP_ID=envdemo") && w.contains("envdemo-local-dev")));
         assert!(warnings.iter().any(|w| w.starts_with("STREAMS_APPLICATION_ID:")));
         assert!(warnings.iter().any(|w| w.starts_with("SPRING_FLYWAY_ENABLED")));
         assert!(!warnings.iter().any(|w| w.starts_with("DB_MIGRATE")), "already off");
-        assert!(overrides.contains(&EnvOverride { key: "KAFKA_CONSUMER_GROUP_ID".into(), value: "envdemo-local-cmoen".into() }));
+        assert!(overrides.contains(&EnvOverride { key: "KAFKA_CONSUMER_GROUP_ID".into(), value: "envdemo-local-dev".into() }));
         assert!(overrides.contains(&EnvOverride { key: "SPRING_FLYWAY_ENABLED".into(), value: "false".into() }));
         let all = format!("{warnings:?}{overrides:?}");
         assert!(!all.contains(SECRET), "mustNotContain");
@@ -1270,11 +1270,11 @@ mod tests {
             ports: vec![ServicePort { name: None, port: 5432, target_port: PortRef::Number(5432), protocol: "TCP".into(), app_protocol: None }],
             ..kafka_info(false)
         };
-        let (f, _, notes) = suggest("postgres", "redm-mcp", 5432, Some(&pg), &[]);
+        let (f, _, notes) = suggest("postgres", "payments", 5432, Some(&pg), &[]);
         assert_eq!((f.local_port, f.pin), (25432, true));
         assert!(notes[0].contains("k9scli.io"), "{notes:?}");
         let low = ServiceInfo { hints: Some(vec![hint(5432, 80)]), ..pg };
-        assert_eq!(suggest("postgres", "redm-mcp", 5432, Some(&low), &[]).0.local_port, 15432, "below 1024: ignored");
+        assert_eq!(suggest("postgres", "payments", 5432, Some(&low), &[]).0.local_port, 15432, "below 1024: ignored");
         let kafka = ServiceInfo { hints: Some(vec![hint(9092, 29092)]), ..kafka_info(true) };
         assert_eq!(suggest("kafka", "kafka", 9092, Some(&kafka), &[]).0.local_port, 9094, "the LOCAL listener wins");
     }
@@ -1288,11 +1288,11 @@ mod tests {
         let (f, _, notes) = suggest("kafka", "kafka", 9092, Some(&kafka_info(false)), &[]);
         assert_eq!(f.local_port, 19092);
         assert!(notes[0].contains("Add a listener advertising localhost:19092"));
-        let (pg, _, _) = suggest("postgres", "redm-mcp", 5432, None, &[]);
+        let (pg, _, _) = suggest("postgres", "payments", 5432, None, &[]);
         assert_eq!((pg.local_port, pg.key.as_str()), (15432, "postgres"));
         assert_eq!(offset_port(80), 10080);
         assert_eq!(offset_port(60000), 60000);
-        assert_eq!(forward_key("postgres", "redm-mcp", &["postgres".into()]), "postgres-redm-mcp");
+        assert_eq!(forward_key("postgres", "payments", &["postgres".into()]), "postgres-payments");
         assert_eq!(forward_key("Kafka_UI", "kafka", &[]), "kafka-ui");
     }
 

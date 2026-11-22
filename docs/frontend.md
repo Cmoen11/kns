@@ -179,7 +179,7 @@ Settings: `useSettings((s) => s.rowHeight)`, `getSettings()`, `setSettings({ the
 ```ts
 const r = await confirm({
   tier: 2, title: "Delete deployment", typeToConfirm: "web", delete: true,
-  facts: objectFacts({ kind: "Deployment", name: "web", namespace: "personlig", context: "default" }),
+  facts: objectFacts({ kind: "Deployment", name: "web", namespace: "shop", context: "default" }),
 });
 if (r) await backend.deleteObject(ref, { propagation: r.propagation, gracePeriodSeconds: r.force ? 0 : undefined });
 
