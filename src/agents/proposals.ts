@@ -2,7 +2,7 @@
 // every `proposals` backend event (events are hints, not state). New pending proposals raise a
 // toast; nothing opens by itself and nothing takes focus. No timers.
 import { useSyncExternalStore } from "react";
-import { backend, toast } from "../foundation";
+import { backend, recordAction, toast } from "../foundation";
 import type { Proposal } from "../ipc/types";
 import { devSetById } from "../dev/store";
 import { cleanUntrusted } from "../ui/untrusted";
@@ -45,6 +45,8 @@ export function refreshProposals(): Promise<void> {
         toast({ kind: "warn", text: `${cleanUntrusted(p.client, 40)} asks to ${askText(p.payload, setName)} · leader y or "agent" in the bottom row to review` });
       }
       for (const p of finished(list, next)) {
+        // the action log: every outcome, also the ones this window reviewed (text built from Rust's result, never values)
+        recordAction({ text: `${cleanUntrusted(p.client, 40)}: ${resultText(p, setName)}`, state: p.state === "approved" ? "ok" : p.state === "failed" ? "error" : "info", context: p.context, write: p.state === "approved", target: { kind: "view", view: "agents" } });
         if (quiet.delete(p.id)) continue;
         toast({ kind: p.state === "approved" ? "ok" : "info", text: resultText(p, setName) });
       }

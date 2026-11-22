@@ -11,6 +11,7 @@ import { register as hub } from "./hub";
 import { register as pack } from "./pack";
 import { register as palette } from "./palette";
 import { register as sidepanels } from "./sidepanels";
+import { register as status } from "./status";
 import { register as table } from "./table";
 import { register as doc } from "./views/doc";
 import { register as logs } from "./views/logs";
@@ -28,6 +29,8 @@ export function registerFeatures(): void {
   ops();
   // after shell(): its bottom-row "pf" indicator is replaced by the activity count
   sidepanels();
+  // status colours: namespace health, the titlebar summary, the action log's central hooks
+  status();
   // feature foundation (docs/plan-features.md §2.8): stub register()s with placeholder views
   text();
   dev();

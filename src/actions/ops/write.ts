@@ -3,6 +3,7 @@
 // Undo closures are writes too and come back through the same gate.
 import type { ObjRef } from "../../ipc/types";
 import { backend, toast } from "../../foundation";
+import { recordAction } from "../../store/actionlog";
 import { beginOperation, describeOperation, endOperation, stepOperation } from "../../store/operations";
 import { contextFlags } from "../../store/settings";
 import { ask, type AskOptions, type AskResult } from "./ask";
@@ -89,6 +90,8 @@ export async function confirmWrite(t: Targets, spec: ConfirmSpec): Promise<AskRe
 
 /** the operations-log entry of a result list, so report() can put the result line on it */
 const operationOf = new WeakMap<readonly ItemResult<ObjRef, unknown>[], number>();
+/** the imperative verb of a result list ("scale"), for the action log's failure line */
+const verbOf = new WeakMap<readonly ItemResult<ObjRef, unknown>[], string>();
 
 /**
  * Runs `fn` on every target (6 at a time) and returns one result per item. The run shows in the
@@ -110,6 +113,7 @@ export async function runOn<R>(t: Targets, fn: (ref: ObjRef) => Promise<R>, opts
   });
   endOperation(op);
   operationOf.set(results, op);
+  if (opts.verb) verbOf.set(results, opts.verb);
   return results;
 }
 
@@ -118,12 +122,13 @@ export function report(
   done: string,
   t: Targets,
   results: readonly ItemResult<ObjRef, unknown>[],
-  opts: { detail?: string; undo?: () => void | Promise<void>; undoLabel?: string } = {},
+  opts: { detail?: string; undo?: () => void | Promise<void>; undoLabel?: string; logText?: string } = {},
 ): void {
   const s = summarize(done, t.noun, results, (r) => r.name, opts.detail);
   const undo = s.done > 0 ? opts.undo : undefined;
   const op = operationOf.get(results);
   if (op !== undefined) describeOperation(op, { state: s.kind, text: s.text });
+  logWrite(done, t, results, s, opts.logText);
   if (s.kind === "error") {
     toast({ kind: "error", text: s.text });
     // an error toast is sticky and has no action: the undo of the part that worked gets its own
@@ -131,6 +136,28 @@ export function report(
   } else {
     toast({ kind: "ok", text: s.text, undo, undoLabel: opts.undoLabel });
   }
+}
+
+/**
+ * The action log entry of a reported write (Recent, store/actionlog.ts): one line in lowercase,
+ * the object as the jump target when there is one, the first failure as the error. Names and
+ * verbs only, never a payload.
+ */
+function logWrite(done: string, t: Targets, results: readonly ItemResult<ObjRef, unknown>[], s: { kind: "ok" | "error"; done: number }, logText?: string): void {
+  const single = t.items.length === 1 ? t.items[0] : null;
+  const namespaces = [...new Set(t.items.map((i) => i.namespace).filter((n): n is string => !!n))];
+  const failed = results.find((r) => !r.ok);
+  const verb = done.charAt(0).toLowerCase() + done.slice(1);
+  const text = logText ?? (single ? `${verb} ${t.noun} ${single.name}` : `${verb} ${s.kind === "error" ? `${s.done} of ${t.items.length}` : t.items.length} ${plural(t.noun)}`);
+  recordAction({
+    text: s.kind === "error" && single ? `${verbOf.get(results) ?? verb} ${t.noun} ${single.name} failed` : text,
+    state: s.kind,
+    error: failed ? errorText(failed.error) : undefined,
+    namespace: namespaces.length === 1 ? namespaces[0] : undefined,
+    write: true,
+    context: t.context,
+    target: single ? { kind: "object", gvr: single.gvr, namespace: single.namespace, name: single.name } : namespaces.length === 1 ? { kind: "namespace", namespace: namespaces[0] } : undefined,
+  });
 }
 
 /**

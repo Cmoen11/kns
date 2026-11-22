@@ -90,7 +90,7 @@ function ResourceTable({ pane, view, focused, visible }: ViewProps<"table">) {
     marks: true,
     labels: true,
     emptyHint: namespace && !view.scope ? "namespace" : undefined,
-    initialCursor: view.cursorUid,
+    initialCursor: view.cursorUid ?? view.cursorName,
     refOf: (row) => ({ gvr: view.gvr, namespace: row.namespace, name: row.name, uid: row.uid }),
     setFilters: (filters) => patchView(pane, "table", { filters }),
     setFaults: (faultsOnly) => patchView(pane, "table", { faultsOnly }),

@@ -319,7 +319,7 @@ export class TableModel {
       let uid: string | null = null;
       if (!this.initialDone) {
         const want = src.initialCursor;
-        if (want !== undefined) uid = rows.has(want) && order.includes(want) ? want : (order.find((u) => rows.get(u)?.name === want && src.kind === "containers") ?? null);
+        if (want !== undefined) uid = rows.has(want) && order.includes(want) ? want : (order.find((u) => rows.get(u)?.name === want) ?? null);
         uid ??= order[0];
         this.ensureCursor = true;
       } else uid = cursorAfterRemoval(order, this.cursorIndex);

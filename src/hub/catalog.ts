@@ -158,6 +158,47 @@ const entries: ToolEntry[] = [
     commands: [":layout save"],
     try: { action: "fav.picker", needs: "none" },
   }),
+  // status colours package (src/status)
+  tool({
+    id: "ns-health", title: "Namespace health", group: "Basics",
+    summary: "Failing pods and degraded workloads per namespace, at a glance",
+    help: {
+      answers: "Each namespace in the context sidebar shows a badge with the number of faulty pods and workloads, the titlebar the total. A click on a badge (or `!` on the row) opens that namespace with FAULTS on, so you see exactly what was counted.",
+      notFor: "Application errors that leave Kubernetes healthy; Warning events are not counted.",
+      example: "Badge `3` on `kns-spike`: `!` shows crashy, oomy and pullfail.",
+    },
+    actions: ["health.faults", "health.nsFaults", "sidebar.problemsFirst"],
+    commands: [":faults"],
+    try: { action: "health.faults", needs: "none" },
+    icon: "fault",
+  }),
+  tool({
+    id: "action-log", title: "Recent (action log)", group: "Basics",
+    summary: "What you did and what happened, newest first, a jump away",
+    help: {
+      answers: "The Recent group of the activity panel lists scales, restarts, deletes, applies, forwards, dev sets, shells, logs, snippets, agent requests and traps for the current context. Enter jumps to where it happened; failures stay marked with their error.",
+      safety: "Names and verbs only, never secret values or manifests; the setting Action log chooses what is recorded.",
+      example: "Scale web to 2, then `Ctrl+Shift+Y`: `scaled deployment web 1 → 2`, Enter selects its row.",
+    },
+    actions: ["activity.focus", "activity.toggle", "activity.copyAddress", "activity.clearFinished"],
+    commands: [":activity"],
+    try: { action: "activity.focus", needs: "none" },
+    icon: "history",
+  }),
+  tool({
+    id: "status-colors", title: "Status colours", group: "Basics",
+    summary: "One palette for ok, in progress, warning, error; shape and word too",
+    help: {
+      answers: "Status glyphs, READY and RESTARTS cells, forwards, toasts, pane watches and the connection use the same hues in every theme. A faint tint marks failing table rows.",
+      notFor: "Decoration: a healthy table stays calm, only the small glyph is coloured.",
+      example: "Settings, Status colours: Quiet keeps only warnings and errors in colour; Row tint turns the tint off.",
+    },
+    actions: ["settings.open"],
+    commands: [],
+    builtBy: "flag",
+    icon: "settings",
+  }),
+
   tool({
     id: "filter", title: "Filter and faults", group: "Basics",
     summary: "Narrow a table by text, regex, labels; show only rows with problems",
@@ -168,7 +209,6 @@ const entries: ToolEntry[] = [
     commands: [],
     try: { action: "filter.open", needs: "row" },
   }),
-
   // Debug
   tool({
     id: "why", title: "Why is this broken?", group: "Debug",
@@ -538,7 +578,7 @@ export const toolStatusHook = (id: ToolId): ToolStatusHook | undefined => status
 
 /** Tools with nothing to report: they act once on what you point at. */
 export const STATUSLESS: ReadonlySet<ToolId> = new Set<ToolId>([
-  "palette", "panes", "describe-edit", "favourites", "filter",
+  "palette", "panes", "describe-edit", "favourites", "filter", "status-colors",
   "why", "crash", "timeline", "sparklines", "reach", "relations",
   "logs-merged", "logs-structured", "logs-patterns", "snippets", "kubectl",
   "env", "conn-string", "mirrord", "pack",
@@ -552,4 +592,5 @@ export const STATUS_BY: Readonly<Partial<Record<ToolId, string>>> = {
   logs: "hub", shell: "hub", "port-forward": "hub", mcp: "H1 (hub fallback)",
   journal: "C2", trap: "C2", rollout: "C3", debug: "F",
   devsets: "B-dev", diff: "D", owners: "D", names: "B2", proposals: "H2",
+  "ns-health": "status", "action-log": "status",
 };

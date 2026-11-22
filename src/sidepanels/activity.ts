@@ -1,12 +1,14 @@
 // What the activity panel knows beyond the features' own stores: when a session or log stream was
-// first seen (their stores carry no start time), which panes stream logs, and the history of what
-// ended. Eager and event-driven (no timers): it has to run while the panel is closed, or the
-// history and the bottom-row count would be empty when it opens.
+// first seen (their stores carry no start time) and which panes stream logs. What starts, fails
+// and ends goes to the action log (Recent, store/actionlog.ts), so forwards, sessions and log
+// streams are logged without touching their features. Eager and event-driven (no timers): it has
+// to run while the panel is closed, or the log and the bottom-row count would miss things.
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { Forward } from "../ipc/types";
 import { getWorkspace, layoutStore } from "../store/layout";
 import { leafIds } from "../store/layout-tree";
+import { clearActionLog, recordAction, type LogTarget } from "../store/actionlog";
 import { clearFinishedOperations, useOperations } from "../store/operations";
 import { currentView } from "../store/workspace";
 import type { PaneId } from "../types";
@@ -23,39 +25,21 @@ export interface LogStream {
   since: number;
 }
 
-export interface Finished {
-  id: number;
-  kind: "forward" | "session" | "logs";
-  state: "ended" | "error";
-  /** untrusted text */
-  text: string;
-  at: number;
-}
-
-/** finished entries kept */
-export const FINISHED_CAP = 100;
-
 interface ActivityState {
   logs: readonly LogStream[];
-  /** oldest first */
-  finished: readonly Finished[];
 }
 
-export const activityStore = createStore<ActivityState>(() => ({ logs: [], finished: [] }));
+export const activityStore = createStore<ActivityState>(() => ({ logs: [] }));
 export const useActivity = <T,>(select: (s: ActivityState) => T): T => useStore(activityStore, select);
 
-let seq = 0;
-function finish(kind: Finished["kind"], state: Finished["state"], text: string): void {
-  const next = [...activityStore.getState().finished, { id: ++seq, kind, state, text, at: Date.now() }];
-  if (next.length > FINISHED_CAP) next.splice(0, next.length - FINISHED_CAP);
-  activityStore.setState({ finished: next });
-}
-
-/** Clears the history, the finished operations included. */
+/** Clears Recent (the context's action log), the finished operations included. */
 export function clearFinished(): void {
-  if (activityStore.getState().finished.length > 0) activityStore.setState({ finished: [] });
+  clearActionLog();
   clearFinishedOperations();
 }
+
+const POD = { group: "", version: "v1", resource: "pods" };
+const forwardTarget = (f: Forward): LogTarget => ({ kind: "forward", id: f.id });
 
 // ── port-forwards: one that leaves the listing has stopped ──
 
@@ -64,8 +48,16 @@ function trackForwards(): void {
   const next = getForwards();
   if (next === forwards) return;
   const ids = new Set(next.map((f) => f.id));
+  const before = new Map(forwards.map((f) => [f.id, f]));
+  const what = (f: Forward) => `forward ${forwardName(f)} → ${forwardHost(f)}`;
+  for (const f of next) {
+    const old = before.get(f.id);
+    if (!old) recordAction({ text: `${what(f)} started`, state: f.status === "error" ? "error" : "ok", error: f.status === "error" ? f.message : undefined, context: f.context, namespace: f.namespace, target: forwardTarget(f) });
+    else if (f.status === "error" && old.status !== "error") recordAction({ text: `${what(f)} failed`, state: "error", error: f.message, context: f.context, namespace: f.namespace, target: forwardTarget(f) });
+    else if (old.status === "error" && f.status === "active") recordAction({ text: `${what(f)} reconnected`, state: "ok", context: f.context, namespace: f.namespace, target: forwardTarget(f) });
+  }
   for (const f of forwards) {
-    if (!ids.has(f.id)) finish("forward", "ended", `port-forward ${forwardHost(f)} -> ${forwardName(f)} stopped`);
+    if (!ids.has(f.id)) recordAction({ text: `${what(f)} stopped`, state: "info", context: f.context, namespace: f.namespace, target: { kind: "view", view: "portforwards" } });
   }
   forwards = next;
 }
@@ -83,16 +75,22 @@ function trackSessions(): void {
   for (const [id, s] of Object.entries(next)) {
     const before = sessions[id];
     // a reconnect starts the clock again
-    if (isLiveStatus(s.status) && (!before || !isLiveStatus(before.status))) sessionStart.set(id, now);
+    const what = `${s.kind} in ${s.pod}`;
+    const target: LogTarget = { kind: "object", gvr: POD, namespace: s.namespace, name: s.pod };
+    if (isLiveStatus(s.status) && (!before || !isLiveStatus(before.status))) {
+      sessionStart.set(id, now);
+      // the first connect, not a reconnect of the same session
+      if (!before) recordAction({ text: `${what} opened`, state: "info", context: s.context, namespace: s.namespace, target });
+    }
     if (before && isLiveStatus(before.status) && !isLiveStatus(s.status)) {
-      const what = `${s.kind} in ${s.pod}`;
-      finish("session", s.status === "error" ? "error" : "ended", s.message ? `${what}: ${s.message}` : `${what} ended`);
+      if (s.status === "error") recordAction({ text: `${what} failed`, state: "error", error: s.message, context: s.context, namespace: s.namespace, target });
+      else recordAction({ text: `${what} ended`, state: "info", error: undefined, context: s.context, namespace: s.namespace, target });
     }
   }
   for (const [id, s] of Object.entries(sessions)) {
     if (next[id]) continue;
     sessionStart.delete(id);
-    if (isLiveStatus(s.status)) finish("session", "ended", `${s.kind} in ${s.pod} closed`);
+    if (isLiveStatus(s.status)) recordAction({ text: `${s.kind} in ${s.pod} closed`, state: "info", context: s.context, namespace: s.namespace, target: { kind: "object", gvr: POD, namespace: s.namespace, name: s.pod } });
   }
   sessions = next;
 }
@@ -119,6 +117,10 @@ function trackLogs(): void {
       else {
         next.push({ pane, title, container, since: old?.since ?? Date.now() });
         changed = true;
+        if (!old && primed) {
+          const ref = view.target.by === "object" ? view.target.ref : null;
+          recordAction({ text: `logs of ${title} opened`, state: "info", namespace: ref?.namespace, target: ref ? { kind: "logs", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } : undefined });
+        }
       }
     }
   }
@@ -126,12 +128,13 @@ function trackLogs(): void {
   for (const l of prev) {
     if (panes.has(l.pane)) continue;
     changed = true;
-    finish("logs", "ended", `log stream ${l.title} closed`);
   }
   if (changed || next.length !== prev.length || next.some((l, i) => l !== prev[i])) activityStore.setState({ logs: next });
 }
 
 let started = false;
+/** log panes restored with the workspace are not "opened": only the ones after it loaded */
+let primed = false;
 /** Called once from register(). */
 export function initActivity(): void {
   if (started) return;
@@ -142,6 +145,10 @@ export function initActivity(): void {
   subscribeSessions(trackSessions);
   layoutStore.subscribe(trackLogs);
   trackLogs();
+  void layoutStore.hydrated.then(() => {
+    trackLogs();
+    primed = true;
+  });
 }
 
 // ── counts for the badge ──

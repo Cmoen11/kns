@@ -67,3 +67,5 @@ export {
 export { getSettings, setSettings, useSettings, settingsStore, contextFlags, setContextFlags } from "./store/settings";
 export { isTauri } from "./ipc";
 export { layoutStore } from "./store/layout";
+// the action log (Recent in the activity panel): one call per thing the human did or that happened
+export { recordAction, type LogTarget, type RecordInput } from "./store/actionlog";

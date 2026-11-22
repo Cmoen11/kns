@@ -30,6 +30,12 @@ export interface PanelRow {
   labels?: readonly string[];
   /** shown muted; activating says why */
   disabled?: string;
+  /** a failed / warning entry (Recent): stays marked in its status hue, the detail line too */
+  tone?: "error" | "warn";
+  /** context sidebar: the namespace whose health badge the row shows (`*` = the total) */
+  health?: string;
+  /** headers: a tooltip on the trailing text (cleaned text) */
+  trailingTip?: string;
 
   // ── what the keys do on it ──
   /** Enter / click */
@@ -109,7 +115,7 @@ export type SidePrefs = Record<Side, PanelPrefs>;
 
 export const defaultPrefs = (): SidePrefs => ({
   left: { open: false, width: DEFAULT_WIDTH.left, collapsed: {} },
-  right: { open: false, width: DEFAULT_WIDTH.right, collapsed: { finished: true } },
+  right: { open: false, width: DEFAULT_WIDTH.right, collapsed: {} },
 });
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

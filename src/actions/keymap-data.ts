@@ -388,10 +388,14 @@ function rows() {
     a("side.leave", "side", "Esc", "back to pane", { hint: 30 }),
     a("sidebar.filter", "side.ctx", "/", "filter", { hint: 10 }),
     a("activity.stop", "side.activity", "x | Delete", "stop", { hint: 2 }),
-    a("activity.copyAddress", "side.activity", "c", "copy address", { hint: 3 }),
+    a("activity.copyAddress", "side.activity", "c", "copy", { hint: 3 }),
     a("activity.openBrowser", "side.activity", "o", "open in browser", { hint: 4 }),
     a("activity.stopAll", "side.activity", "X", "stop all in group", { hint: 5, opens: "dialog" }),
     a("activity.clearFinished", "side.activity", "C", "clear finished", { hint: 6 }),
+    // status colours (src/status): namespace health in the sidebar, faults views, the action log
+    a("health.nsFaults", "side.ctx", "!", "show faults of namespace", { hint: 11, opens: "view" }),
+    a("sidebar.problemsFirst", "side.ctx", "s", "problems first", { hint: 12 }),
+    a("health.faults", "global", "", "faults in all namespaces", { command: "faults", opens: "view" }),
 
     // ── Feature rows of docs/plan-features.md §2.7. All unbuilt until their package registers a
     // handler (src/features.pending.ts lists them per package). Deviations from the §2.7 table:

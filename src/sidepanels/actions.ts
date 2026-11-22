@@ -1,7 +1,11 @@
 // Action handlers of the side panels. Small and eager; no key is named here (keymap-data.ts) and
 // nothing here touches the DOM at import. The row under the cursor carries what Enter, x, c and o do.
 import { registerActions, type ActionContext } from "../actions";
+import { getSettings, setSettings } from "../store/settings";
 import { flash } from "../store/status";
+import { getHealth } from "../status/health";
+import { nsCount } from "../status/health-model";
+import { openFaults } from "../status/faults";
 import { clearFinished } from "./activity";
 import { headerKey, type PanelRow, type Side } from "./model";
 import {
@@ -38,6 +42,12 @@ const pointed = (ctx: ActionContext): boolean => ctx.source === "pointer" && ctx
 const targetRow = (ctx: ActionContext): PanelRow | undefined => (pointed(ctx) ? panelRows("right").find((r) => r.key === ctx.args[0]) : row());
 const targetHeader = (ctx: ActionContext): PanelRow | undefined =>
   pointed(ctx) ? panelRows("right").find((r) => r.key === headerKey(ctx.args[0])) : sectionHeader();
+/** The namespace a sidebar action is about: the pointer's arg, else the cursor row (`ns:<name>`). */
+function sidebarNamespace(ctx: ActionContext): string | null {
+  if (ctx.source === "pointer" && ctx.args[0] !== undefined) return ctx.args[0];
+  const r = side() === "left" ? row() : undefined;
+  return r?.health ?? null;
+}
 const inActivity = (ctx: ActionContext): boolean => side() === "right" || pointed(ctx);
 
 const rowAction = (pick: (r: PanelRow) => (() => unknown) | undefined, none: string, stop = false) => ({
@@ -112,10 +122,35 @@ registerActions({
 
   // ── context sidebar ──
   "sidebar.filter": { when: () => side() === "left", run: focusFilter },
+  // the namespace's faulty objects (a badge click names its namespace; the key takes the cursor row)
+  "health.nsFaults": {
+    when: (ctx) => side() === "left" || (ctx.source === "pointer" && ctx.args[0] !== undefined),
+    enabled: (ctx) => {
+      const ns = sidebarNamespace(ctx);
+      if (ns === null) return "not a namespace";
+      const h = getHealth();
+      if (!h.known) return h.snapshot ? `namespace health is ${h.snapshot.state}` : "namespace health is off";
+      return (ns === "*" ? h.totals.count : nsCount(h.byNs.get(ns))) > 0 || `nothing failing in ${ns === "*" ? "any namespace" : ns}`;
+    },
+    run: (ctx) => {
+      const ns = sidebarNamespace(ctx);
+      if (ns === null) return;
+      openFaults(ns, ctx.newPane);
+      if (side() === "left") leavePanel();
+    },
+  },
+  "sidebar.problemsFirst": {
+    when: () => side() === "left",
+    run: () => {
+      const on = !getSettings().nsProblemsFirst;
+      setSettings({ nsProblemsFirst: on });
+      flash(on ? "namespaces: problems first" : "namespaces: by name");
+    },
+  },
 
   // ── activity panel ──
   "activity.stop": rowAction((r) => r.stop, "nothing to stop here", true),
-  "activity.copyAddress": rowAction((r) => r.copy, "only a port-forward has an address"),
+  "activity.copyAddress": rowAction((r) => r.copy, "nothing to copy here"),
   "activity.openBrowser": rowAction((r) => r.open, "only a port-forward opens in the browser"),
   "activity.stopAll": {
     when: inActivity,

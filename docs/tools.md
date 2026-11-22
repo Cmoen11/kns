@@ -117,6 +117,36 @@ Narrow a table by text, regex or labels, or show only the rows with problems.
 - **Mouse:** the filter and faults buttons in the table's toolbar; a click on a filter chip removes it.
 - **Example:** pods in `kns-spike`, `!`: `crashy`, `oomy` and `pullfail` stay.
 
+<a id="ns-health"></a>
+### Namespace health
+
+Which namespaces have failing pods or degraded workloads, without opening them. Every namespace row in the context sidebar shows a badge (status glyph and count) when something in it is faulty; healthy namespaces stay quiet. "all namespaces" shows the total, and the titlebar says "3 failing" (or "2 warnings") for the whole context.
+
+- **What counts:** pods in an error state (CrashLoopBackOff, Error, ImagePull*, OOMKilled, Failed, none of the containers ready), pods in a warn state (Pending or creating for over 60s, some containers not ready, 5+ restarts), and deployments, statefulsets and daemonsets with replicas not ready. It is the table's FAULTS rule (`!`), so the badge counts exactly the rows the faults view shows. Warning events are not counted.
+- **Keys:** in the sidebar (`Mod+Shift+E`), `!` on a namespace row opens that namespace with FAULTS on (pods, or the workload kind when only workloads are faulty); `s` sorts namespaces with problems first. Anywhere: `:faults` (every namespace) or `:faults <namespace>`.
+- **Mouse:** a click on a badge opens its faults view (`Ctrl+click` beside); the tooltip says what is wrong ("2 pods failing, 1 deployment degraded"). A click on the titlebar summary opens the faults of every namespace.
+- **Settings:** Namespace health (on / off; off stops the watch), Namespaces with problems first.
+- **Cost:** one cluster-wide watch of pods, deployments, statefulsets and daemonsets per connected context (server-side table rows, the same as a table pane), counted in Rust; only the counts per namespace reach the window, at most once a second. Without permission to list pods in every namespace the badges stay away and the sidebar says "health unknown".
+- **Example:** badge `3` on `kns-spike`; `!` on it: `crashy`, `oomy` and `pullfail`.
+
+<a id="action-log"></a>
+### Recent (action log)
+
+What you did and what happened, newest first, in the Recent group of the activity panel (`Mod+J` shows it, `Mod+Shift+Y` focuses it). Kept per context across restarts (100 entries).
+
+- **What it records:** scale ("scaled deployment web 1 → 2"), restart, delete, cordon, Flux suspend / resume / reconcile, edits applied, port-forwards started, failed, reconnected and stopped, dev sets up and down, shells opened, failed and ended, log panes opened, exec snippets (by name, never the command), agent requests approved, rejected or failed, fired traps, context switches. Failed actions stay marked in the error colour with their (cleaned) error.
+- **Keys:** `Enter` jumps to where it happened: the object's row in its table (cursor on it), its logs, the forward in the port-forwards view, the dev set, the namespace; `c` copies the entry; `C` clears Recent.
+- **Mouse:** a click jumps; right-click a row for open, copy, clear.
+- **Settings:** Action log: Everything, Cluster writes only, or Off. Never records secret values, manifests or command lines.
+
+<a id="status-colors"></a>
+### Status colours
+
+One small palette for state, the same in every theme and in light and dark: ok (green), in progress (blue), warning (amber), error (red), unknown (muted). Colour is never alone: the glyph's shape and the word carry the state too.
+
+- **Where:** status glyphs in tables and side panels; READY and RESTARTS cells that explain a fault (a restart in the last 10 minutes warms the count); a faint tint behind failing table rows; port-forwards (active, waiting, failed); pane watch glyphs (reconnecting, forbidden, error); the connection in the bottom row; a 2px edge on toasts; Recent entries.
+- **Settings:** Status colours: Full (ok and in-progress glyphs coloured too) or Quiet (only warnings and errors); Row tint on / off.
+
 ## Debug
 
 <a id="why"></a>

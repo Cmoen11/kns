@@ -1,6 +1,7 @@
 // The activity panel (right): everything live in one list, grouped with counts. Port-forwards,
-// shell / attach sessions, log streams, cluster writes, connection and watch health, and the
-// history of what ended. It reads the features' own stores; nothing here talks to the backend
+// shell / attach sessions, log streams, cluster writes in flight, connection and watch health, and
+// Recent: the action log of what the human did and what happened (store/actionlog.ts), persisted
+// per context; Enter jumps to where it happened (recent.ts). It reads the features' own stores; nothing here talks to the backend
 // except the stop-all of forwards. Lazy chunk: mounted only while the panel is open. Idle cost is
 // nil: the ages tick in their own leaf (Frame.tsx), and the row list is rebuilt only when something
 // it shows changes; a 1s clock runs only while a log stream is sampled or a reconnect counts down.
@@ -26,14 +27,14 @@ import { forwardHost } from "../views/shell/ports";
 import { sessionRefs } from "../views/shell/session-refs";
 import { endSession, stopSession } from "../views/shell/end";
 import { getSession, isLiveStatus, useSessions, type SessionInfo } from "../views/shell/state";
-import { sessionStartedAt, useActivity, type Finished, type LogStream } from "./activity";
+import { useActionLog } from "../store/actionlog";
+import { sessionStartedAt, useActivity, type LogStream } from "./activity";
+import { recentRows } from "./recent";
 import { PanelHeader, Rows } from "./Frame";
 import { activityGroups, BUILTIN_ORDER, groupSection, layoutSections, type SectionSpec } from "./groups";
 import { headerKey, type PanelRow } from "./model";
 import { usePrefs } from "./store";
 
-/** how long a finished operation stays in the Operations group before it moves to Finished */
-const RECENT_MS = 60_000;
 const TICK_MS = 1000;
 
 const errorText = (e: unknown): string => (typeof e === "object" && e !== null && "message" in e ? String((e as { message: unknown }).message) : String(e));
@@ -50,24 +51,6 @@ function useNow(active: boolean): number {
     return () => clearInterval(t);
   }, [active]);
   return now;
-}
-
-/** Bumps when a finished operation turns RECENT_MS old (it moves from Operations to Finished). */
-function useRecentEpoch(operations: readonly Operation[]): number {
-  const [epoch, setEpoch] = useState(0);
-  useEffect(() => {
-    const t0 = Date.now();
-    let next = Infinity;
-    for (const o of operations) {
-      if (o.state === "running" || o.endedAt === undefined) continue;
-      const at = o.endedAt + RECENT_MS;
-      if (at > t0 && at < next) next = at;
-    }
-    if (next === Infinity) return;
-    const t = setTimeout(() => setEpoch((n) => n + 1), next - t0 + 20);
-    return () => clearTimeout(t);
-  }, [operations, epoch]);
-  return epoch;
 }
 
 /** Lines per second of each log pane, sampled on the panel's tick from the buffer's sequence counter. */
@@ -196,7 +179,7 @@ const WATCH_WORD: Record<PaneWatch, string> = {
 const WATCH_GLYPH: Record<PaneWatch, GlyphState> = {
   live: "ok", syncing: "progress", reconnecting: "progress", stale: "suspended", forbidden: "warn", error: "error",
 };
-const OP_GLYPH: Record<Operation["state"], GlyphState> = { running: "progress", ok: "done", error: "error" };
+const OP_GLYPH: Record<Operation["state"], GlyphState> = { running: "progress", ok: "ok", error: "error" };
 
 // ── the panel ──────────────────────────────────────────────────────────────
 
@@ -206,7 +189,6 @@ export default function ActivityPanel() {
   const devSetNames = useForwards((s) => s.devSetNames);
   const sessions = useSessions((s) => s);
   const streams = useActivity((s) => s.logs);
-  const finished = useActivity((s) => s.finished);
   const operations = useOperations((s) => s.list);
   const statuses = usePaneStatuses();
   const context = useCluster((s) => s.context);
@@ -222,7 +204,7 @@ export default function ActivityPanel() {
   const now = useNow(streams.length > 0 || retryAt != null);
   const rates = useLogRates(streams, now);
   const wait = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
-  const epoch = useRecentEpoch(operations);
+  const recent = useActionLog(context);
   // feature groups (groups.ts): the list is fixed once the panel has mounted, so calling each
   // group's hook here keeps the hook order stable
   const groups = activityGroups();
@@ -242,8 +224,6 @@ export default function ActivityPanel() {
     const order = root ? leafIds(root) : [];
     const paneNo = (pane: PaneId): number => order.indexOf(pane) + 1;
     const here = currentContext();
-    // read once per rebuild: only the Operations / Finished split depends on it (see useRecentEpoch)
-    const t = Date.now();
 
     // ── port-forwards ──
     section(
@@ -311,8 +291,8 @@ export default function ActivityPanel() {
       { stopAll: streams.length > 0 ? () => stopAllLogs(streams) : undefined },
     );
 
-    // ── operations: in flight, and finished within the last minute ──
-    const recent = operations.filter((o) => o.state === "running" || t - (o.endedAt ?? t) < RECENT_MS);
+    // ── operations in flight; a finished one is in Recent (the write gate records its result line) ──
+    const running = operations.filter((o) => o.state === "running");
     const opRow = (o: Operation, sectionId: string): PanelRow => {
       const running = o.state === "running";
       const facts = running
@@ -330,9 +310,7 @@ export default function ActivityPanel() {
         activate: () => (o.state === "error" ? void engine.run("messages.open", { source: "api" }) : flash(o.text)),
       };
     };
-    section("operations", "Operations", [...recent].reverse().map((o) => opRow(o, "operations")), {
-      count: operations.filter((o) => o.state === "running").length,
-    });
+    section("operations", "Operations", [...running].reverse().map((o) => opRow(o, "operations")), { count: running.length });
 
     // ── connection and watches ──
     const health: PanelRow[] = [];
@@ -372,31 +350,15 @@ export default function ActivityPanel() {
     }
     section("health", "Connection", health, { count: problems });
 
-    // ── finished: history, newest first ──
-    const old = operations.filter((o) => o.state !== "running" && t - (o.endedAt ?? t) >= RECENT_MS);
-    const history: { at: number; row: PanelRow }[] = [
-      ...old.map((o) => ({ at: o.endedAt ?? o.startedAt, row: opRow(o, "finished") })),
-      ...finished.map((f: Finished) => ({
-        at: f.at,
-        row: {
-          key: `fin:${f.id}`,
-          section: "finished",
-          label: f.text,
-          since: f.at,
-          glyph: f.state === "error" ? ("error" as const) : ("done" as const),
-          stay: true,
-          activate: () => flash(f.text),
-        },
-      })),
-    ].sort((a, b) => b.at - a.at);
-    section("finished", "Finished", history.map((h) => h.row), { clearable: history.length > 0 });
+    // ── recent: the action log, newest first; failures stay marked ──
+    section("recent", "Recent", recentRows(recent), { clearable: recent.length > 0 });
 
     // ── feature groups, placed by their order; a group with no rows renders nothing ──
     groups.forEach((g, i) => specs.push(groupSection(g, groupData[i])));
     return layoutSections(specs, collapsed, headerKey);
-    // epoch: a finished operation crossed RECENT_MS; groupDeps: each group's rows (groups is fixed)
+    // groupDeps: each group's rows (groups is fixed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collapsed, forwards, devSetNames, sessions, streams, finished, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, epoch, ...groupDeps]);
+  }, [collapsed, forwards, devSetNames, sessions, streams, recent, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, ...groupDeps]);
 
   return (
     <>

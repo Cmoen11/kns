@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rowTint: true,
   nsHealth: true,
   actionLog: "all",
+  nsProblemsFirst: false,
 };
 
 const oneOf = <T,>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
@@ -81,6 +82,7 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
     rowTint: bool(r.rowTint, d.rowTint),
     nsHealth: bool(r.nsHealth, d.nsHealth),
     actionLog: oneOf(r.actionLog, ["all", "writes", "off"] as const, d.actionLog),
+    nsProblemsFirst: bool(r.nsProblemsFirst, d.nsProblemsFirst),
   };
 }
 

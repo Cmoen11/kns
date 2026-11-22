@@ -50,6 +50,8 @@ export interface TableView {
   scope?: Scope;
   /** restored if the row still exists */
   cursorUid?: string;
+  /** the cursor's first row by name, when no uid is known (a jump from the action log) */
+  cursorName?: string;
 }
 /** pod -> containers; has no GVR of its own */
 export interface ContainersView {
@@ -111,7 +113,9 @@ export type ToolId =
   // new
   | "why" | "crash" | "timeline" | "journal" | "trap" | "sparklines" | "reach" | "relations" | "rollout"
   | "diff" | "owners" | "logs-merged" | "logs-structured" | "logs-patterns" | "debug" | "snippets" | "kubectl"
-  | "devsets" | "env" | "names" | "conn-string" | "mirrord" | "pack" | "mcp" | "proposals";
+  | "devsets" | "env" | "names" | "conn-string" | "mirrord" | "pack" | "mcp" | "proposals"
+  // status colours package
+  | "ns-health" | "action-log" | "status-colors";
 
 export interface WhyView {
   kind: "why";
@@ -305,6 +309,8 @@ export interface Settings {
   nsHealth: boolean;
   /** what the Recent action log records: everything, cluster writes only, or nothing */
   actionLog: "all" | "writes" | "off";
+  /** context sidebar: namespaces with problems first */
+  nsProblemsFirst: boolean;
 }
 
 export type NsSlot = { name: string; pinned: boolean } | null;

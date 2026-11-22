@@ -86,6 +86,7 @@ async function scaleTargets(): Promise<void> {
   const before = new Map(changed.map((r) => [r.item, r.value as number]));
   report("Scaled", t, results, {
     detail: `to ${to}`,
+    logText: single && replicasOf(obj) !== null ? `scaled ${t.noun} ${t.items[0].name} ${replicasOf(obj)} → ${to}` : undefined,
     undo: changed.length > 0
       ? undoWrite(t, changed.map((r) => r.item), { verb: "scale", done: "Scaled", detail: single ? `back to ${replicasOf(obj)}` : "back" }, (ref) => backend.scale(ref, before.get(ref) ?? to))
       : undefined,

@@ -19,7 +19,7 @@ export interface ActivityGroup {
   label: string;
   /**
    * Position among the sections: Port-forwards 10, Shells 30, Log streams 40, Operations 100,
-   * Connection 110, Finished 120. Below 100 renders before Operations; 5 is above everything.
+   * Connection 110, Recent 120. Below 100 renders before Operations; 5 is above everything.
    */
   order: number;
   /**
@@ -31,7 +31,7 @@ export interface ActivityGroup {
 }
 
 /** The built-in sections of ActivityPanel.tsx and their order. */
-export const BUILTIN_ORDER = { forwards: 10, sessions: 30, logs: 40, operations: 100, health: 110, finished: 120 } as const;
+export const BUILTIN_ORDER = { forwards: 10, sessions: 30, logs: 40, operations: 100, health: 110, recent: 120 } as const;
 
 let groups: ActivityGroup[] = [];
 let closed = false;

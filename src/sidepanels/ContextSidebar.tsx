@@ -11,6 +11,8 @@ import { focusedPane, paneView, setNamespace, useWorkspace } from "../store/layo
 import { useSettings } from "../store/settings";
 import { flash } from "../store/status";
 import { viewOf } from "../store/workspace";
+import { useHealth } from "../status/health";
+import { problemsFirst } from "../status/health-model";
 import { Keys, toasts } from "../ui";
 import { PanelHeader, Rows } from "./Frame";
 import { headerKey, matches, type PanelRow } from "./model";
@@ -87,6 +89,13 @@ export default function ContextSidebar() {
   const layouts = useFav((s) => s.layouts);
   const collapsed = usePrefs((s) => s.left.collapsed);
   const filter = useRuntime((s) => s.filter);
+  // namespace health: the badges are leaves (NsBadge); the row list only follows the health when it
+  // sorts by it, or when the health turns unknown (the header says so)
+  const healthOn = useSettings((s) => s.nsHealth);
+  const sortByHealth = useSettings((s) => s.nsProblemsFirst) && healthOn;
+  const byNs = useHealth((s) => (sortByHealth ? s.byNs : null));
+  const healthState = useHealth((s) => s.snapshot?.state ?? null);
+  const healthMessage = useHealth((s) => s.snapshot?.message);
 
   // the kubeconfig may have changed since startup (the context picker does the same)
   useEffect(() => {
@@ -138,14 +147,17 @@ export default function ContextSidebar() {
         label: ns === "*" ? "all namespaces" : ns,
         current: ns === namespace,
         trailing: ns === "*" ? "0" : slot > 0 ? String(slot) : undefined,
+        health: healthOn ? ns : undefined,
         disabled: blocked ? "the focused pane has no namespace" : undefined,
         activate: () => applyNamespace(ns),
       };
     };
-    const nsItems = ["*", ...names].filter((ns) => matches(filter, ns === "*" ? "all namespaces" : ns)).map(nsRow);
+    const ordered = byNs ? problemsFirst(names, byNs) : names;
+    const nsItems = ["*", ...ordered].filter((ns) => matches(filter, ns === "*" ? "all namespaces" : ns)).map(nsRow);
     section("namespaces", "Namespaces", nsItems, {
       count: names.length,
-      trailing: forbidden ? "forbidden" : !synced ? "syncing" : undefined,
+      trailing: forbidden ? "forbidden" : !synced ? "syncing" : healthOn && (healthState === "forbidden" || healthState === "error") ? "health unknown" : sortByHealth ? "problems first" : undefined,
+      trailingTip: healthOn && (healthState === "forbidden" || healthState === "error") ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}` : undefined,
     });
 
     const bySlot = <T extends { slot?: number }>(list: readonly T[]) => [...list].sort((a, b) => (a.slot ?? 10) - (b.slot ?? 10));
@@ -174,7 +186,7 @@ export default function ContextSidebar() {
     ];
     section("favourites", "Favourites", favItems);
     return out;
-  }, [contexts, active, status, flags, names, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter]);
+  }, [contexts, active, status, flags, names, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, byNs, healthState, healthMessage, sortByHealth]);
 
   return (
     <>

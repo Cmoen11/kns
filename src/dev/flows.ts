@@ -1,6 +1,6 @@
 // What the dev-set and env actions do (docs/plan-features.md §3 B-dev). Eager and small: dialogs
 // are lazy overlays, opened with a resolve callback.
-import { backend, confirm, contextFlags, currentContext, flash, getSettings, openView, showOverlay, toast, toasts } from "../foundation";
+import { backend, confirm, contextFlags, currentContext, flash, getSettings, openView, recordAction, showOverlay, toast, toasts } from "../foundation";
 import type { DevSet, DevSetDraft, EnvExportRequest, EnvExportResult, EnvFormat, EnvReport, EnvSpec, ObjRef, VolumesExportRequest } from "../ipc/types";
 import { getForwards, refreshForwards } from "../views/shell/forwards";
 import { approved, draftFromForwards, secretKeysOf } from "./model";
@@ -81,8 +81,10 @@ export async function startSet(set: DevSet): Promise<void> {
     void refreshForwards();
     void refreshDevSets();
     const waiting = started.filter((f) => f.status === "waiting").length;
+    recordAction({ text: `dev set ${set.name} up · ${started.length} forward${started.length === 1 ? "" : "s"}${waiting ? ` · ${waiting} waiting` : ""}`, state: waiting ? "warn" : "ok", context: set.context, target: { kind: "devset", id: set.id } });
     toast({ kind: waiting ? "warn" : "ok", text: `Dev set ${set.name} up · ${started.length} forward${started.length === 1 ? "" : "s"}${waiting ? ` · ${waiting} waiting` : ""}` });
   } catch (e) {
+    recordAction({ text: `dev set ${set.name} up failed`, state: "error", error: errorText(e), context: set.context, target: { kind: "devset", id: set.id } });
     toasts.error(`Could not start dev set ${set.name}: ${errorText(e)}`);
     void refreshDevSets();
   }
@@ -91,8 +93,10 @@ export async function startSet(set: DevSet): Promise<void> {
 export async function stopSet(set: Pick<DevSet, "id" | "name">): Promise<void> {
   try {
     await backend.devSetDown(set.id);
+    recordAction({ text: `dev set ${set.name} down`, state: "info", target: { kind: "devset", id: set.id } });
     toast({ kind: "ok", text: `Stopped dev set ${set.name}` });
   } catch (e) {
+    recordAction({ text: `dev set ${set.name} down failed`, state: "error", error: errorText(e), target: { kind: "devset", id: set.id } });
     toasts.error(`Could not stop dev set ${set.name}: ${errorText(e)}`);
   }
   void refreshForwards();

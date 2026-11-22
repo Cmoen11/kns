@@ -118,6 +118,7 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[], name
     choice("statusColors", "Status colours", "Full: ok and in-progress glyphs coloured too; Quiet: only warnings and errors", STATUS_COLORS, s.statusColors, (statusColors) => setSettings({ statusColors })),
     toggle("rowTint", "Row tint", "a faint warn / error tint behind failing table rows", s.rowTint, (rowTint) => setSettings({ rowTint })),
     toggle("nsHealth", "Namespace health", "badges with failing pods and degraded workloads per namespace (one cluster-wide watch)", s.nsHealth, (nsHealth) => setSettings({ nsHealth })),
+    toggle("nsProblemsFirst", "Namespaces with problems first", "context sidebar order; s in the sidebar", s.nsProblemsFirst, (nsProblemsFirst) => setSettings({ nsProblemsFirst })),
     choice("actionLog", "Action log", "what Recent in the activity panel records (never secret values)", ACTION_LOG, s.actionLog, (actionLog) => setSettings({ actionLog })),
 
     { type: "group", key: "g:keys", label: "Keys" },

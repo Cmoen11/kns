@@ -156,3 +156,10 @@
 .side-toggle:active { background: var(--k-row-focus); }
 .side-indicator { display: inline-flex; align-items: center; gap: var(--k-luft-15); color: inherit; }
 .side-indicator:hover { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Recent: a failed or warning entry stays marked (a 2px edge in its hue, the detail line in the
+   hue on b1/b2); the glyph and the word "failed" carry it too */
+.side-row[data-tone="error"] { box-shadow: inset var(--k-ring) 0 0 var(--k-st-error); }
+.side-row[data-tone="warn"] { box-shadow: inset var(--k-ring) 0 0 var(--k-st-warn); }
+.side-row[data-tone="error"]:not([data-focus]) .side-detail { color: var(--k-st-error); }
+.side-row[data-tone="warn"]:not([data-focus]) .side-detail { color: var(--k-st-warn); }

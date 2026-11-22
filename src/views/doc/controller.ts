@@ -12,6 +12,7 @@ import {
 import type { Json } from "../../ipc/types";
 import type { KeyEventLike } from "../../keys/chord";
 import { platform } from "../../keys/instance";
+import { recordAction } from "../../store/actionlog";
 import { contextFlags, getSettings, settingsStore } from "../../store/settings";
 import { gvrKey } from "../../store/aliases";
 import type { DocView, PaneId, ViewState } from "../../types";
@@ -848,11 +849,14 @@ export class Controller implements DocController {
       const res = await backend.applyYaml(context, this.manifest, force ? { force: true } : {});
       if (this.disposed) return;
       toast({ kind: "ok", text: `Applied ${facts.kind} ${ref.name}` });
+      // the action log: names only, never the manifest (it may hold a secret)
+      recordAction({ text: `applied ${facts.kind.toLowerCase()} ${ref.name}`, write: true, context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
       for (const w of res.warnings) toast({ kind: "warn", text: w });
       if (token !== this.token) return;
       if (this.draft) deleteDraft(this.draft);
       this.exitEdit();
     } catch (e) {
+      recordAction({ text: `apply ${facts.kind.toLowerCase()} ${ref.name} failed`, state: "error", error: errorText(e), write: true, context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
       if (token !== this.token || this.disposed) return;
       this.reviewFailed(e);
     }

@@ -48,10 +48,10 @@ describe("side panel prefs", () => {
     expect(p.right).toEqual(defaultPrefs().right);
   });
 
-  it("starts closed, with Finished folded", () => {
+  it("starts closed, with Recent unfolded", () => {
     const d = defaultPrefs();
     expect(d.left.open || d.right.open).toBe(false);
-    expect(d.right.collapsed.finished).toBe(true);
+    expect(d.right.collapsed.recent ?? false).toBe(false);
   });
 });
 

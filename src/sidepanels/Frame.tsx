@@ -2,12 +2,13 @@
 // tree re-measures through its own ResizeObserver), resizable by its inner edge, with one flat,
 // keyboard-driven row list. On a narrow window it overlays the panes and shows only while focused.
 // Closed panels render nothing; the bodies are lazy chunks.
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ActionId } from "../actions";
 import { engine } from "../keys";
 import { zoomFactor } from "../store/appearance";
 import { flash } from "../store/status";
-import { actionTip, Glyph, Icon, keepFocus, Keys, tip, type IconName } from "../ui";
+import { NsBadge } from "../status/NsBadge";
+import { actionTip, Glyph, Icon, keepFocus, Keys, openMenu, tip, type IconName } from "../ui";
 import { ageText, clampWidth, DEFAULT_WIDTH, type PanelRow, type Side } from "./model";
 import {
   activateRow, hidePanel, noteReturn, panelFocusIn, panelFocusOut, runtimeStore, setCursor, setPanelRows, setWidth, usePrefs, useRuntime,
@@ -226,6 +227,16 @@ function RowButton({ action, arg, icon }: { action: RowAction; arg: string; icon
   );
 }
 
+/**
+ * Right-click on an activity row: the cursor moves to it, then a menu of what the row can do
+ * (open = go to where it happened, copy, stop, clear the group). The same actions as the keys.
+ */
+function rowMenu(e: ReactMouseEvent, side: Side, index: number): void {
+  e.preventDefault();
+  setCursor(side, index);
+  openMenu({ at: { x: e.clientX, y: e.clientY }, items: ["side.activate", "activity.copyAddress", "activity.openBrowser", "activity.stop", "|", "activity.stopAll", "activity.clearFinished"] });
+}
+
 const Row = memo(function Row({ side, row, index, focus }: RowProps) {
   const click = () => {
     if (row.disabled && !row.header) return flash(row.disabled, "warn");
@@ -239,7 +250,7 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
         {row.count !== undefined && row.count > 0 && <span className="side-count t-ui num">{row.count}</span>}
         <span className="side-fill" />
         <span className="side-end">
-          {row.trailing && <span className="side-trailing t-ui">{row.trailing}</span>}
+          {row.trailing && <span className="side-trailing t-ui" {...tip(row.trailingTip, { plain: true })}>{row.trailing}</span>}
           {(row.stopAll || row.clearable) && (
             <span className="side-acts">
               {row.stopAll && <RowButton action="activity.stopAll" arg={row.section} icon="stop" />}
@@ -262,8 +273,10 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
       data-current={row.current || undefined}
       data-disabled={row.disabled ? "" : undefined}
       data-two={row.detail !== undefined ? "" : undefined}
+      data-tone={row.tone}
       onMouseDown={() => setCursor(side, index)}
       onClick={click}
+      onContextMenu={side === "right" ? (e) => rowMenu(e, side, index) : undefined}
     >
       <span className="side-gutter" data-current={row.current || undefined}>
         {row.glyph && <Glyph state={row.glyph} />}
@@ -277,6 +290,7 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
             </span>
           ))}
           <span className="side-fill" />
+          {row.health !== undefined && <NsBadge ns={row.health} />}
           {/* age and buttons share one cell: the buttons replace the age on hover, nothing shifts */}
           <span className="side-end">
             {(row.since !== undefined || row.trailing) && (

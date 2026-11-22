@@ -6,6 +6,7 @@ import {
 import type { DebugPod, Json, ObjRef } from "../ipc/types";
 import { access } from "../actions/ops/access";
 import { errorText } from "../actions/ops/bulk";
+import { recordAction } from "../store/actionlog";
 import { targetsFor } from "../actions/ops/targets";
 import { confirmWrite, runOn } from "../actions/ops/write";
 import { onAnySelection } from "../store/selection";
@@ -383,9 +384,12 @@ async function runSnippet(s: Snippet, ref: ObjRef, container: string, newPane: "
   try {
     result = await backend.snippetRun({ ref, container, command: s.command });
   } catch (e) {
+    recordAction({ text: `snippet ${s.id} in ${ref.name} failed`, state: "error", error: errorText(e), context: ref.context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
     toasts.error(`Snippet ${s.id} failed: ${errorText(e)}`);
     return;
   }
+  // the snippet's id, never its command line (it may carry a secret)
+  recordAction({ text: `ran snippet ${s.id} in ${ref.name} · exit ${result.exitCode ?? "?"}`, state: (result.exitCode ?? 0) === 0 ? "ok" : "warn", context: ref.context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
   const runId = addRun({
     snippet: s.id, title: s.title, command: s.command, pod: ref.name, namespace: ref.namespace ?? "", container, context: ref.context, at: Date.now(), result,
   });
