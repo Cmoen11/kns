@@ -1,12 +1,14 @@
-// "Start port-forward" dialog (docs/ux.md §13.5): the pod behind the row, its container ports
-// preselected, local port (default = remote), bind address. Enter starts.
+// "Start port-forward" dialog (docs/ux.md §13.5, docs/plan-features.md §2.4). On a Service or a
+// workload the target is the object itself by default: Rust picks a ready pod per connection and
+// moves on when it goes away (failover; `waiting` while none is ready). "One pod" pins a pod.
+// Ports by number or name, local port (default = remote), pin, label, loopback address. Enter starts.
 import { useEffect, useRef, useState } from "react";
 import { backend, CORE_PODS, currentContext, kindName, toast, toObjRef, type OverlayProps } from "../../foundation";
-import type { BackendError, PodRef } from "../../ipc/types";
-import { Dialog, Facts, Field, objectFacts, RadioGroup } from "../../ui";
-import { startForward } from "./forwards";
+import type { BackendError, ForwardTarget, ForwardTargetInfo, PodRef } from "../../ipc/types";
+import { Checkbox, Dialog, Facts, Field, objectFacts, RadioGroup } from "../../ui";
+import { forwardName, startForward } from "./forwards";
 import type { PfStartProps } from "./open";
-import { containerPorts, forwardHost, parseLocalPort, parsePort, portLabel, validAddress, type ContainerPort } from "./ports";
+import { containerPorts, forwardHost, parseLocalPort, parseRemotePort, portLabel, targetText, validAddress, type ContainerPort } from "./ports";
 
 import "./pf.css";
 
@@ -15,18 +17,40 @@ import "./pf.css";
 
 const MAX_PODS = 12;
 const CUSTOM = "custom";
+const LABEL_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
+const WORKLOADS = new Set(["deployments", "statefulsets", "daemonsets", "replicasets", "jobs", "cronjobs"]);
 
 const errorText = (e: unknown): string =>
   typeof e === "object" && e !== null && "message" in e ? String((e as BackendError).message) : String(e);
 
+/** One option of the port list: what the remote field gets, and its label. */
+interface PortOption {
+  value: string;
+  label: string;
+}
+
 export default function PfStartDialog({ props, close }: OverlayProps<PfStartProps>) {
   const { ref, container } = props;
   const context = useRef(currentContext()).current;
+  const isPod = ref.gvr.resource === "pods" && ref.gvr.group === "";
+  const isService = ref.gvr.resource === "services" && ref.gvr.group === "";
+  const canFollow = isService || WORKLOADS.has(ref.gvr.resource);
+  const objectTarget: ForwardTarget | null = !ref.namespace
+    ? null
+    : isService
+      ? { kind: "service", namespace: ref.namespace, name: ref.name }
+      : canFollow
+        ? { kind: "workload", gvr: ref.gvr, namespace: ref.namespace, name: ref.name }
+        : null;
+  const [mode, setMode] = useState<"object" | "pod">(objectTarget ? "object" : "pod");
+  const [info, setInfo] = useState<ForwardTargetInfo | null>(null);
   const [pods, setPods] = useState<PodRef[] | null>(null);
   const [pod, setPod] = useState("");
   const [ports, setPorts] = useState<ContainerPort[] | null>(null);
   const [remote, setRemote] = useState("");
   const [local, setLocal] = useState("");
+  const [pin, setPin] = useState(false);
+  const [label, setLabel] = useState("");
   const [address, setAddress] = useState("127.0.0.1");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,13 +59,40 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
   const remoteTouched = useRef(false);
   const remoteInput = useRef<HTMLInputElement>(null);
 
-  // the container port arrives after the dialog took focus: select the prefill then too
+  const prefill = (value: string) => {
+    if (remoteTouched.current) return;
+    setRemote(value);
+    if (!localTouched.current) setLocal(value);
+  };
+
+  // the port arrives after the dialog took focus: select the prefill then too
   useEffect(() => {
     const el = remoteInput.current;
     if (el && !remoteTouched.current && el === document.activeElement) el.select();
-  }, [ports]);
+  }, [ports, info]);
+
+  // the Service / workload as the target: its ports and the pod it resolves to now
+  useEffect(() => {
+    if (mode !== "object" || !objectTarget) return;
+    let alive = true;
+    setInfo(null);
+    backend.resolveForwardTarget(context, objectTarget).then(
+      (i) => {
+        if (!alive) return;
+        setInfo(i);
+        const first = i.ports[0];
+        if (first) prefill(String(first.port));
+      },
+      (e: unknown) => alive && setError(errorText(e)),
+    );
+    return () => {
+      alive = false;
+    };
+    // objectTarget is derived from ref
+  }, [mode, ref, context]);
 
   useEffect(() => {
+    if (mode !== "pod" || pods !== null) return;
     let alive = true;
     backend.podsFor(toObjRef(ref, context)).then(
       (list) => {
@@ -56,13 +107,13 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
     return () => {
       alive = false;
     };
-  }, [ref, context]);
+  }, [mode, pods, ref, context]);
 
   const chosen = pods?.find((p) => p.name === pod);
   const namespace = chosen?.namespace;
 
   useEffect(() => {
-    if (!pod || namespace === undefined) return;
+    if (mode !== "pod" || !pod || namespace === undefined) return;
     let alive = true;
     setPorts(null);
     backend.getJson({ context, gvr: CORE_PODS, namespace, name: pod }).then(
@@ -71,10 +122,7 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
         const own = container ? containerPorts(json, container) : [];
         const found = own.length > 0 ? own : containerPorts(json);
         setPorts(found);
-        if (found.length > 0 && !remoteTouched.current) {
-          setRemote(String(found[0].port));
-          if (!localTouched.current) setLocal(String(found[0].port));
-        }
+        if (found.length > 0) prefill(String(found[0].port));
       },
       // ports are a convenience: the remote port can still be typed
       () => alive && setPorts([]),
@@ -82,35 +130,47 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
     return () => {
       alive = false;
     };
-  }, [pod, namespace, container, context]);
+  }, [mode, pod, namespace, container, context]);
 
   const changeRemote = (text: string) => {
     setRemote(text);
-    if (!localTouched.current) setLocal(text);
+    if (!localTouched.current && /^\d+$/.test(text.trim())) setLocal(text);
   };
 
-  const remotePort = parsePort(remote);
+  const remotePort = parseRemotePort(remote);
   const localPort = parseLocalPort(local);
   const addressOk = validAddress(address);
+  const labelOk = label.trim() === "" || LABEL_RE.test(label.trim());
+  const target: ForwardTarget | null = mode === "object" ? objectTarget : chosen ? { kind: "pod", namespace: chosen.namespace, name: chosen.name } : null;
   const reason =
     busy ? "starting"
-    : !chosen ? "no pod"
-    : remotePort === null ? "enter the remote port"
+    : !target ? (mode === "pod" ? "no pod" : "no target")
+    : remotePort === null ? "enter the remote port (number or name)"
     : localPort === null ? "the local port is not valid"
-    : !addressOk ? "the address is not valid"
+    : pin && localPort === 0 ? "a pinned forward needs a local port"
+    : !addressOk ? "the address must be a loopback IP"
+    : !labelOk ? "the label is 1-40 of A-Z a-z 0-9 space . _ -"
     : null;
 
   const start = () => {
-    if (reason !== null || !chosen || remotePort === null || localPort === null) return;
+    if (reason !== null || !target || remotePort === null || localPort === null) return;
     setBusy(true);
     setError(null);
-    const origin = ref.gvr.resource === "pods" && ref.gvr.group === "" ? undefined : `${ref.gvr.resource}/${ref.name}`;
+    const origin = isPod ? undefined : `${ref.gvr.resource}/${ref.name}`;
     startForward(
-      { context, namespace: chosen.namespace, pod: chosen.name, remotePort, localPort: localPort || undefined, address: address.trim() },
-      { origin, pod: origin ? { gvr: CORE_PODS, namespace: chosen.namespace, name: chosen.name } : ref },
+      {
+        context,
+        target,
+        remotePort,
+        localPort: localPort || undefined,
+        pin: pin || undefined,
+        address: address.trim(),
+        label: label.trim() || undefined,
+      },
+      { origin, pod: target.kind === "pod" ? (origin ? { gvr: CORE_PODS, namespace: target.namespace, name: target.name } : ref) : undefined },
     ).then(
       (f) => {
-        toast({ kind: "ok", text: `Forwarding ${forwardHost(f)} -> ${f.pod}:${f.remotePort}` });
+        toast({ kind: f.status === "waiting" ? "warn" : "ok", text: `Forwarding ${forwardHost(f)} -> ${forwardName(f)}${f.status === "waiting" ? " (waiting for a ready pod)" : ""}` });
         close();
       },
       (e: unknown) => {
@@ -120,22 +180,49 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
     );
   };
 
+  // the port list: Service ports or the workload's container ports (object), else the pod's
+  const portOptions: PortOption[] =
+    mode === "object"
+      ? (info?.ports ?? []).map((p) => ({ value: String(p.port), label: p.name ? `${p.port} ${p.name}` : String(p.port) }))
+      : (ports ?? []).map((p) => ({ value: String(p.port), label: portLabel(p) }));
+  const portChoice = portOptions.some((p) => p.value === remote.trim()) ? remote.trim() : CUSTOM;
   const shownPods = pods?.slice(0, MAX_PODS) ?? [];
-  const portChoice = ports?.some((p) => String(p.port) === remote.trim()) ? remote.trim() : CUSTOM;
+  const resolvedLine =
+    mode === "object" && objectTarget && info
+      ? targetText({ target: objectTarget, resolvedPod: info.resolvedPod, status: info.ready ? "active" : "waiting" })
+      : null;
 
   return (
     <Dialog title="Port-forward" confirmLabel="Start" confirmDisabled={reason !== null} confirmDisabledReason={reason ?? undefined} onConfirm={start} onCancel={close}>
       <Facts facts={objectFacts({ kind: kindName(ref), name: ref.name, namespace: ref.namespace, context })} />
-      {shownPods.length > 1 && (
+      {objectTarget && (
+        <RadioGroup
+          legend="Target"
+          name="pf-target"
+          value={mode}
+          options={[
+            { value: "object", label: isService ? "The Service: any ready endpoint, follows restarts" : "The workload: any ready pod, follows restarts" },
+            { value: "pod", label: "One pod" },
+          ]}
+          onChange={setMode}
+        />
+      )}
+      {resolvedLine && (
+        <p className="t-ui-multi pf-resolved" role="status">
+          {resolvedLine}
+          {!info?.ready && " · the forward waits until a pod is ready"}
+        </p>
+      )}
+      {mode === "pod" && shownPods.length > 1 && (
         <RadioGroup legend="Pod" name="pf-pod" value={pod} options={shownPods.map((p) => ({ value: p.name, label: p.phase === "Running" ? p.name : `${p.name} (${p.phase})` }))} onChange={setPod} />
       )}
-      {pods && pods.length > MAX_PODS && <p className="t-ui-multi">Showing {MAX_PODS} of {pods.length} pods.</p>}
-      {ports && ports.length > 1 && (
+      {mode === "pod" && pods && pods.length > MAX_PODS && <p className="t-ui-multi">Showing {MAX_PODS} of {pods.length} pods.</p>}
+      {portOptions.length > 1 && (
         <RadioGroup
-          legend="Container port"
+          legend={mode === "object" && isService ? "Service port" : "Container port"}
           name="pf-port"
           value={portChoice}
-          options={[...ports.map((p) => ({ value: String(p.port), label: portLabel(p) })), { value: CUSTOM, label: "other" }]}
+          options={[...portOptions, { value: CUSTOM, label: "other" }]}
           onChange={(v) => {
             if (v === CUSTOM) return;
             remoteTouched.current = true;
@@ -148,14 +235,13 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
         <Field
           ref={remoteInput}
           label="Remote port"
-          inputMode="numeric"
-          placeholder={ports && ports.length === 0 ? "the pod declares none" : undefined}
+          placeholder={portOptions.length === 0 && (ports !== null || info !== null) ? "number or port name" : undefined}
           value={remote}
           onChange={(e) => {
             remoteTouched.current = true;
             changeRemote(e.target.value);
           }}
-          error={remote.trim() !== "" && remotePort === null ? "1-65535" : undefined}
+          error={remote.trim() !== "" && remotePort === null ? "1-65535 or a port name" : undefined}
         />
         <Field
           label="Local port"
@@ -169,7 +255,11 @@ export default function PfStartDialog({ props, close }: OverlayProps<PfStartProp
           error={localPort === null ? "1-65535, or empty for any free port" : undefined}
         />
       </div>
-      <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} error={addressOk ? undefined : "an IP address or localhost"} />
+      <Checkbox label="Pin the local port (fail when it is busy)" checked={pin} onChange={(e) => setPin(e.target.checked)} />
+      <div className="pf-ports">
+        <Field label="Label" placeholder="optional" value={label} onChange={(e) => setLabel(e.target.value)} error={labelOk ? undefined : "A-Z a-z 0-9 space . _ -"} />
+        <Field label="Address" value={address} onChange={(e) => setAddress(e.target.value)} error={addressOk ? undefined : "127.0.0.1 or ::1"} />
+      </div>
       {error && (
         <p className="t-ui-multi" role="alert">
           {error}

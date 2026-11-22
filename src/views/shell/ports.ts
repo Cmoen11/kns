@@ -1,5 +1,5 @@
 // Port-forward helpers (pure): container ports from a pod's JSON, input validation, addresses.
-import type { Forward, Json } from "../../ipc/types";
+import type { Forward, ForwardTarget, Json, PortRef } from "../../ipc/types";
 
 export interface ContainerPort {
   container: string;
@@ -57,15 +57,63 @@ export function parseLocalPort(text: string): number | null {
   return parsePort(t);
 }
 
-const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const LOOPBACK4 = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
-/** A bind address: `localhost`, an IPv4 address or an IPv6 address. */
+/** A bind address: a loopback IP literal only (127.0.0.1, 127.x.y.z, ::1); Rust refuses anything else. */
 export function validAddress(text: string): boolean {
+  const t = text.trim().replace(/^\[(.*)\]$/, "$1");
+  if (t === "::1") return true;
+  const m = LOOPBACK4.exec(t);
+  return !!m && m.slice(1).every((p) => Number(p) <= 255);
+}
+
+/** A remote port field: a port number, or a port name (Service or container port name). null when neither. */
+export function parseRemotePort(text: string): PortRef | null {
   const t = text.trim();
-  if (t === "localhost") return true;
-  const m = IPV4.exec(t);
-  if (m) return m.slice(1).every((p) => Number(p) <= 255);
-  return t.includes(":") && /^[0-9a-fA-F:]+$/.test(t) && t.length >= 2;
+  if (/^\d+$/.test(t)) return parsePort(t);
+  return /^[a-z0-9]([a-z0-9-]{0,13}[a-z0-9])?$/.test(t) ? t : null;
+}
+
+const WORKLOAD_SHORT: Readonly<Record<string, string>> = {
+  deployments: "deploy", statefulsets: "sts", daemonsets: "ds", replicasets: "rs", jobs: "job", cronjobs: "cj",
+};
+
+/** `svc/kafka`, `deploy/collector`, `pod/web-1`. */
+export function targetName(t: ForwardTarget): string {
+  if (t.kind === "pod") return `pod/${t.name}`;
+  if (t.kind === "service") return `svc/${t.name}`;
+  return `${WORKLOAD_SHORT[t.gvr.resource] ?? t.gvr.resource}/${t.name}`;
+}
+
+/** The TARGET cell: `svc/kafka → kafka-0`, `deploy/web → waiting`, `pod/web-1`. */
+export function targetText(f: Pick<Forward, "target" | "resolvedPod" | "status">): string {
+  const name = targetName(f.target);
+  if (f.target.kind === "pod") return name;
+  if (f.status === "waiting" || !f.resolvedPod) return `${name} → waiting`;
+  return `${name} → ${f.resolvedPod}`;
+}
+
+/** `9094`, or `local (9094)` when a named port resolved. */
+export function remoteText(f: Pick<Forward, "remotePort" | "resolvedPort">): string {
+  if (typeof f.remotePort === "number") return String(f.remotePort);
+  return f.resolvedPort ? `${f.remotePort} (${f.resolvedPort})` : f.remotePort;
+}
+
+/** Who owns it: `owner: me`, `agent: claude-code · stops when idle 15m`, `owner: me · requested by claude-code`. */
+export function ownerText(f: Pick<Forward, "owner" | "requestedBy">): string {
+  if (f.owner.by === "agent") {
+    const idle = f.owner.idleStopMinutes > 0 ? ` · stops when idle ${f.owner.idleStopMinutes}m` : "";
+    return `agent: ${f.owner.client}${idle}`;
+  }
+  return f.requestedBy ? `owner: me · requested by ${f.requestedBy}` : "owner: me";
+}
+
+/** Sort key for a remote port that may be a name. */
+export const portKey = (p: PortRef): string => (typeof p === "number" ? String(p).padStart(5, "0") : p);
+
+/** Agent-owned forwards that stop within `withinMs` (idle), not yet warned about. */
+export function idleWarnings(list: readonly Forward[], now: number, warned: ReadonlySet<string>, withinMs = 60_000): Forward[] {
+  return list.filter((f) => f.idleStopAt !== undefined && f.idleStopAt - now <= withinMs && !warned.has(f.id));
 }
 
 /** What to copy or open for a forward: wildcard and loopback binds are reached through localhost. */
@@ -101,7 +149,8 @@ export function forwardsChanged(a: readonly Forward[], b: readonly Forward[]): b
     if (
       x.id !== y.id || x.status !== y.status || x.connections !== y.connections || x.localPort !== y.localPort ||
       x.remotePort !== y.remotePort || x.address !== y.address || x.message !== y.message || x.pod !== y.pod ||
-      x.namespace !== y.namespace || x.context !== y.context
+      x.namespace !== y.namespace || x.context !== y.context || x.resolvedPod !== y.resolvedPod || x.resolvedPort !== y.resolvedPort ||
+      x.devSet !== y.devSet || x.idleStopAt !== y.idleStopAt || x.owner.by !== y.owner.by || x.requestedBy !== y.requestedBy || x.label !== y.label
     ) return true;
   }
   return false;

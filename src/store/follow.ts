@@ -1,6 +1,8 @@
 // Follow links (docs/ux.md §4.5): a pane opened beside a table follows that table's cursor row.
 // The foundation owns this because it crosses panes: the source publishes its selection, the
 // follower's current entry is retargeted in place (no history push) and its view refetches.
+// plan-features §2.10a: a `why` pane follows like describe (C1 opens it beside with `follow: true`);
+// `timeline` and `patterns` are pinned (patterns keeps its source pane, it never retargets).
 import type { ObjectRef, PaneId, ViewState } from "../types";
 import { getWorkspace, replaceView } from "./layout";
 import { getSelection, onAnySelection, sameRef } from "./selection";
@@ -21,8 +23,12 @@ export function retarget(view: ViewState, ref: ObjectRef): ViewState {
     if (view.target.by === "object" && sameRef(view.target.ref, ref)) return view;
     return { ...view, target: { by: "object", ref } };
   }
+  if (view.kind === "why") return sameRef(view.ref, ref) ? view : { ...view, ref };
   return view;
 }
+
+/** View kinds a follow link retargets (the rest keep their target). */
+export const FOLLOWING_KINDS: ReadonlySet<ViewState["kind"]> = new Set<ViewState["kind"]>(["doc", "logs", "why"]);
 
 const timers = new Map<PaneId, ReturnType<typeof setTimeout>>();
 
@@ -32,7 +38,7 @@ function follow(source: PaneId): void {
   for (const id of followers(ws, source)) {
     const pane = ws.panes[id];
     const kind = currentView(pane).kind;
-    if (kind !== "doc" && kind !== "logs") continue;
+    if (!FOLLOWING_KINDS.has(kind)) continue;
     const prev = timers.get(id);
     if (prev) clearTimeout(prev);
     timers.set(

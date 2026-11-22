@@ -22,10 +22,12 @@ export function deleteTier(resource: string, group = ""): 1 | 2 | 3 {
 
 /**
  * The tier that is actually asked. A protected context makes every write tier 2; a bulk delete
- * always needs the typed `delete N`.
+ * always needs the typed `delete N`; `minTier` raises it further (agent proposals: at least 1,
+ * plan-features §5.5).
  */
-export function effectiveTier(base: Tier, opts: { protected: boolean; bulkDelete?: boolean }): Tier {
+export function effectiveTier(base: Tier, opts: { protected: boolean; bulkDelete?: boolean; minTier?: Tier }): Tier {
   let tier = base;
+  if (opts.minTier !== undefined && tier < opts.minTier) tier = opts.minTier;
   if (opts.protected && tier < 2) tier = 2;
   if (opts.bulkDelete && tier < 2) tier = 2;
   return tier;

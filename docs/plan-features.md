@@ -1,6 +1,6 @@
 # kns: implementation plan for the features in ideas.md (2026-11-22, rev 2)
 
-Status: A1 (foundation: contracts, Rust core, mock) is built on branch `features` (§6.1, §6.2 record its spike answers and deviations); everything else is plan only. Rev 2 folds in three reviews (security, buildability, UX); see the Review log at the end.
+Status: waves 0 (A1, A2) and 1 (B-fwd, B-dev, C1, D, E, H1, I) are built and integrated in the main checkout, uncommitted, verified against the mock only (§6.1–§6.5). Waves 2–3 are plan only. Rev 2 folds in three reviews (security, buildability, UX); see the Review log at the end.
 
 Inputs: `docs/ideas.md` (all ideas approved by the owner; "Ruled out" stays out), plus two owner requirements added on 2026-11-22:
 
@@ -434,14 +434,14 @@ Key availability was read from `keymap-data.ts` on 2026-11-22, but that file is 
 |---|---|---|---|---|
 | `hub.open` | global | `Mod+Shift+H \| leader g` | tools | command `tools` (arg: tool id); opens view; context-aware: from a view that belongs to a tool, opens the hub with that tool selected |
 | `hub.detail` | hub | `i` | details | hint 2 |
-| `hub.help` | pane | — | help for this tool | `?` toolbar button on every new view kind |
+| `hub.help` | pane | — | help for this tool | `?` toolbar button on every new view kind; command `tools help` (A2: every action needs a key or a command) |
 | `res.why` | table containers | `W` | why | command `why`, opens view, hint 35 |
 | `why.copy` | why | `c` | copy findings | |
 | `res.timeline` | table | `H` | timeline | command `timeline`, opens view |
 | `res.logs` (existing id) | timeline | `l` | logs at this time | registered per kind by C2 |
 | `res.diff` | table | `D` | diff marked | command `diff` (args `prev \| applied`), opens view |
 | `diff.managedFields` | diff | `m` | managed fields | |
-| `diff.split` | diff | `Tab \| t` | split/unified | `Tab` matches REVIEW (`review.toggleSplit`) |
+| `diff.split` | diff | `t` | split/unified | A2: `t` only; `Tab` is `pane.next` in the diff chain (`diff list pane`), REVIEW has no `pane` scope |
 | `diff.nextHunk` / `diff.prevHunk` | diff | `n` / `N` | next / previous change | |
 | `trap.disarm` | traps | `x \| Delete` | disarm | |
 | `relations.collapse` / `relations.expand` | relations | `h \| Left` / `l \| Right` | collapse / expand | |
@@ -454,7 +454,7 @@ Key availability was read from `keymap-data.ts` on 2026-11-22, but that file is 
 | `doc.driftOnly` | doc.yaml | — | drift only | command `drift` |
 | `logs.structured` | logs | `J` | structured | |
 | `logs.patterns` | logs | `P` | patterns | command `patterns`; always beside |
-| `logs.goToPod` | logs | `o` (A2 verifies free; else none) | go to pod of line | opens view; also pod-gutter click |
+| `logs.goToPod` | logs | `O` | go to pod of line | opens view; also pod-gutter click. A2: `o` is `logs.containerPicker` |
 | `patterns.errorsOnly` | patterns | `!` | errors only | |
 | `pod.debug` | k.pods containers | `B` | debug container | write, opens dialog, command `debug` (args `copy`) |
 | `res.trap` | table | — | trap | command `trap`, opens dialog |
@@ -1159,6 +1159,107 @@ On rejection at 9 the agent receives the reason and stops; it never retries unch
   - G: `PackRequest`, `Pack`
   - H1: `UiState`, `McpClient`, `McpTool`, `AuditRow`, `AgentShowView`
 - **Mock save dialog.** `mockSaveDialog` resolves a fake path after 150 ms (no inline prompt view). `window.__knsMock.saveDialog("cancel")` makes the next one cancel.
+
+### 6.3 A2 as built (2026-11-22): what wave 1 builds on
+
+- **Keys changed from §2.7** (the collision test decided):
+  - `diff.split` is `t` only (`Tab` is `pane.next` in the `diff list pane` chain).
+  - `logs.goToPod` is `O` (`o` is `logs.containerPicker`).
+  - `hub.help` has the command `tools help` (every action needs a key or a command).
+  - `dev.picker` is `opens: "view"`, like `fav.picker` (`+Enter` opens the devsets view beside).
+  - No k9s Shift binding on `W`/`D`/`H`/`E`/`B` according to `docs/research.md` and `research-k9s-critique.md` (k9s sorts: `shift-n/a/s/p/o`, `shift-v`); k9s's own docs were not read.
+- **`hub.open` is built** by A2 in `src/hub/index.ts` (opens the hub view at `:tools <id>` or the tool of the focused view; on the hub itself it changes the tool in place). `PENDING_I` lost `hub.open`. I replaces the handler in that file, so the id stays registered once.
+- **Home sections take rows, not a component:** `registerHomeSection({ id, label, order, useRows: () => ItemRow[] })` in `src/views/tools/home-sections.ts`, so a section walks, filters and opens like the rest of home. Shown after home's own sections.
+- **Activity groups:** `registerActivityGroup({ id, label, order, useRows })` in `src/sidepanels/groups.ts`. `useRows` returns `{ rows, count?, stopAll?, clear? }` (a `clear` callback instead of `clearable`; `C` and the header's clear button run it). Built-in orders: forwards 10, shells 30, logs 40, operations 100, connection 110, finished 120.
+- **Merged logs:** E calls `setObjectsLogsOpener((refs, newPane) => …)` from `src/table/actions.ts`; `supportsObjectsTarget()` is true once it did. There is no flag to flip.
+- **Tools without an action of their own** (crash, sparklines, rollout, names, logs-merged) call `setToolBuilt(id)` from `src/hub/catalog.ts`; the rest are built when their first action is. Status: `registerToolStatus(id, useHook)`.
+- **`why` follow:** `src/store/follow.ts` retargets `why` panes; since integration `followsByDefault` in `src/store/workspace.ts` includes `why`, and a following `why` pane leaves focus on the source like describe.
+- **`currentObject()`** (`src/store/current.ts`): in a containers view it returns the pod as `ref` plus `container`.
+- **`openDraft(ref, text, { label })`** (`src/views/doc/open-draft.ts`) refuses Secrets, writes the text where the editor looks for a kept draft and opens EDIT beside with the label. The editor then asks "Resume draft". H2: a declined agent draft stays in the draft store unlabelled (a later `e` offers it as the human's), and it overwrites a kept human draft of the same object.
+- **Ops dialog:** `ask({ …, extraFacts, minTier })` and `effectiveTier(base, { …, minTier })`.
+- **Settings:** `debugImages` (default `busybox:1.37.0`, `nicolaka/netshoot:v0.13`; F pins), `clipboardClearSeconds` 60, `logsStructured` true, `agentForwardIdleMinutes` 15, with rows in Settings; `PERSIST_KEYS.tools`. The MCP and name-proxy port rows are left to H1 and B2.
+- **Not done by A2:** the bottom-row `agent` and `dev` items (H2 and B-dev register them); agent panes still survive a reload without their label (H2).
+
+### 6.4 H1 spike answers and as built (2026-11-22)
+
+- **rmcp 3.11 + axum 0.8.9.** `StreamableHttpService` mounts with `Router::route_service("/mcp", svc)`; our gate is `axum::middleware::from_fn_with_state` in front. The handler reads identity from `ctx.extensions.get::<http::request::Parts>()` → `parts.extensions.get::<ClientName>()` (inserted by the gate from the token), never from `clientInfo` or a session.
+- **Stateless for both revisions** (deviation from §5.2 "2025-11-25 in legacy_session_mode"): `legacy_session_mode(false)`, `json_response(true)`, `NeverSessionManager`. Tested in-process: a 2025-11-25 client runs `initialize` → `tools/list` → `tools/call` without `Mcp-Session-Id`, with and without `MCP-Protocol-Version`; a 2026-07-28 `tools/list` with `_meta` works too. No sessions = no session/token binding to get wrong, no GET stream.
+- **Revisions.** `supported_protocol_versions` = 2026-07-28, 2025-11-25. An `initialize` asking for an older one gets 2025-11-25 back (rmcp's negotiation falls back, it does not error); a client that cannot speak it disconnects. Widening is one const (`server::VERSIONS`).
+- **Claude Code facts (docs, code.claude.com/docs/en/mcp; `claude` not installed here, so nothing observed):** `claude mcp add --scope user --transport http <name> <url> --header "…"` exists; `${VAR}` expansion is documented for `.mcp.json` `headers`, not for CLI `--header` → the wizard copies the **inline-token** form (fallback of §3 H1 step 4) with the warning, single-quoted so it pastes the same in PowerShell and bash. Prompts show as `/kns:dev_config` and `/mcp__kns__dev_config`. HTTP tool calls abort after 5 min without progress (`wait_proposal` ≤ 60 s is fine). Results over 50 000 characters or 25 000 tokens are saved to a file (below our 256 KiB cap). v1 runtime uses MCP SDK 1.x, v2 adds 2026-07-28 (`MCP_PROTOCOL_NEGOTIATION`). Whether it sends `Origin`: unverified; Node clients normally send none, so `enforce_origin_validation()` stays and our gate refuses any `Origin` with 403.
+- **Gate order:** Origin → 403, Host ≠ `127.0.0.1:<port>`/`localhost:<port>` → 403, token → 401 (`WWW-Authenticate: Bearer`), limiter → 429 (`Retry-After`). rmcp repeats Host/Origin checks. Listener uses `forward::choose_listener` (exclusive bind on Windows).
+- **Connected contexts:** the webview lists the context in `UiState.connected` **and** Rust already holds a built session for it (`AppState::has_session`, a non-building peek; added at integration). Agent calls never build a session.
+- **Contract changes (agents):** `UiState.connected?`, `McpStatus.policies?`, `McpStatus.error?`, `McpContextPolicy`, `mcpClientAdd → {copied, excluded}`.
+- **Read tools not wired yet:** `get_timeline`, `list_bundles` (C2) and `make_pack` (G) have no internal Rust API; they answer `NotAvailableYet` after the policy/scope checks. `explain_why`, `get_service_info`, `get_workload_dependencies`, `list_dev_sets` call the §2.1 functions and turn their `NotImplemented` into `NotAvailableYet` until those land.
+- **Startup:** `rust/mcp.json` is read on the first `mcp_status` (the UI calls it at boot) and the server starts then if it was left on; until loaded every policy is unknown (deny).
+
+### 6.5 Wave 1 integration (2026-11-22)
+
+All seven wave-1 packages edited one shared checkout (no worktrees, disk space); nothing is committed. Checks after integration: `pnpm typecheck`, `pnpm test` (58 files, 761 tests), `pnpm build`, `cargo check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (187) all green. The release-build smoke (§4) was **not** run (`pnpm tauri build` was off limits).
+
+**Shared lines the integrator added**
+
+- `src/store/workspace.ts`: `why` follows by default and leaves focus on the source; merged-logs targets (`{by: "objects"}`) survive a reload; shells restore only on `object`/`paneSelection` targets.
+- `src/table/pointer.ts`: `res.logs` in the bulk bar; `src/table/actions.ts`: marks win over the cursor row for `l` (one mark included).
+- `src/shell/window-menu.ts` (new): the titlebar ⋯ list, used by the titlebar and the hub (no copy).
+- `"hub.help"` on the logs, port-forwards, env and dev-sets toolbars (why, diff, patterns, agents, hub had it).
+- `keymap-data.ts`: bottom-row hints for `why.*`, `diff.*`, `patterns.*`, `logs.structured/patterns`, `dev.*`, `env.*`, `agents.*`.
+- `src/hub/catalog.ts`: port-forward and diff help texts; `diff`/`owners` moved from `STATUSLESS` to `STATUS_BY` (D registers them).
+- `state.rs` `AppState::has_session` (non-building peek); `mcp::connected` = webview list **and** a built session; `get_status` reports the same.
+- `lib.rs` `setup`: loads `rust/mcp.json` (and starts the server if left on) without waiting for the UI.
+- `session::connect`: brings up approved `autoStart` dev sets once per context per run (background; failures go to stderr only).
+
+**Security review: fixed**
+
+- MCP in-flight slot leaked when a client disconnected mid-call (four aborted `wait_proposal`s would lock it out until restart): released by a drop guard now.
+- An agent's dev set could carry env **overrides** that point a local run at another host (`DATABASE_URL=…@elsewhere`; overrides are written after the structured rewrites). Rust (`devset::agent_override_ok`) now lets an agent override only the side-effect keys kns itself suggests (consumer group, Streams application id, migrations; `env::is_group_key` / `is_migration_key`) with a plain value `[A-Za-z0-9._-]{0,200}`; kns's own suggestions (dotted group ids too) pass. The approval list shows overrides as cleaned code text. **H2:** the same rule is not applied to agent-written specs in `ProposalPayload::EnvExport` or `DevSetUpdate` (saved as the human's); apply it at propose time.
+- Redactor: mid-line `key=value` (`connecting password=x`, logfmt) passed through; new `pair` rule (a bare `auth=` is left alone, fixture `logs-tokens` expects `auth=ok`). This reaches `get_logs`, `explain_why` and every text path.
+- Agent-supplied unknown tool names went raw into the audit file, the `agentActivity` event and the Agents view; now cleaned and capped. Audit argument strings are cleaned (bidi/zero-width) before redaction.
+- Dev-set validation errors echoed raw names; cleaned.
+- `list_dev_sets` checked only forward targets against the namespace allowlist; it now checks every namespace a set reaches (targets, rewrite matches, env workload).
+
+**Security review: checked, no change**
+
+- Listener binds `127.0.0.1` only (LAN IP and `::1` refused, `netstat` shows `127.0.0.1:<port>`). Curl against the real listener (temporary example, no cluster): no/bad token 401; any `Origin` (also `null`) 403; `Host: evil.example` and `Host: localhost` without port 403; `localhost:<port>` and `127.0.0.1:<port>` 200; GET 405; 2 MB body 413.
+- Tokens: hash only in `rust/mcp.json`, constant-time compare, never in `McpStatus`, events or audit; `mcpClientAdd` returns `{copied, excluded}` only.
+- Every command with `proposalId` goes through the gate (`start_forward`, `env_export`, `dev_set_up/save/delete`, mutate commands); forward proposals must match target/port and binds stay loopback; agent exports are file-only and refuse a non-ignored path; agent sets lose `autoStart`, `includeSecrets`, `connSecrets` and approval in Rust.
+- `open_forward` builds the URL in Rust from the forward record; the webview has no opener permission.
+- No `innerHTML`/`dangerouslySetInnerHTML` in `src`; `__knsMock` is installed only when `DEV && !isTauri`.
+- `Revision.template` (unredacted) is not returned by any MCP tool today; H2/G must keep it that way.
+
+**Security: open**
+
+- Read path reviewed in full: `mcp/server.rs`, `auth.rs`, `tools/read.rs`, `policy_set`/`client_revoke`/`set_port`; `scope.rs`, `shape.rs`, `policy.rs` in part (their tests cover the matrix). Access and the allowlist are checked before every fetch; cluster-scoped kinds are refused under an allowlist; `limit`/`tail`/`timeoutSeconds` are clamped in Rust; `labelSelector` goes through the query encoder; `container` must name a container of the pod; `grep` runs on redacted text. Small race left: `connected` is checked, then `state.session()` is called; a session dropped in between would be rebuilt.
+
+- The diff of two Secrets and `:diff applied` fetch the full object (`get_json`) into the webview and mask in TS. Same as the existing YAML view of a Secret (pre-existing), but against the "webview never sees secret values it did not ask for" rule. Fix: a Rust-side masked fetch for Secrets.
+- The env export "type to confirm" for a non-ignored path is a UI guard; Rust only requires the (sequential) confirm token. Acceptable while only the webview calls it.
+- Auto-start failures are not shown in the UI (stderr only; no event carries them).
+
+**Per package (as integrated)**
+
+- **A2:** done. Bottom-row `agent` item waits for H2.
+- **B-fwd:** done (Service/workload targets, failover, `waiting`, idle stop of agent forwards, open in browser). Unverified against a real cluster.
+- **B-dev:** done except `:dev names` (B2). Clipboard export, save dialog, git-ignore check unverified in the app.
+- **C1:** done for pods, workloads, Services. Log evidence applies a search (press `n`), field evidence opens YAML without jumping.
+- **Mock:** `getJson` for a pod reads the status from the last cached table of that kind, so `W` on a pod can say "no known cause" while its row shows an error (seen once on an ImagePullBackOff pod, not reproduced; the same call returned the image-pull finding later).
+- **D:** done. `:owners`/`:drift` are rejected by the `:` resolver while a table is focused (their scope is the YAML view); `O` and the toolbar work.
+- **E:** done. Patterns worker under the release CSP unverified; structured mode/chips not persisted.
+- **H1:** server, auth, policy, scope, audit, 17 read-tool definitions, agents view, wizard done. `get_timeline`, `list_bundles`, `make_pack` answer `NotAvailableYet` (C2, G). No real Claude Code client run.
+- **I:** done. Mock-only verification.
+
+**Clicked in the mock at integration (vite 1467):** hub by `Ctrl+Shift+H`; `W` on a CrashLoopBackOff pod (finding, previous-log lines, event); Ctrl+click on the toolbar why opened it beside, focus stayed on the table and the pane followed `k`; crash card columns; two marks → bulk-bar logs (merged, two pod colours) → `J`, `P` (patterns beside, `!` hint); two marks → `D` diff; `F` on `svc/kafka` → `svc/kafka → kafka-0` on 9094; env view `E` on `deploy/collector` → `Mod+S` export to the mock file → `s` save → start from the picker failed loudly on the taken 9094 (nothing started) → after stopping the forward the set came up with 3 forwards → `Mod+Shift+Backspace` stopped it; agent set opened the approval list with the override as code text; hub Try for Why (in place: back to the table, why of the cursor pod), Port-forward (dialog on the cursor pod), Diff (hub opened beside with Ctrl+click on the titlebar button, two marks), MCP (opens the agents view; after connect the hub line read `on · 127.0.0.1:7099 · 1 client`), Dev sets (picker); diff status `1 open`; `?` on why and on the dev-sets view opened the hub at that tool; agents view `a` → wizard → server on, client, policy propose, audit rows → `X` off; row menu "Why".
+
+**Not checked by key at integration** (the browser tool did not deliver them): the `+` prefix, the `:` bar, leader chords; `l` with exactly one mark; Try for Dev from workload, Structured logs, Patterns, Merged logs; `?` on logs, port-forwards and env (same code path as dev sets).
+
+**Real-cluster script for a supervised session (namespace `kns-spike` only)**
+
+1. `kubectl apply -k scripts/kns-spike`; wait until `crashy` restarts and `oomy` shows OOMKilled (raise its `head -c` if not); check `busybox:1.37.0`/`nginx:1.27-alpine` pull.
+2. `W` on `crashy` (exit 1 + previous-log lines), `oomy` (OOMKilled, 32Mi, lifetime), `pullfail` (image pull), `svc/db` (selector matches 0 pods); containers view of `oomy` shows the crash card.
+3. `kubectl set image deploy/web -n kns-spike '*=nginx:1.27.3-alpine'`, then `W` on `deploy/web` ("what changed") and `:diff prev`; `:diff applied` on `deploy/web`; `kubectl scale deploy/web --replicas=2 -n kns-spike`, YAML `O`: `spec.replicas` shows `k`.
+4. `F` on `svc/web` port `http` → `curl localhost:<p>`; `kubectl rollout restart deploy/web -n kns-spike` → same port keeps working (`waiting` in between); `o` opens it in the browser.
+5. `E` on `deploy/envdemo`: detects `web` and `db`, masks `PASSWORD` and the `DATABASE_URL` password, warns on `KAFKA_CONSUMER_GROUP_ID`; export to a git-ignored path writes the file, a non-ignored path inside a repo asks for the typed confirmation; clipboard export does not appear in Win+V history.
+6. Mark `crashy` + `logsy` pods → `l` (one pane), `J` (levels), `P` (3 templates; NEW after a restart), `O` lands on the pod.
+7. `:mcp setup`, paste the command, `/mcp` in Claude Code; ask "why is crashy broken" with the cursor on it (expect `get_selection` → `explain_why`); confirm the negotiated revision; `curl` with `Origin:` → 403, wrong `Host` → 403, revoked token → 401.
+8. Release smoke (§4) on Windows: open every new view, start a patterns worker (header must not say "no worker"), one `kns://event`, "Learn more", a notification, and confirm a webview `invoke("plugin:opener|open_url")` is refused.
 
 ---
 

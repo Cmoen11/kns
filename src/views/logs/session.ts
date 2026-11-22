@@ -2,12 +2,14 @@
 // rows (all lines, or the filtered ones), search hits, follow / pause, the line cursor and the
 // selection. Appends are queued and applied once per animation frame; React reads a version
 // counter and indexes into this object, so no line ever lives in React state.
+import type { LogLevel } from "../../ipc/types";
 import { parseAnsi, type AnsiSpan } from "./ansi";
 import { Heights } from "./heights";
 import type { LevelHit } from "./level";
 import { compileMatcher, sameQuery, type Matcher, type Query } from "./match";
 import { Ring, SeqList } from "./ring";
 import { EXPAND_MAX_UNITS, unitsFor, WRAP_MAX_UNITS } from "./segments";
+import { chipPredicate, displayLine, expandedUnits, isParsed, sameFilter, type FieldFilter } from "./structured";
 import { gutterMode, gutterWidth, markerFor, sourceKey, type GutterMode } from "./targets";
 import { formatClock } from "./time";
 
@@ -33,19 +35,29 @@ export interface Entry {
   spans: AnsiSpan[] | null;
   /** computed on first render; undefined = not looked at yet */
   level?: LevelHit | null;
+  /** from the backend's parser (structured mode, level chips, patterns) */
+  plevel?: LogLevel;
+  msg?: string;
+  fields?: [string, string][];
 }
 
 export interface SourceInfo {
   key: string;
+  namespace: string;
   pod: string;
   container: string;
   /** stable per pod, in first-seen order */
   marker: string;
+  /** the pod's first-seen index (gutter colour) */
+  podIndex: number;
 }
 
 export interface LineIn {
   ms: number;
   text: string;
+  level?: LogLevel;
+  msg?: string;
+  fields?: [string, string][];
 }
 
 export type Phase = "idle" | "resolving" | "streaming" | "empty" | "error";
@@ -95,6 +107,13 @@ export class LogSession {
 
   matcher: Matcher | null = null;
   filtering = false;
+  /** structured mode (`J`): parsed lines show as LEVEL message fields */
+  structured = false;
+  /** field chips (`level>=warn`, `.traceId=abc`): lines must pass all of them */
+  fieldFilters: readonly FieldFilter[] = [];
+  private chips: ((e: Entry) => boolean) | null = null;
+  /** lines ever appended (the patterns view re-mines when it moved) */
+  linesIn = 0;
 
   follow = true;
   /** rows appended while paused */
@@ -106,7 +125,7 @@ export class LogSession {
   readonly expanded = new Set<number>();
 
   sources: SourceInfo[] = [];
-  private pods = new Map<string, string>();
+  private pods = new Map<string, { marker: string; index: number }>();
   private srcIndex = new Map<string, number>();
   /** what the pod/container gutter shows, and its width in characters (0 = no gutter) */
   gutterMode: GutterMode = "none";
@@ -184,9 +203,9 @@ export class LogSession {
     const known = this.srcIndex.get(key);
     if (known !== undefined) return known;
     const podKey = `${namespace}/${pod}`;
-    let marker = this.pods.get(podKey);
-    if (!marker) this.pods.set(podKey, (marker = markerFor(this.pods.size)));
-    const index = this.sources.push({ key, pod, container, marker }) - 1;
+    let p = this.pods.get(podKey);
+    if (!p) this.pods.set(podKey, (p = { marker: markerFor(this.pods.size), index: this.pods.size }));
+    const index = this.sources.push({ key, namespace, pod, container, marker: p.marker, podIndex: p.index }) - 1;
     this.srcIndex.set(key, index);
     this.gutterMode = gutterMode(this.pods.size, this.sources.length);
     this.gutter = gutterWidth(this.gutterMode, this.sources);
@@ -212,12 +231,57 @@ export class LogSession {
     return clamp(this.rows ? this.rows.lowerBound(seq) : seq - this.ring.first, 0, n - 1);
   }
 
+  /** the line renders in structured form */
+  isStructured(e: Entry): boolean {
+    return this.structured && e.kind === LINE && isParsed(e);
+  }
+
   private unitsOf(e: Entry): number {
     if (e.kind !== LINE) return 1;
     const open = this.expanded.has(e.seq);
+    if (this.isStructured(e)) {
+      if (open) return e.fields?.length ? Math.min(expandedUnits(e), EXPAND_MAX_UNITS) : unitsFor(displayLine(e).text.length, this.cols, EXPAND_MAX_UNITS);
+      return this.wrap ? unitsFor(displayLine(e).text.length, this.cols, WRAP_MAX_UNITS) : 1;
+    }
     if (!open && !this.wrap) return 1;
     return unitsFor(e.text.length, this.cols, open ? EXPAND_MAX_UNITS : WRAP_MAX_UNITS);
   }
+  /** Rows are a subset of the buffer: a filter-lines search or a field chip. */
+  get hiding(): boolean {
+    return this.filtering || this.chips !== null;
+  }
+
+  /** `J`: structured on / off. Heights change, the viewport keeps its line. */
+  setStructured(on: boolean): void {
+    if (on === this.structured) return;
+    const keep = this.keepSeq();
+    this.structured = on;
+    this.rebuildHeights();
+    this.restore(keep);
+    this.touch();
+    this.onState();
+  }
+
+  /** Adds a field chip (a duplicate is ignored). */
+  addFieldFilter(f: FieldFilter): void {
+    if (this.fieldFilters.some((x) => sameFilter(x, f))) return;
+    this.setFieldFilters([...this.fieldFilters, f]);
+  }
+  /** Removes the chip at `index`, or the last one. */
+  removeFieldFilter(index = this.fieldFilters.length - 1): void {
+    if (index < 0 || index >= this.fieldFilters.length) return;
+    this.setFieldFilters(this.fieldFilters.filter((_, i) => i !== index));
+  }
+  setFieldFilters(filters: readonly FieldFilter[]): void {
+    const keep = this.keepSeq();
+    this.fieldFilters = filters;
+    this.chips = chipPredicate(filters);
+    this.reindex();
+    this.restore(keep);
+    this.touch();
+    this.onState();
+  }
+
   /** Visual lines a row may use (the cap that `unitsOf` applied). */
   maxUnits(seq: number): number {
     return this.expanded.has(seq) ? EXPAND_MAX_UNITS : WRAP_MAX_UNITS;
@@ -263,7 +327,11 @@ export class LogSession {
             continue;
           }
           const parsed = parseAnsi(l.text);
-          this.append({ seq: 0, kind: LINE, ms: l.ms, src: item.src, text: parsed.text, spans: parsed.spans });
+          const e: Entry = { seq: 0, kind: LINE, ms: l.ms, src: item.src, text: parsed.text, spans: parsed.spans };
+          if (l.level) e.plevel = l.level;
+          if (l.msg !== undefined) e.msg = l.msg;
+          if (l.fields?.length) e.fields = l.fields;
+          this.append(e);
         }
       } else {
         this.append({ seq: 0, kind: item.kind, ms: item.ms, src: -1, text: item.text, spans: null });
@@ -280,6 +348,8 @@ export class LogSession {
     e.seq = this.ring.nextSeq;
     const dropped = this.ring.push(e);
     if (dropped) this.onDrop(dropped);
+    if (e.kind === LINE) this.linesIn++;
+    if (e.kind === LINE && this.chips && !this.chips(e)) return;
     const m = this.matcher;
     const pass = e.kind === LINE && m !== null && m.test(e.text);
     if (pass && m?.highlights) this.hits.push(e.seq);
@@ -408,10 +478,12 @@ export class LogSession {
   private reindex(): void {
     const m = this.matcher;
     this.hits.clear();
-    this.rows = this.filtering ? new SeqList() : null;
+    this.rows = this.hiding ? new SeqList() : null;
     this.heights.clear();
     this.pendingDropped = 0;
+    const chips = this.chips;
     this.ring.forEach((e, seq) => {
+      if (e.kind === LINE && chips && !chips(e)) return;
       const pass = e.kind === LINE && m !== null && m.test(e.text);
       if (pass && m?.highlights) this.hits.push(seq);
       if (e.kind === LINE && this.filtering && !pass) return;
@@ -529,6 +601,7 @@ export class LogSession {
 
   /** Enter: expands or collapses the cursor line. False when there is nothing to expand. */
   toggleExpand(): boolean {
+    // (structured lines expand into their fields, also with wrap on)
     const e = this.cursor === null ? undefined : this.ring.get(this.cursor);
     if (!e || e.kind !== LINE) return false;
     if (!this.expanded.delete(e.seq)) this.expanded.add(e.seq);
@@ -552,7 +625,7 @@ export class LogSession {
     this.ring.clear();
     this.queue = [];
     this.hits.clear();
-    this.rows = this.filtering ? new SeqList() : null;
+    this.rows = this.hiding ? new SeqList() : null;
     this.heights.clear();
     this.expanded.clear();
     this.cursor = this.anchor = this.currentHit = null;

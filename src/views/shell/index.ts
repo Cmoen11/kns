@@ -30,6 +30,7 @@ export function register(): void {
       { action: "pf.stop", icon: "stop" },
       "|",
       "view.refresh",
+      "hub.help",
     ],
   });
   registerOverlay(CONTAINER_OVERLAY, () => import("./ContainerDialog"));

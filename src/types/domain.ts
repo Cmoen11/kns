@@ -72,9 +72,11 @@ export type FollowTarget =
   | { by: "object"; ref: ObjectRef }
   /** used in saved layouts */
   | { by: "paneSelection"; pane: PaneId };
-// E adds `| { by: "objects"; refs: ObjectRef[] }` (merged logs, plan-features §2.8) together with
-// src/views/logs/targets.ts, which narrows on this union.
-export type LogTarget = FollowTarget | { by: "selector"; namespace: string; selector: string };
+/** `objects`: merged logs of several marked rows, one pane (plan-features §2.8, E). */
+export type LogTarget =
+  | FollowTarget
+  | { by: "selector"; namespace: string; selector: string }
+  | { by: "objects"; refs: ObjectRef[] };
 export type LogSince = "tail" | "head" | "1m" | "5m" | "15m" | "30m" | "1h";
 export interface LogsView {
   kind: "logs";
@@ -287,6 +289,14 @@ export interface Settings {
   /** default 5000 */
   termScrollback: number;
   contexts: Record<string, ContextFlags>;
+  /** images offered by the debug container dialog (F pins the tags); first is the default */
+  debugImages: string[];
+  /** seconds before a copied secret is cleared from the clipboard (0 = never) */
+  clipboardClearSeconds: number;
+  /** logs: parse JSON / logfmt lines into columns when the stream allows it */
+  logsStructured: boolean;
+  /** agent-owned forwards stop after this many idle minutes (0 = never; plan-features §5.5) */
+  agentForwardIdleMinutes: number;
 }
 
 export type NsSlot = { name: string; pinned: boolean } | null;

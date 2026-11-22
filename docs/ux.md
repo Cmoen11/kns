@@ -425,6 +425,7 @@ In TERM, Esc goes to the shell; in COPY it leaves copy mode. In EDIT, Esc closes
 ### 4.4 Open in a new pane
 
 - `+` then any action with `opens: 'view'`. With everything built that is: `nav.open`, `res.describe`, `res.yaml`, `res.edit`, `res.logs`, `res.logsPrevious`, `pod.shell`, `pod.attach`, `pf.list`, `res.usedBy`, `res.owner`, `pod.node`, `deploy.replicaSets`, `secret.decode`, `command.open`, `fav.picker`, `palette.open`, `fav.viewN`. Unbuilt ones are not accepted.
+- Feature tools (docs/plan-features.md §2.7) add: `hub.open`, `res.why`, `res.timeline`, `res.diff`, `res.relations`, `res.reach`, `res.pack`, `trap.list`, `logs.patterns`, `logs.goToPod`, `dev.picker`, `picker.devEdit`, `dev.fromWorkload`, `agents.open`. Plain keys open them in place; the `+` prefix opens beside. Exceptions: `logs.patterns` always opens beside (in place would stop the source stream, §4.6), and a view an agent shows (`show_in_kns`) always opens beside, labelled AGENT. A `why` pane opened beside follows the source cursor like describe; `timeline` is pinned.
 - Direct chords for `Enter` on table rows, palette rows, picker rows and in the `:` input: `Ctrl/⌘+Enter` (right), `Alt/⌥+Enter` (below).
 - Mouse: `Ctrl/⌘`+click or middle-click (right); `Ctrl/⌘+Shift`+click (below).
 

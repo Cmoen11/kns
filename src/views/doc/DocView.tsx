@@ -6,6 +6,7 @@ import { LAYERS } from "../../actions";
 import { PaneSlot, useScopeLayer, useWorkspace, type ViewProps } from "../../foundation";
 import type { DocView as DocViewState, PaneId } from "../../types";
 import { ActionButton, ActionHint, BarInput, Button, EmptyState, FilterChip, Glyph, Toolbar, runAction, type ToolbarItem } from "../../ui";
+import { useOwners } from "../../diff/owners-state";
 import { Controller } from "./controller";
 import { Review } from "./Review";
 import { controllers, useDocUi } from "./session";
@@ -134,6 +135,8 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
   const diffGutter = useDocUi(pane, (s) => s.diffGutter);
   const reviewRevealed = useDocUi(pane, (s) => s.review?.revealed ?? false);
   const discardAsk = useDocUi(pane, (s) => s.discardAsk);
+  const owners = useOwners(pane, (s) => s.on);
+  const drift = useOwners(pane, (s) => s.drift);
   // 0 = no source pane, 1 = linked, 2 = following
   const link = useWorkspace((ws) => {
     const l = ws?.panes[pane]?.link;
@@ -183,6 +186,9 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
       { action: "doc.foldAll", icon: "fold", active: folded },
       // kept (disabled) outside YAML, so what follows never moves
       { action: "doc.managedFields", icon: "logs", active: managedFields, keep: true },
+      // field owners (D): kept (disabled) outside YAML like managed fields
+      { action: "doc.fieldOwners", icon: null, label: "Owners", active: owners, keep: true },
+      { action: "doc.driftOnly", icon: null, label: "Drift", active: drift, keep: true },
       "|",
       // a secret has one view (its segments would be three dead buttons): reveal instead
       ...(format === "secret"
@@ -194,7 +200,7 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
       // stepping through the matches: only with a search, at the end
       ...(hasQuery ? (["|", { action: "search.previous", icon: "up" }, { action: "search.next", icon: "caret" }] as const) : []),
     ];
-  }, [mode, format, wrap, managedFields, hasQuery, folded, revealed, diffGutter, reviewRevealed, discardAsk, link]);
+  }, [mode, format, wrap, managedFields, hasQuery, folded, revealed, diffGutter, reviewRevealed, discardAsk, link, owners, drift]);
 
   return (
     <PaneSlot name="toolbar">
@@ -235,6 +241,7 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
   const review = useDocUi(pane, (s) => s.review);
   const vim = useDocUi(pane, (s) => s.vim);
   const vimKeys = useDocUi(pane, (s) => s.vimKeys);
+  const owners = useOwners(pane, (s) => (s.on ? (s.drift ? `Drift ${s.driftCount}` : "Owners") : null));
   const inReview = view.mode === "review" && review !== null;
 
   return (
@@ -253,6 +260,7 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
         {diffGutter && <span>Diff</span>}
         {view.wrap && <span>Wrap</span>}
         {view.mode === "view" && view.format === "yaml" && view.managedFields && <span>Managed</span>}
+        {view.mode === "view" && view.format === "yaml" && owners && <span>{owners}</span>}
         {revealed > 0 && <span>Revealed {revealed}</span>}
         {vim && !inReview && <span>{vimKeys ? `Vim ${vimKeys}` : "Vim"}</span>}
       </PaneSlot>

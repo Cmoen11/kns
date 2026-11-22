@@ -4,7 +4,8 @@ import type { PaneState, ViewState } from "../../types";
 import { concatBytes, createBatcher, debounce, decodeBase64 } from "./bytes";
 import { cssColorToHex, withAlpha } from "./colors";
 import {
-  ageText, containerPorts, forwardHost, forwardsChanged, forwardUrl, newlyBroken, parseLocalPort, parsePort, portLabel, validAddress,
+  ageText, containerPorts, forwardHost, forwardsChanged, forwardUrl, idleWarnings, newlyBroken, ownerText, parseLocalPort, parsePort, parseRemotePort,
+  portLabel, remoteText, targetText, validAddress,
 } from "./ports";
 import { containerOptions, needsContainerPicker, sessionRefs } from "./session-refs";
 import { copyRange, findMatches, moveCopyCursor, previousMatch, scrollTargetFor } from "./term-search";
@@ -182,8 +183,18 @@ describe("port and address input", () => {
     expect(parseLocalPort("http")).toBeNull();
   });
   it("validates bind addresses", () => {
-    for (const ok of ["127.0.0.1", "0.0.0.0", "localhost", "::1", "::", "fe80::1"]) expect(validAddress(ok)).toBe(true);
-    for (const bad of ["", "256.0.0.1", "example.com", "1.2.3", "http://x", "127.0.0.1:80"]) expect(validAddress(bad)).toBe(false);
+    // loopback IP literals only: Rust refuses host names, wildcard and LAN addresses
+    for (const ok of ["127.0.0.1", "127.1.2.3", "::1", "[::1]", " 127.0.0.1 "]) expect(validAddress(ok)).toBe(true);
+    for (const bad of ["", "0.0.0.0", "localhost", "::", "fe80::1", "10.0.0.1", "127.256.0.1", "example.com", "http://x", "127.0.0.1:80"]) expect(validAddress(bad)).toBe(false);
+  });
+  it("parses remote ports by number or name", () => {
+    expect(parseRemotePort("9094")).toBe(9094);
+    expect(parseRemotePort(" http ")).toBe("http");
+    expect(parseRemotePort("local-1")).toBe("local-1");
+    expect(parseRemotePort("70000")).toBeNull();
+    expect(parseRemotePort("Http")).toBeNull();
+    expect(parseRemotePort("-x")).toBeNull();
+    expect(parseRemotePort("")).toBeNull();
   });
   it("builds the address to copy and open", () => {
     expect(forwardHost({ address: "127.0.0.1", localPort: 8080 })).toBe("localhost:8080");
@@ -203,7 +214,31 @@ describe("port and address input", () => {
 
 describe("forward listings", () => {
   const f = (id: string, patch: Partial<Forward> = {}): Forward => ({
-    id, context: "c", namespace: "ns", pod: "web", remotePort: 80, localPort: 8080, address: "127.0.0.1", connections: 0, status: "active", ...patch,
+    id, context: "c", target: { kind: "pod", namespace: "ns", name: "web" }, namespace: "ns", pod: "web", remotePort: 80, localPort: 8080, address: "127.0.0.1",
+    connections: 0, status: "active", owner: { by: "user" }, startedAt: 0, ...patch,
+  });
+  it("labels targets, ports and owners", () => {
+    const svc = f("a", { target: { kind: "service", namespace: "kafka", name: "kafka" }, resolvedPod: "kafka-0", remotePort: "local", resolvedPort: 9094 });
+    expect(targetText(svc)).toBe("svc/kafka → kafka-0");
+    expect(targetText({ ...svc, status: "waiting", resolvedPod: undefined })).toBe("svc/kafka → waiting");
+    expect(targetText(f("b", { target: { kind: "workload", gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "p", name: "collector" }, resolvedPod: "collector-1" }))).toBe("deploy/collector → collector-1");
+    expect(targetText(f("c"))).toBe("pod/web");
+    expect(remoteText(svc)).toBe("local (9094)");
+    expect(remoteText(f("d"))).toBe("80");
+    expect(ownerText(f("e"))).toBe("owner: me");
+    expect(ownerText(f("e", { requestedBy: "claude-code" }))).toBe("owner: me · requested by claude-code");
+    expect(ownerText(f("e", { owner: { by: "agent", client: "claude-code", idleStopMinutes: 15 } }))).toBe("agent: claude-code · stops when idle 15m");
+    expect(ownerText(f("e", { owner: { by: "agent", client: "claude-code", idleStopMinutes: 0 } }))).toBe("agent: claude-code");
+  });
+  it("warns once a minute before an idle stop", () => {
+    const soon = f("a", { idleStopAt: 1_000 + 50_000 });
+    const later = f("b", { idleStopAt: 1_000 + 120_000 });
+    expect(idleWarnings([soon, later, f("c")], 1_000, new Set()).map((x) => x.id)).toEqual(["a"]);
+    expect(idleWarnings([soon], 1_000, new Set(["a"]))).toEqual([]);
+  });
+  it("notices a resolution change", () => {
+    expect(forwardsChanged([f("a")], [f("a", { resolvedPod: "web-2" })])).toBe(true);
+    expect(forwardsChanged([f("a")], [f("a", { status: "waiting" })])).toBe(true);
   });
   it("detects changes the UI shows", () => {
     expect(forwardsChanged([f("a")], [f("a")])).toBe(false);

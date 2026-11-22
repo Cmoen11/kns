@@ -62,6 +62,19 @@ const ICONS = {
   clear: { d: "M10.5 6a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM2.9 9.1l6.2-6.2" },
   external: { d: "M5 2.5H2.5v7h7V7M7 1.5h3.5V5M10.5 1.5 6 6" },
   select: { d: "M2 2.5h1.5M5.2 2.5h1.6M8.5 2.5H10M2 9.5h1.5M5.2 9.5h1.6M8.5 9.5H10M2 5.2v1.6M10 5.2v1.6" },
+  // feature tools (docs/plan-features.md §2.10a); `help` and `diff` are above
+  why: { d: "M7.8 4.8a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 0 1 6.6 0zM7 7l3.5 3.5M4.5 3v1.9", dots: [[4.5, 6.5]] },
+  timeline: { d: "M1.5 6h9M3 4v4M6 2.5v7M9 4.5v3" },
+  bug: { d: "M4 5h4v3.5a2 2 0 0 1-4 0zM4.6 5a1.4 1.4 0 0 1 2.8 0M1.5 7h2.5M8 7h2.5M2 3.5 4 5M10 3.5 8 5M2 10.5l2-1.3M10 10.5l-2-1.3" },
+  trap: { d: "M10.5 6a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM6 1.5v2M6 8.5v2M1.5 6h2M8.5 6h2", dots: [[6, 6]] },
+  pack: { d: "M2.5 2.5h7v8h-7zM4.5 1.5h3v2h-3zM4.5 6h3M4.5 8h3" },
+  plug: { d: "M4 1.5v2.5M8 1.5v2.5M3 4h6v2a3 3 0 0 1-6 0zM6 9v1.5" },
+  env: { d: "M1.5 2.5h9v7h-9zM3.5 5h2M3.5 7h3.5M7.5 5h1" },
+  agent: { d: "M2.5 4h7v6h-7zM6 4V2.5M1.5 6.5V8M10.5 6.5V8", dots: [[4.5, 6.6], [7.5, 6.6], [6, 2]] },
+  tools: { d: "M1.5 1.5H5V5H1.5zM7 1.5h3.5V5H7zM1.5 7H5v3.5H1.5zM7 7h3.5v3.5H7z" },
+  relations: { d: "M1.5 1.5h3v2h-3zM7.5 4.5h3v2h-3zM7.5 8.5h3v2h-3zM3 3.5v6h4.5M3 5.5h4.5" },
+  reach: { d: "M1.5 6h6.5M6 4l2 2-2 2M10.5 2.5v7" },
+  pattern: { d: "M1.5 3h2M5.5 3h5M1.5 6h2M5.5 6h5M1.5 9h2M5.5 9h3" },
 } satisfies Record<string, { d: string; dots?: number[][] }>;
 
 export type IconName = keyof typeof ICONS;

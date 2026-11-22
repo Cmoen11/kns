@@ -121,9 +121,15 @@ export interface Dependency {
 }
 
 export interface EnvReport {
+  /** the container the rows are of */
+  container: string;
+  /** every container of the pod template */
+  containers: string[];
   rows: EnvRow[];
   deps: Dependency[];
   warnings: string[];
+  /** suggested literal overrides for side effects (consumer groups, migrations) */
+  overrides: EnvOverride[];
   redactions: RedactionReport;
 }
 
@@ -132,7 +138,22 @@ export interface EnvExportRequest {
   spec?: EnvSpec;
   rewrites: Rewrite[];
   destination: "file" | "clipboard";
+  /** the context of `spec` when there is no dev set */
+  context?: string;
+  /** the forwards the rewrites point at when there is no saved set (the env view before `s`) */
+  forwards?: DevForward[];
+  /** clipboard: clear after this many seconds (setting clipboardClearSeconds) */
+  clearSeconds?: number;
+  /** a human confirmed writing to the path Rust asked about (EnvExportResult.confirm); never with a proposal */
+  confirmToken?: string;
   proposalId?: string;
+}
+
+/** Rust holds the chosen path and the text; the human must confirm (tier 2) to write it. */
+export interface ExportConfirm {
+  token: string;
+  path: string;
+  reason: string;
 }
 
 export interface EnvExportResult {
@@ -142,6 +163,13 @@ export interface EnvExportResult {
   path?: string;
   /** the human closed the save dialog */
   cancelled?: boolean;
+  /** clipboard: when it clears, and whether the history / cloud exclusion was set */
+  clearSeconds?: number;
+  historyExcluded?: boolean;
+  /** the path is not git-ignored inside a work tree: nothing was written yet */
+  confirm?: ExportConfirm;
+  /** e.g. the path is in a cloud-synced folder */
+  warnings?: string[];
 }
 
 export interface DevBackend {

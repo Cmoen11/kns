@@ -6,6 +6,7 @@ import { PERSIST_KEYS } from "../../store/persist";
 import { EmptyState } from "../../ui";
 import { ListPane } from "./ListPane";
 import { groupResources, parseFavorites, recentKey, recentTables, type HomeFavorite } from "./home-model";
+import { homeSections } from "./home-sections";
 import type { ListRow } from "./list-model";
 import { lastNamespace, openResource } from "./open";
 
@@ -42,6 +43,9 @@ export default function HomeView({ pane, focused }: ViewProps<"home">) {
   const recentsKey = useWorkspace((ws) => recentTables(ws).map(recentKey).join("|"));
   const recents = useMemo(() => recentTables(getWorkspace()), [recentsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const sections = useMemo(() => groupResources(resources), [resources]);
+  // feature sections (home-sections.ts): fixed once home has mounted, so the hook order is stable
+  const extra = homeSections();
+  const extraRows = extra.map((s) => s.useRows());
 
   const rows = useMemo<ListRow[]>(() => {
     const out: ListRow[] = [];
@@ -93,8 +97,15 @@ export default function HomeView({ pane, focused }: ViewProps<"home">) {
         });
       }
     }
+    extra.forEach((s, i) => {
+      const items = extraRows[i];
+      if (items.length === 0) return;
+      out.push({ type: "group", key: `g:x:${s.id}`, label: s.label });
+      for (const r of items) out.push({ ...r, key: `x:${s.id}:${r.key}` });
+    });
     return out;
-  }, [context, info, favs, recents, sections]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [context, info, favs, recents, sections, ...extraRows]);
 
   return (
     <ListPane

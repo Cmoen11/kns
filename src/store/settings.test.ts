@@ -33,3 +33,14 @@ describe("sanitizeSettings", () => {
     });
   });
 });
+
+describe("feature settings (plan-features §2.10a)", () => {
+  it("defaults and clamps the new fields", () => {
+    const d = sanitizeSettings({});
+    expect(d).toMatchObject({ clipboardClearSeconds: 60, logsStructured: true, agentForwardIdleMinutes: 15 });
+    expect(d.debugImages.length).toBeGreaterThan(0);
+    const s = sanitizeSettings({ clipboardClearSeconds: -5, agentForwardIdleMinutes: 1e9, logsStructured: "no", debugImages: ["ok:1", "bad image", 3, "ok:1"] });
+    expect(s).toMatchObject({ clipboardClearSeconds: 0, agentForwardIdleMinutes: 1440, logsStructured: true, debugImages: ["ok:1"] });
+    expect(sanitizeSettings({ debugImages: [] }).debugImages).toEqual(DEFAULT_SETTINGS.debugImages);
+  });
+});

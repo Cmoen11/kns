@@ -1,8 +1,5 @@
-// Forward targets (docs/plan-features.md §2.4). Written by A1; owner B-fwd.
+// Forwards and their targets (docs/plan-features.md §2.4). Written by A1; owner B-fwd.
 // Rust mirror: src-tauri/src/contract/fwd.rs. Drift fixtures: __fixtures__/fwd.ts.
-//
-// `ForwardQuery`, `Forward` and startForward/listForwards/stopForward still live in ../types.ts
-// (old wire shape, which Rust keeps accepting). B-fwd moves them here in the v2 shape.
 import type { Gvr, ObjRef } from "../types";
 
 export type ForwardTarget =
@@ -14,6 +11,54 @@ export type ForwardTarget =
 export type PortRef = number | string;
 
 export type ForwardOwner = { by: "user" } | { by: "agent"; client: string; idleStopMinutes: number };
+
+export interface ForwardQuery {
+  context: string;
+  target: ForwardTarget;
+  /** number, or a named port (Service port name or container port name) */
+  remotePort: PortRef;
+  /** 0/undefined = a free port */
+  localPort?: number;
+  /** true: fail with AddrInUse instead of moving to the next free port */
+  pin?: boolean;
+  /** loopback IP literal only: 127.0.0.1 (default), ::1, or 127.x.y.z */
+  address?: string;
+  /** [A-Za-z0-9 ._-]{1,40} */
+  label?: string;
+  devSet?: string;
+  /** set when the human is executing an agent proposal; Rust gates on it and takes the owner from the ticket */
+  proposalId?: string;
+}
+
+export type ForwardStatus = "active" | "waiting" | "error";
+
+export interface Forward {
+  id: string;
+  context: string;
+  target: ForwardTarget;
+  /** compat for existing readers: resolvedPod ?? `${kind}/${name}` */
+  pod: string;
+  namespace: string;
+  resolvedPod?: string;
+  remotePort: PortRef;
+  resolvedPort?: number;
+  localPort: number;
+  address: string;
+  connections: number;
+  /** waiting: no ready pod behind a Service/workload target; the listener stays bound */
+  status: ForwardStatus;
+  message?: string;
+  label?: string;
+  /** the dev set id it belongs to */
+  devSet?: string;
+  owner: ForwardOwner;
+  /** client whose proposal started it, kept for display after ownership moved to the human */
+  requestedBy?: string;
+  /** ms since epoch */
+  startedAt: number;
+  /** agent-owned with an idle stop and no open connection: when it stops (ms since epoch) */
+  idleStopAt?: number;
+}
 
 export interface ServicePort {
   name?: string;
@@ -64,6 +109,10 @@ export interface NameProxyStatus {
 }
 
 export interface FwdBackend {
+  startForward(query: ForwardQuery): Promise<Forward>;
+  listForwards(): Promise<Forward[]>;
+  /** closes the listener and its connections; an unknown id is not an error */
+  stopForward(id: string): Promise<void>;
   /** Resolves a Service or workload target to a ready pod and its ports. */
   resolveForwardTarget(context: string, target: ForwardTarget): Promise<ForwardTargetInfo>;
   /** Opens `http://<address>:<localPort>/` of a running forward in the default browser (Rust-side opener). */

@@ -2,9 +2,11 @@
 // runnable where it was opened (with their keys), favourites, layouts, namespaces, contexts,
 // panes and live undos. Each item knows how to run itself.
 import {
-  crumbsOf, focusPane, getCluster, namespaceNames, openView, paneIndex, paneNamespace, paneOrder, paneView, resourceFor, setNamespace,
+  crumbsOf, focusPane, getCluster, namespaceNames, openView, paneIndex, paneNamespace, paneOrder, paneView, registry, resourceFor, setNamespace,
   switchContext, tableView, toasts, type ActionId,
 } from "../foundation";
+import { TOOLS } from "../hub/catalog";
+import { builtCommandWords, shadowedName } from "./command/parse";
 import type { Binding, FavoriteView, PaneId, SavedLayout } from "../types";
 import { favouriteSummary, treeSummary } from "./favourites/model";
 import { noteNamespaceUsed, recallFavourite, recallLayout, type FavKind } from "./favourites/store";
@@ -35,6 +37,9 @@ export interface Item {
 export function resourceItems(pane: PaneId | null): Item[] {
   const seen = new Set<string>();
   const out: Item[] = [];
+  // a built-in command word wins over a resource of the same name (`:why`, `:env`); such a
+  // resource is listed, and reachable after `:`, as `resource.group`
+  const words = builtCommandWords(registry.list());
   for (const r of getCluster().aliases.byGvr.values()) {
     const id = `${r.gvr.group}/${r.gvr.resource}`;
     if (seen.has(id)) continue;
@@ -42,7 +47,7 @@ export function resourceItems(pane: PaneId | null): Item[] {
     out.push({
       key: `res:${id}`,
       group: "Resources",
-      label: r.gvr.resource,
+      label: shadowedName(r.gvr.resource, r.gvr.group, words),
       keywords: [...r.shortNames, r.singular, r.kind, r.gvr.group ? `${r.gvr.resource}.${r.gvr.group}` : ""].filter(Boolean),
       detail: r.gvr.group || undefined,
       run: (newPane) => {
@@ -76,6 +81,22 @@ export function actionItems(snapshot: Snapshot, opts: { all?: boolean } = {}): I
     });
   }
   return out;
+}
+
+/**
+ * The Tools hub entries (plan-features §2.10a): "Tools: Why is this broken?". Enter opens the hub at
+ * that tool; the tools' own actions are palette rows already. Absent until `hub.open` is built.
+ */
+export function toolItems(): Item[] {
+  if (!registry.get("hub.open")?.built) return [];
+  return TOOLS.map((t) => ({
+    key: `tool:${t.id}`,
+    group: "Tools",
+    label: `Tools: ${t.title}`,
+    keywords: [t.id, t.group, t.summary],
+    detail: t.built() ? t.group : "not built yet",
+    run: (newPane) => void runFromSnapshot("hub.open", { source: "palette", newPane, args: [t.id] }),
+  }));
 }
 
 export function undoItems(): Item[] {

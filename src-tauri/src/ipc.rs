@@ -458,49 +458,7 @@ pub enum ExecEvent {
 }
 
 // ───────────────────────── port-forward ─────────────────────────
-// `ForwardQuery` (v2, with the legacy wire shape) lives in forward.rs until B-fwd moves both
-// types into contract/fwd.rs (docs/plan-features.md §2.4).
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ForwardStatus {
-    Active,
-    /// no ready pod behind a Service/workload target; the listener stays bound (B-fwd)
-    Waiting,
-    Error,
-}
-
-/// A running forward. A superset of the shape the UI reads today (`namespace`, `pod`, numeric
-/// `remotePort` for pod targets), so the current frontend keeps working unchanged.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Forward {
-    pub id: String,
-    pub context: String,
-    pub target: ForwardTarget,
-    /// compat for existing readers: the resolved pod, else `<kind>/<name>`
-    pub pod: String,
-    pub namespace: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resolved_pod: Option<String>,
-    pub remote_port: PortRef,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resolved_port: Option<u16>,
-    pub local_port: u16,
-    pub address: String,
-    pub connections: u32,
-    pub status: ForwardStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dev_set: Option<String>,
-    pub owner: ForwardOwner,
-    /// the client whose proposal started it, kept after ownership moved to the human
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requested_by: Option<String>,
-    /// ms since epoch
-    pub started_at: i64,
-}
+// `ForwardQuery`, `Forward` and `ForwardStatus` live in contract/fwd.rs (B-fwd, docs/plan-features.md §2.4).
 
 // ───────────────────────── rbac ─────────────────────────
 

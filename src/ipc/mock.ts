@@ -6,20 +6,19 @@ import { agentsMock } from "./mock/agents";
 import { debugMock } from "./mock/debug";
 import { devMock } from "./mock/dev";
 import { installKnsMock } from "./mock/devtools";
-import { diagMock } from "./mock/diag";
+import { diagMock, mockPodStatus } from "./mock/diag";
 import { diffMock } from "./mock/diff";
 import { eventsMock } from "./mock/events";
-import { fwdMock } from "./mock/fwd";
+import { fwdMock, mockExtraObjects, mockRollout } from "./mock/fwd";
 import { logsMock } from "./mock/logs";
 import { packMock } from "./mock/pack";
-import { MOCK_CONTEXT_FLAGS, delay, mockForwards as forwards, mockState as state } from "./mock/shared";
+import { MOCK_CONTEXT_FLAGS, delay, mockState as state } from "./mock/shared";
 import type {
   ApiResource,
   Backend,
   Column,
   EventRow,
   ExecSession,
-  Forward,
   Gvr,
   Json,
   ObjRef,
@@ -223,6 +222,11 @@ function rowsFor(q: TableQuery): Row[] {
     const per = COUNT[q.gvr.resource] ?? 4;
     if (r && !r.namespaced) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, undefined, i));
     else for (const ns of NAMESPACES) for (let i = 0; i < per; i++) all.push(makeRow(q.gvr.resource, ns, i));
+    // named objects the feature mocks describe in detail (svc/kafka, deploy/collector, ...)
+    for (const x of mockExtraObjects(q.gvr.resource)) {
+      const row = makeRow(q.gvr.resource, x.namespace, 0);
+      all.push({ ...row, uid: `${q.gvr.resource}-${x.namespace}-${x.name}`, name: x.name, labels: { app: x.name }, cells: [x.name, ...(x.cells ?? row.cells.slice(1))] });
+    }
     tables.set(key, all);
   }
   const selected = q.labelSelector || q.fieldSelector;
@@ -333,7 +337,10 @@ export const mockBackend: Backend = {
           { name: "sidecar", image: "ghcr.io/example/sidecar:0.3.0", ports: [{ name: "metrics", containerPort: 9090, protocol: "TCP" }] },
         ],
       },
-      status: { phase: "Running", conditions: [{ type: "Ready", status: "True", lastTransitionTime: ago(3_600_000), reason: "Ready", message: "" }] },
+      // pods: a status matching the table row (C1: crash card and :why read it)
+      status: ref.gvr.resource === "pods" && !ref.gvr.group
+        ? mockPodStatus(row ? String(row.cells[2]) : undefined, row ? String(row.cells[3]) : undefined)
+        : { phase: "Running", conditions: [{ type: "Ready", status: "True", lastTransitionTime: ago(3_600_000), reason: "Ready", message: "" }] },
     });
   },
   listEvents: (q) =>
@@ -374,7 +381,10 @@ export const mockBackend: Backend = {
   },
   patchObject: () => delay(undefined, 120),
   scale: () => delay(undefined, 120),
-  restart: () => delay(undefined, 120),
+  restart: (ref) => {
+    mockRollout(ref);
+    return delay(undefined, 120);
+  },
   triggerCronJob: (ref) => delay(`${ref.name}-manual-${hex(5)}`, 120),
   decodeSecret: () => delay({ username: "admin", password: "s3cr3t-value", "tls.crt": null }),
 
@@ -414,17 +424,6 @@ export const mockBackend: Backend = {
       resize: () => {},
       close: () => {},
     });
-  },
-
-  startForward: (q) => {
-    const f: Forward = { id: hex(8), context: q.context, namespace: q.namespace, pod: q.pod, remotePort: q.remotePort, localPort: q.localPort || 30000 + Math.floor(rnd() * 1000), address: q.address ?? "127.0.0.1", connections: 0, status: "active" };
-    forwards.set(f.id, f);
-    return delay(f);
-  },
-  listForwards: () => delay([...forwards.values()]),
-  stopForward: (id) => {
-    forwards.delete(id);
-    return delay(undefined);
   },
 
   canI: (q) => delay(q.context !== "staging" || ["get", "list", "watch"].includes(q.verb)),

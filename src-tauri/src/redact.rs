@@ -177,6 +177,11 @@ static LINE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `key: |` / `key: >-` opening a YAML block scalar; group 1 = indentation incl. a list dash.
+/// `key=value` in the middle of a line (logfmt, "connecting with password=x"). The start of a line
+/// is LINE's; the character before the key is captured because the regex crate has no lookbehind.
+static PAIR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"([ \t,;(\[{])([A-Za-z0-9_][A-Za-z0-9_.-]*)=("(?:[^"\\]|\\.)*"|'[^']*'|[^\s,;&"')\]}]+)"#).expect("pair")
+});
 static BLOCK_OPENER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^([ \t]*(?:-[ \t]+)?)([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*$").expect("block opener"));
 
@@ -375,6 +380,13 @@ impl Redactor {
         });
         out = self.replace("flag", &FLAG, &out, |c| {
             (is_secret_key(&c[1]) && &c[3] != MASK && !c[3].starts_with('-')).then(|| format!("--{}{}{MASK}", &c[1], &c[2]))
+        });
+        out = self.replace("pair", &PAIR, &out, |c| {
+            let value = c[3].trim_matches(|ch| ch == '"' || ch == '\'');
+            // a bare `auth=` mid-line is usually a mode or a result ("auth=ok"), not a credential
+            let key = &c[2];
+            (is_secret_key(key) && !key.eq_ignore_ascii_case("auth") && !value.is_empty() && !value.starts_with(MASK))
+                .then(|| format!("{}{key}={MASK}", &c[1]))
         });
         let out = self.replace("line", &LINE, &out, |c| {
             let value = c[4].trim_end();
@@ -638,6 +650,21 @@ mod tests {
         assert_eq!(report.by_rule.get("line"), Some(&2));
         assert_eq!(report.by_rule.get("flag"), Some(&1));
         assert_eq!(report.by_rule.get("bearer"), Some(&1));
+    }
+
+    #[test]
+    fn mid_line_pairs() {
+        let mut r = Redactor::new();
+        assert_eq!(r.text("connecting user=app password=hunter2 host=db"), "connecting user=app password=••• host=db");
+        assert_eq!(r.text(r#"level=info msg="login" api_key="abc 123" ok"#), r#"level=info msg="login" api_key=••• ok"#);
+        assert_eq!(r.text("x (token=abc) y"), "x (token=•••) y");
+        // not secret, already masked, empty
+        assert_eq!(r.text("a passwordless=true secretName=db"), "a passwordless=true secretName=db");
+        assert_eq!(r.text(r#"x password=••• y token="""#), r#"x password=••• y token="""#);
+        // the start of a line stays LINE's, counted once
+        let mut r = Redactor::new();
+        assert_eq!(r.text("password=a b"), "password=•••");
+        assert_eq!(r.report().count, 1);
     }
 
     #[test]

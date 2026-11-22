@@ -1,7 +1,8 @@
 // Table actions (docs/ux.md §5.4 Navigation, Table, and the view-opening part of Resource).
 // Small and eager: every handler delegates to the focused pane's TableModel (./registry), which
 // the lazy view registers when it mounts. No model = no table on screen = "no row selected".
-import { flash, focusedPane, paneView, patchView, registerActions, registerViewActions, setNamespace, type ActionContext } from "../foundation";
+import { flash, focusedPane, getSelection, paneView, patchView, registerActions, registerViewActions, setNamespace, type ActionContext } from "../foundation";
+import type { ObjectRef } from "../types";
 import { modelOf } from "./registry";
 import type { OpenWhat, SortTarget } from "./model";
 
@@ -16,6 +17,24 @@ const sort = (target: SortTarget) => ({
   enabled: (): true | string => (m()?.canSort(target) ? true : "this table has no such column"),
 });
 const inMenu = () => !!m()?.columnsOpen;
+
+// Merged logs (plan-features §2.10a): with more than one row marked, `l` opens one logs pane over
+// all of them once the logs feature (E) provides the opener (LogTarget `{ by: "objects" }`).
+type ObjectsLogsOpener = (refs: readonly ObjectRef[], newPane: ActionContext["newPane"]) => void;
+let objectsLogs: ObjectsLogsOpener | null = null;
+/** E calls this from its register() when the logs view takes `{ by: "objects", refs }`. */
+export function setObjectsLogsOpener(open: ObjectsLogsOpener | null): void {
+  objectsLogs = open;
+}
+export const supportsObjectsTarget = (): boolean => objectsLogs !== null;
+
+function openLogs(ctx: ActionContext): void {
+  const pane = focusedPane();
+  const marked = pane ? getSelection(pane).marked : [];
+  // marks win over the cursor row, as for every bulk action (one mark included)
+  if (marked.length > 0 && objectsLogs) objectsLogs(marked, ctx.newPane);
+  else m()?.open("logs", ctx.newPane);
+}
 
 // Ids that other views implement too (logs, doc, home ...): dispatched on the focused view kind.
 registerViewActions(["table", "containers"], {
@@ -42,7 +61,7 @@ registerViewActions(["table", "containers"], {
 
   // The logs view is owned by src/views/logs; the cursor row is the target. describe / yaml / edit
   // and the shell are registered by their own features, which read the selection store.
-  "res.logs": open("logs"),
+  "res.logs": { run: openLogs, enabled: hasRow },
   "res.logsPrevious": open("logsPrevious"),
 });
 

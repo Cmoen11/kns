@@ -5,7 +5,7 @@
 import type { Backend, BackendError, Gvr, LogEvent, PodRef, Unsubscribe } from "../../ipc/types";
 import type { PaneWatch } from "../../store/pane-status";
 import { ERROR, GAP, NOTE, type LineIn, type LogSession, type Phase } from "./session";
-import { expandSources, MAX_PODS, settingsKey, sinceQuery, sourceKey, streamKey, type SourceSpec, type StreamConfig } from "./targets";
+import { expandSources, MAX_PODS, settingsKey, sinceQuery, sourceKey, streamKey, targetName, unionPods, type SourceSpec, type StreamConfig } from "./targets";
 import { compareStamps, parseStamp, sinceSecondsFrom, type Stamp } from "./time";
 
 const POLL_MS = 5000;
@@ -93,7 +93,7 @@ export class StreamManager {
     } else if (wasAttached && prev && hasLines && settingsKey(prev) === settingsKey(cfg)) {
       // a follow link moved the target: keep the buffer, show the seam (§4.5)
       this.lastSeen.clear();
-      this.session.note(GAP, `target changed to ${cfg.target.by === "object" ? cfg.target.ref.name : cfg.target.selector}`);
+      this.session.note(GAP, `target changed to ${targetName(cfg.target)}`);
     } else {
       this.lastSeen.clear();
       this.session.reset();
@@ -178,6 +178,34 @@ export class StreamManager {
       run();
       // a workload's pods come and go: re-resolve and diff
       if (!single) this.poll = setInterval(run, POLL_MS);
+      return;
+    }
+    if (cfg.target.by === "objects") {
+      // merged logs: every marked object resolved on its own, the pods unioned (§12.4: at most 8)
+      const refs = cfg.target.refs.map((r) => ({ context: cfg.context, gvr: r.gvr, namespace: r.namespace, name: r.name }));
+      const podsOnly = refs.every((r) => r.gvr.group === "" && r.gvr.resource === "pods");
+      let lastFailure: string | undefined;
+      const run = () => {
+        Promise.allSettled(refs.map((r) => this.deps.backend.podsFor(r))).then((results) => {
+          if (gen !== this.gen) return;
+          const ok: PodRef[][] = [];
+          let failure: string | undefined;
+          for (const res of results) {
+            if (res.status === "fulfilled") ok.push(res.value);
+            else failure ??= message(res.reason);
+          }
+          if (ok.length === 0) {
+            this.resolveFailed(failure ?? "could not resolve the objects");
+            if (podsOnly) this.later(run, RESOLVE_RETRY_MS);
+            return;
+          }
+          if (failure && failure !== lastFailure) this.session.note(NOTE, `${results.length - ok.length} of ${results.length} objects: ${failure}`);
+          lastFailure = failure;
+          this.apply(unionPods(ok));
+        });
+      };
+      run();
+      if (!podsOnly) this.poll = setInterval(run, POLL_MS);
       return;
     }
     const { namespace, selector } = cfg.target;
@@ -289,6 +317,8 @@ export class StreamManager {
         targets: [{ namespace: st.spec.namespace, pod: st.spec.pod, container: st.spec.container }],
         follow,
         previous: cfg.previous || undefined,
+        // always parsed: structured mode (J), level chips and patterns read it; J never restarts a stream
+        parse: true,
         ...range,
       },
       (e) => {
@@ -308,7 +338,7 @@ export class StreamManager {
           if (st.dedupe && compareStamps(stamp, st.dedupe) <= 0) continue;
           if (!st.last || compareStamps(stamp, st.last) > 0) st.last = stamp;
         }
-        out.push({ ms: stamp ? stamp.ms : Date.now(), text: l.text });
+        out.push({ ms: stamp ? stamp.ms : Date.now(), text: l.text, level: l.level, msg: l.msg, fields: l.fields });
       }
       if (out.length === 0) return;
       if (st.needsGap) {

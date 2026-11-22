@@ -43,6 +43,11 @@ subtle = "2.6.1"
 regex = "1.13.2"
 socket2 = "0.6.5"
 dirs = "7.0.0"
+# B-dev: .gitignore matching for env exports, no git process (docs/plan-features.md §3 B-dev)
+ignore = "0.4.34"
+# H1: MCP server (docs/plan-features.md §5)
+rmcp = { version = "3.11", features = ["server", "macros", "transport-streamable-http-server", "schemars"] }
+axum = "0.8.9"
 # used from Rust only; the window gets no dialog/opener/notification permission
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"

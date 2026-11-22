@@ -46,6 +46,8 @@ export interface PanelRow {
   stopAll?: () => unknown;
   /** headers: the section can be emptied (Finished: C); shows the clear button */
   clearable?: boolean;
+  /** headers of feature groups (groups.ts): what C / the clear button runs; absent = the Finished history */
+  clear?: () => unknown;
 }
 
 export const headerKey = (section: string): string => `h:${section}`;

@@ -101,6 +101,21 @@ export function parseCommand(input: string, env: ParseEnv): Command {
   return { type: "error", message: `unknown command "${words[0]}"` };
 }
 
+/** First words of the `:` commands of built actions (registry rows; the EXTRA words of run.ts are built-in too). */
+export function builtCommandWords(defs: readonly { command?: string; built: boolean; alias?: string }[], extra: readonly string[] = EXTRA_WORDS): Set<string> {
+  const out = new Set<string>(["fav", "layout", ...extra]);
+  for (const d of defs) if (d.command && d.built && !d.alias) out.add(d.command.split(" ")[0].toLowerCase());
+  return out;
+}
+
+/** The palette's and completion's name for a resource: `name.group` when a command word shadows `name`. */
+export function shadowedName(resource: string, group: string, commandWords: ReadonlySet<string>): string {
+  return group !== "" && commandWords.has(resource.toLowerCase()) ? `${resource}.${group}` : resource;
+}
+
+/** Command words of run.ts EXTRA (no keymap row of their own). */
+export const EXTRA_WORDS: readonly string[] = ["split", "zoom", "equal", "reconcile", "keys"];
+
 // ── completion ───────────────────────────────────────────────────────────────
 
 export interface CompleteEnv extends ParseEnv {

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { PodRef } from "../../ipc/types";
 import type { LogsView } from "../../types";
 import {
-  containerChoices, expandSources, gutterMode, gutterWidth, markerFor, middleEllipsis, sinceQuery, sourceLabel, streamConfig, streamKey, TAIL_LINES,
+  containerChoices, expandSources, gutterMode, gutterWidth, markerFor, middleEllipsis, objectsTarget, sinceQuery, sourceLabel, streamConfig, streamKey, TAIL_LINES,
+  targetName, unionPods,
 } from "./targets";
 
 describe("targets", () => {
@@ -82,5 +83,26 @@ describe("targets", () => {
     expect(key({ ...view, previous: true })).not.toBe(key(view));
     expect(streamConfig(view, null)).toBeNull();
     expect(streamConfig({ ...view, target: { by: "paneSelection", pane: "p1" } }, "ctx")).toBeNull();
+  });
+});
+
+describe("merged logs targets", () => {
+  const ref = (name: string, resource = "pods") => ({ gvr: { group: resource === "pods" ? "" : "apps", version: "v1", resource }, namespace: "ns", name });
+  const podRef = (name: string, namespace = "ns") => ({ namespace, name, containers: ["main"], initContainers: [], ephemeralContainers: [], phase: "Running" });
+
+  it("drops duplicate refs and keeps order", () => {
+    expect(objectsTarget([ref("b"), ref("a"), ref("b")]).refs.map((r) => r.name)).toEqual(["b", "a"]);
+  });
+
+  it("has a stream key independent of mark order", () => {
+    const cfg = (refs: ReturnType<typeof ref>[]) => streamConfig({ kind: "logs", target: objectsTarget(refs), container: "*", since: "tail", previous: false, wrap: false, timestamps: false, filterLines: false }, "ctx")!;
+    expect(streamKey(cfg([ref("a"), ref("b")]))).toBe(streamKey(cfg([ref("b"), ref("a")])));
+    expect(streamKey(cfg([ref("a"), ref("b")]))).not.toBe(streamKey(cfg([ref("a")])));
+    expect(targetName(objectsTarget([ref("a"), ref("b"), ref("c")]))).toBe("3 objects");
+  });
+
+  it("unions pods, first seen wins", () => {
+    const u = unionPods([[podRef("a"), podRef("b")], [podRef("b"), podRef("c"), podRef("b", "other")]]);
+    expect(u.map((p) => `${p.namespace}/${p.name}`)).toEqual(["ns/a", "ns/b", "ns/c", "other/b"]);
   });
 });

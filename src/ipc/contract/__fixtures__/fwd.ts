@@ -105,6 +105,105 @@ export const forwardTargetInfo = {
   }
 } satisfies T.ForwardTargetInfo;
 
+export const forwardQuery = {
+  "address": "127.0.0.1",
+  "context": "default",
+  "devSet": "ds1",
+  "label": "kafka",
+  "localPort": 9094,
+  "pin": true,
+  "proposalId": "p1",
+  "remotePort": "local",
+  "target": {
+    "kind": "service",
+    "name": "kafka",
+    "namespace": "kafka"
+  }
+} satisfies T.ForwardQuery;
+
+export const forwards = [
+  {
+    "address": "127.0.0.1",
+    "connections": 1,
+    "context": "default",
+    "devSet": "ds1",
+    "id": "f1",
+    "idleStopAt": 1763800900000,
+    "label": "kafka",
+    "localPort": 9094,
+    "namespace": "kafka",
+    "owner": {
+      "by": "agent",
+      "client": "claude-code",
+      "idleStopMinutes": 15
+    },
+    "pod": "kafka-0",
+    "remotePort": 9094,
+    "requestedBy": "claude-code",
+    "resolvedPod": "kafka-0",
+    "resolvedPort": 9094,
+    "startedAt": 1763800000000,
+    "status": "active",
+    "target": {
+      "kind": "service",
+      "name": "kafka",
+      "namespace": "kafka"
+    }
+  },
+  {
+    "address": "127.0.0.1",
+    "connections": 1,
+    "context": "default",
+    "id": "f2",
+    "localPort": 9094,
+    "message": "no ready pod",
+    "namespace": "personlig",
+    "owner": {
+      "by": "user"
+    },
+    "pod": "workload/collector",
+    "remotePort": "http",
+    "startedAt": 1763800000000,
+    "status": "waiting",
+    "target": {
+      "gvr": {
+        "group": "apps",
+        "resource": "deployments",
+        "version": "v1"
+      },
+      "kind": "workload",
+      "name": "collector",
+      "namespace": "personlig"
+    }
+  },
+  {
+    "address": "127.0.0.1",
+    "connections": 1,
+    "context": "default",
+    "id": "f3",
+    "localPort": 9094,
+    "message": "connection refused",
+    "namespace": "personlig",
+    "owner": {
+      "by": "user"
+    },
+    "pod": "workload/collector",
+    "remotePort": "http",
+    "startedAt": 1763800000000,
+    "status": "error",
+    "target": {
+      "gvr": {
+        "group": "apps",
+        "resource": "deployments",
+        "version": "v1"
+      },
+      "kind": "workload",
+      "name": "collector",
+      "namespace": "personlig"
+    }
+  }
+] satisfies T.Forward[];
+
 export const nameProxyStatus = {
   "names": [
     {

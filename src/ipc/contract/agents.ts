@@ -13,6 +13,8 @@ export interface UiState {
   marked: ObjRef[];
   filter?: string;
   namespace?: string;
+  /** contexts the human connected in this session (agents may use only these, §5.4) */
+  connected?: string[];
 }
 
 export type ProposalPayload =
@@ -92,11 +94,22 @@ export interface McpTool {
   description: string;
 }
 
+export interface McpContextPolicy {
+  context: string;
+  policy: McpPolicy;
+  /** namespace allowlist; absent = every namespace */
+  namespaces?: string[];
+}
+
 export interface McpStatus {
   on: boolean;
   port: number;
   clients: McpClient[];
   tools: McpTool[];
+  /** stored policy per context (contexts without an entry are `off`) */
+  policies?: McpContextPolicy[];
+  /** why the server is not running although it was turned on (port taken, ...) */
+  error?: string;
 }
 
 export interface AuditRow {
@@ -119,6 +132,13 @@ export interface AgentShowView {
   devSet?: string;
 }
 
+/** The setup command (with the token) went to the clipboard; the token is shown nowhere. */
+export interface McpClientAdded {
+  copied: true;
+  /** the clipboard entry is kept out of clipboard history (Windows); else it only clears after 120 s */
+  excluded: boolean;
+}
+
 export interface AgentsBackend {
   proposalsList(): Promise<Proposal[]>;
   /** dialog opened: pending -> reviewing */
@@ -134,7 +154,7 @@ export interface AgentsBackend {
   mcpSetEnabled(on: boolean): Promise<McpStatus>;
   mcpSetPort(port: number): Promise<McpStatus>;
   /** Rust copies the setup command through clip.rs; the token never reaches the webview. */
-  mcpClientAdd(name: string): Promise<{ copied: true }>;
+  mcpClientAdd(name: string): Promise<McpClientAdded>;
   mcpClientRevoke(name: string): Promise<void>;
   mcpPolicySet(context: string, policy: McpPolicy, namespaces?: string[]): Promise<void>;
   mcpAuditTail(limit: number): Promise<AuditRow[]>;

@@ -3,9 +3,10 @@
 // It is a dialog surface: Esc and Enter close it, Tab reaches the list, which scrolls natively.
 import { useMemo, useState } from "react";
 import { registry, type ActionDef } from "../../actions";
-import type { OverlayProps } from "../../foundation";
+import { engine, paneView, type OverlayProps } from "../../foundation";
+import { toolForKind } from "../../hub/catalog";
 import { keymap, platform, type AvailableAction } from "../../keys";
-import { CLIP_DELAY, Dialog, Field, KeyChip, tip } from "../../ui";
+import { Button, CLIP_DELAY, Dialog, Field, KeyChip, Keys, keepFocus, tip } from "../../ui";
 import "./tools.css";
 
 export interface HelpProps {
@@ -64,10 +65,26 @@ export default function HelpOverlay({ props, close }: OverlayProps<HelpProps>) {
       .filter((g) => g.rows.length > 0);
   }, [all, query]);
   const overrides = keymap.overrides();
+  // Tools hub lines (I): the tool the focused view belongs to, and the hub with its key
+  const kind = paneView()?.kind;
+  const thisTool = kind ? toolForKind(kind) : undefined;
+  const hubBuilt = !!registry.get("hub.open")?.built;
+  const openHub = (args: string[]) => {
+    close();
+    engine.run("hub.open", { source: "pointer", args });
+  };
 
   return (
     <div className="help">
       <Dialog title="Keys" confirmLabel="Close" cancelLabel="Cancel" onConfirm={close} onCancel={close}>
+        {thisTool && hubBuilt && (
+          <p className="t-ui">
+            This view is {thisTool.title}.{" "}
+            <Button variant="tertiary" tabIndex={-1} onMouseDown={keepFocus} onClick={() => openHub([thisTool.id])}>
+              This tool in the Tools hub
+            </Button>
+          </p>
+        )}
         <Field label="Search keys and actions" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="help-list" tabIndex={0} role="list" aria-label="Actions">
           {groups.map((g) => (
@@ -101,6 +118,14 @@ export default function HelpOverlay({ props, close }: OverlayProps<HelpProps>) {
             </div>
           )}
         </div>
+        {hubBuilt && (
+          <p className="t-ui">
+            <Button variant="tertiary" tabIndex={-1} onMouseDown={keepFocus} onClick={() => openHub([])}>
+              Tools hub
+            </Button>{" "}
+            <Keys action="hub.open" /> every tool: what it answers and how to start it
+          </p>
+        )}
       </Dialog>
     </div>
   );

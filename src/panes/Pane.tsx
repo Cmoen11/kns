@@ -11,6 +11,8 @@ import {
   type MenuEntry, type NodelinjeState,
 } from "../ui";
 import { crumbsOf, subscribeViews, toolbarOf, viewComponent, viewRegistryVersion, type Crumb } from "../views/registry";
+import { useDraftLabel } from "../views/doc/open-draft";
+import { cleanUntrusted } from "../ui/untrusted";
 import { goToCrumb } from "./crumbs";
 import { PaneSlotContext, type PaneSlots } from "./slots";
 
@@ -89,6 +91,9 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
   const link = useWorkspace((ws) => ws?.panes[id]?.link);
   const sourceIndex = useWorkspace((ws) => (ws && link?.source ? leafIds(ws.root).indexOf(link.source) + 1 : 0));
   const status = usePaneStatus(id);
+  // a pane opened by an agent's show_in_kns, and an agent's draft in EDIT (plan-features §2.8, §2.10a)
+  const agent = useWorkspace((ws) => ws?.panes[id]?.agent);
+  const draft = useDraftLabel(id, view);
   const crumbs = crumbsOf(view);
   const toolbar = toolbarOf(view);
   const open = (c: Crumb, e: MouseEvent) => {
@@ -139,6 +144,8 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
       <span className="pane-slot pane-chips" ref={setChips} />
       <span className="pane-fill" />
       {zoomed && <span className="pane-tag t-label">ZOOM</span>}
+      {agent && <span className="pane-tag t-label" dir="ltr">AGENT · {cleanUntrusted(agent, 40)}</span>}
+      {draft && <span className="pane-tag t-label" dir="ltr">{draft}</span>}
       {sourceIndex > 0 && link && (
         <span className="pane-link">
           <span className="t-ui">← {sourceIndex}</span>

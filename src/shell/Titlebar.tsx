@@ -8,8 +8,9 @@ import { useCluster } from "../store/cluster";
 import { useWorkspace } from "../store/layout";
 import { useSettings } from "../store/settings";
 import { viewOf } from "../store/workspace";
-import { ActionButton, actionTip, Glyph, Icon, keepFocus, Keys, menuAnchor, openMenu, runAction, tip, useActionState, type MenuEntry } from "../ui";
+import { ActionButton, actionTip, Glyph, Icon, keepFocus, Keys, menuAnchor, openMenu, runAction, tip, useActionState } from "../ui";
 import { useShell } from "./slots";
+import { WINDOW_MENU } from "./window-menu";
 
 /** True once a feature registered a handler for the action (principle 12: no dead controls). */
 export function useBuilt(id: ActionId): boolean {
@@ -59,7 +60,6 @@ function PaletteField() {
 }
 
 /** The titlebar's "more" menu. */
-const WINDOW_MENU: readonly MenuEntry[] = ["fav.saveView", "fav.saveLayout", "fav.picker", "|", "aliases.show", "messages.open", "pf.open"];
 
 export function Titlebar() {
   const context = useCluster((s) => s.context);

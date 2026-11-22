@@ -36,13 +36,17 @@ export function commandSpecs(): CommandSpec[] {
   return out;
 }
 
-/** Resource names for completion: plurals first (alphabetical), then the other aliases. */
-function resourceNames(): string[] {
+/**
+ * Resource names for completion: plurals first (alphabetical), then the other aliases. A name that
+ * a command word shadows is left out (its `name.group` alias is among the rest).
+ */
+function resourceNames(commands: readonly CommandSpec[]): string[] {
   const { aliases } = getCluster();
+  const words = new Set(commands.map((c) => c.words[0]));
   const plurals = new Set<string>();
-  for (const r of aliases.byGvr.values()) plurals.add(r.gvr.resource);
+  for (const r of aliases.byGvr.values()) if (!words.has(r.gvr.resource)) plurals.add(r.gvr.resource);
   const rest: string[] = [];
-  for (const { alias } of aliases.list) if (!plurals.has(alias) && aliases.byAlias.has(alias)) rest.push(alias);
+  for (const { alias } of aliases.list) if (!plurals.has(alias) && !words.has(alias) && aliases.byAlias.has(alias)) rest.push(alias);
   return [...[...plurals].sort(), ...rest.sort()];
 }
 
@@ -50,10 +54,11 @@ function resourceNames(): string[] {
 export function commandEnv(): CompleteEnv {
   const cluster = getCluster();
   const fav = getFav();
+  const commands = commandSpecs();
   return {
-    commands: commandSpecs(),
+    commands,
     isResource: (alias) => resolveResource(alias) !== undefined,
-    resources: resourceNames(),
+    resources: resourceNames(commands),
     namespaces: namespaceNames(),
     contexts: cluster.contexts.map((c) => c.name),
     favourites: fav.favorites.map((f) => f.name),

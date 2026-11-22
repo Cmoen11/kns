@@ -2,10 +2,17 @@
 // loaded; every handler reaches the focused pane's session through ./sessions.
 // res.logs / res.logsPrevious are not here: the table feature registers them for its own view
 // kinds (it owns the cursor row) and opens the LogsView state this view renders.
-import { flash, patchView, registerActions, registerViewActions, showOverlay, toast, toasts, type ActionContext } from "../../foundation";
-import type { LogSince, LogsView } from "../../types";
+import {
+  backend, CORE_PODS, currentContext, flash, focusPane, getWorkspace, openView, patchView, registerActions, registerViewActions, showOverlay, tableView, toast, toasts,
+  type ActionContext,
+} from "../../foundation";
+import type { LogSince, LogsView, PaneId } from "../../types";
 import { nextMode } from "./match";
-import { focusedLogs, type FocusedLogs } from "./sessions";
+import { focusedPatterns, type FocusedPatterns } from "./patterns-model";
+import { templateRegex } from "./patterns";
+import { LINE, type SourceInfo } from "./session";
+import { focusedLogs, logsOf, type FocusedLogs } from "./sessions";
+import { filterLabel, parseFieldFilter } from "./structured";
 import { defaultContainer, SINCE_BY_DIGIT } from "./targets";
 
 export const CONTAINER_OVERLAY = "logs.containers";
@@ -34,6 +41,18 @@ const setSince = (since: LogSince) => logs((f) => patch(f, { since }));
 function commitSearch(f: FocusedLogs, filterLines?: boolean): void {
   const s = f.pl.session;
   const d = s.draft;
+  // `level>=warn` / `.traceId=abc` typed into the search: a field chip, not a text search
+  // (the input opens with the applied search in it: a chip typed after it keeps that search)
+  const applied = f.view.match?.text ?? "";
+  const tail = applied && d.text.startsWith(applied) && d.text !== applied ? d.text.slice(applied.length) : null;
+  const chip = d.mode === "re" ? (parseFieldFilter(d.text) ?? (tail !== null ? parseFieldFilter(tail) : null)) : null;
+  if (chip) {
+    s.addFieldFilter(chip);
+    s.setDraft({ text: parseFieldFilter(d.text) ? "" : applied });
+    s.closeSearch();
+    flash(`field filter ${filterLabel(chip)}`);
+    return;
+  }
   const match = d.text === "" ? undefined : { mode: d.mode, text: d.text };
   const filter = match ? (filterLines ?? f.view.filterLines) : false;
   patch(f, { match, filterLines: filter });
@@ -118,7 +137,24 @@ registerActions({
   ),
   "logs.expandLine": logs(
     (f) => void f.pl.session.toggleExpand(),
-    (f) => (f.pl.session.cursor === null ? "no cursor line (j / k)" : !f.view.wrap || "wrap is on"),
+    (f) => {
+      const s = f.pl.session;
+      if (s.cursor === null) return "no cursor line (j / k)";
+      const e = s.ring.get(s.cursor);
+      // a structured line expands into its fields, also with wrap on
+      return (e !== undefined && s.isStructured(e)) || !f.view.wrap || "wrap is on";
+    },
+  ),
+  "logs.structured": logs((f) => f.pl.session.setStructured(!f.pl.session.structured)),
+  // always beside (in place would stop the source stream, ux §4.6); one patterns pane per source
+  "logs.patterns": logs((f, ctx) => {
+    const open = patternsPaneOf(f.pane);
+    if (open) return focusPane(open);
+    openView({ kind: "patterns", source: f.pane, errorsOnly: false }, { newPane: ctx.newPane ?? "right" });
+  }),
+  "logs.goToPod": logs(
+    (f, ctx) => goToPod(f, ctx),
+    (f) => (podOfLine(f) ? true : f.pl.session.cursor === null ? "no cursor line (j / k)" : "this line has no pod"),
   ),
   // F in NORMAL toggles filter-lines on the current search; Shift+Enter in the input applies it as a filter
   "logs.filterLines": logs(
@@ -131,7 +167,49 @@ registerActions({
 });
 
 // ids that other views implement too: dispatched on the focused pane's view kind
+/** The patterns pane already open for a logs pane, if any. */
+function patternsPaneOf(source: PaneId): PaneId | undefined {
+  const ws = getWorkspace();
+  if (!ws) return undefined;
+  for (const [id, p] of Object.entries(ws.panes)) {
+    const v = p.history[p.index];
+    if (v?.kind === "patterns" && v.source === source) return id;
+  }
+  return undefined;
+}
+
+/** The pod of the cursor line; without a cursor, the only pod of the pane. */
+export function podOfLine(f: FocusedLogs): SourceInfo | undefined {
+  const s = f.pl.session;
+  if (s.cursor !== null) {
+    const e = s.ring.get(s.cursor);
+    return e && e.kind === LINE ? s.sources[e.src] : undefined;
+  }
+  const pods = new Set(s.sources.map((x) => `${x.namespace}/${x.pod}`));
+  return pods.size === 1 ? s.sources[0] : undefined;
+}
+
+/** The pods table with the cursor on the line's pod (in place; `+O` / Ctrl+click beside). */
+async function goToPod(f: FocusedLogs, ctx: ActionContext): Promise<void> {
+  const src = podOfLine(f);
+  if (!src) return;
+  let uid: string | undefined;
+  try {
+    const obj = (await backend.getJson({ context: currentContext(), gvr: CORE_PODS, namespace: src.namespace, name: src.pod })) as { metadata?: { uid?: unknown } };
+    if (typeof obj?.metadata?.uid === "string") uid = obj.metadata.uid;
+  } catch {
+    flash(`${src.pod} is gone`, "warn");
+  }
+  // the pane the action ran in, not whatever has the focus once the lookup is back
+  openView(tableView(CORE_PODS, src.namespace, uid ? { cursorUid: uid } : {}), { pane: f.pane, newPane: ctx.newPane });
+}
+
 registerViewActions(["logs"], {
+  // Esc ladder (§4.2): after the search and the selection, the field chips go one by one
+  "filter.clear": {
+    when: () => (focusedLogs()?.pl.session.fieldFilters.length ?? 0) > 0,
+    run: () => void withLogs((f) => f.pl.session.removeFieldFilter()),
+  },
   "nav.down": logs((f) => f.pl.session.moveCursor(1)),
   "nav.up": logs((f) => f.pl.session.moveCursor(-1)),
   "nav.top": logs((f) => f.pl.session.cursorTop()),
@@ -183,3 +261,42 @@ function withLogs(fn: (f: FocusedLogs) => void): void {
 function step(f: FocusedLogs, dir: 1 | -1): void {
   if (f.pl.session.step(dir) === "wrapped") flash(dir > 0 ? "search wrapped to the top" : "search wrapped to the bottom");
 }
+
+// ── patterns view (docs/plan-features.md §3 E) ───────────────────────────────
+
+const pat = (run: (p: FocusedPatterns, ctx: ActionContext) => void, enabled?: (p: FocusedPatterns) => boolean | string) => ({
+  when: () => focusedPatterns() !== null,
+  enabled: () => {
+    const p = focusedPatterns();
+    return p ? (enabled ? enabled(p) : true) : "the patterns view is still loading";
+  },
+  run: (ctx: ActionContext) => {
+    const p = focusedPatterns();
+    if (p) run(p, ctx);
+  },
+});
+
+/** Enter: the source logs pane shows only the lines of this pattern (an RE filter-lines search). */
+function filterSource(p: FocusedPatterns): void {
+  const row = p.m.current();
+  if (!row) return;
+  patchView(p.m.source, "logs", { match: { mode: "re", text: templateRegex(row.template) }, filterLines: true });
+  // the session applies it now, so the source shows it even before its view re-renders
+  logsOf(p.m.source)?.session.setApplied({ mode: "re", text: templateRegex(row.template) }, true);
+  flash(`logs filtered to this pattern (${row.count} lines)`);
+}
+
+registerViewActions(["patterns"], {
+  "nav.down": pat((p) => p.m.move(1)),
+  "nav.up": pat((p) => p.m.move(-1)),
+  "nav.top": pat((p) => p.m.moveTo(0)),
+  "nav.bottom": pat((p) => p.m.moveTo(Number.MAX_SAFE_INTEGER)),
+  "nav.pageDown": pat((p) => p.m.move(10)),
+  "nav.pageUp": pat((p) => p.m.move(-10)),
+  "nav.open": pat(filterSource, (p) => (p.m.closed ? "source closed" : p.m.current() ? true : "no pattern")),
+  "view.refresh": pat((p) => p.m.refresh(), (p) => !p.m.closed || "source closed"),
+});
+
+registerActions({
+  "patterns.errorsOnly": pat((p) => patchView(p.pane, "patterns", { errorsOnly: !p.view.errorsOnly })),
+});

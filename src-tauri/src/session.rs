@@ -113,6 +113,7 @@ pub async fn connect(state: &AppState, context: &str) -> Result<ClusterInfo> {
             return Err(e);
         }
     };
+    autostart_once(state, context);
     Ok(ClusterInfo {
         context: session.context.clone(),
         cluster: session.cluster.clone(),
@@ -121,6 +122,27 @@ pub async fn connect(state: &AppState, context: &str) -> Result<ClusterInfo> {
         server_version: version.git_version,
         has_metrics: discovery.map(|d| d.has_group("metrics.k8s.io")).unwrap_or(false),
     })
+}
+
+/// Contexts whose approved `autoStart` dev sets were already brought up in this app run.
+#[derive(Default)]
+struct AutostartDone(Mutex<std::collections::HashSet<String>>);
+
+/// After the first successful connect of `context` in this run, brings up its approved
+/// `autoStart` dev sets in the background (plan-features Q7). Failures are logged, not retried.
+fn autostart_once(state: &AppState, context: &str) {
+    let done = state.ext::<AutostartDone>();
+    if !crate::state::lock(&done.0).insert(context.to_string()) {
+        return;
+    }
+    let (state, context) = (state.clone(), context.to_string());
+    tauri::async_runtime::spawn(async move {
+        for (name, r) in crate::devset::autostart(&state, &context).await {
+            if let Err(e) = r {
+                eprintln!("kns: auto-start of dev set \"{name}\" failed: {}", e.message);
+            }
+        }
+    });
 }
 
 // ───────────────────────── session ─────────────────────────

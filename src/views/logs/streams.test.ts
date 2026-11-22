@@ -355,3 +355,39 @@ describe("StreamManager", () => {
     expect(t.opened[0].query.sinceSeconds).toBeUndefined();
   });
 });
+
+describe("StreamManager with merged objects", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2024-01-01T00:00:30Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const objects = (...names: string[]): StreamConfig => ({
+    context: "ctx",
+    target: { by: "objects", refs: names.map((name) => ({ gvr: { group: "", version: "v1", resource: "pods" }, namespace: "ns", name })) },
+    container: "*", since: "tail", previous: false,
+  });
+
+  it("opens one stream per marked pod, parsed, with one marker per pod", async () => {
+    const t = setup();
+    t.setPods([pod("a"), pod("b"), pod("c")]);
+    t.streams.configure(objects("a", "c"));
+    await t.settle();
+    expect(t.live().map((o) => o.query.targets[0].pod).sort()).toEqual(["a", "c"]);
+    expect(t.live().every((o) => o.query.parse === true)).toBe(true);
+    t.live()[0].emit({ type: "lines", lines: [{ ...t.line(1, "x", "a/main"), level: "warn", msg: "x" }] });
+    await t.settle();
+    expect(t.rows()[0]).toMatchObject({ text: "x", plevel: "warn", msg: "x" });
+    expect(t.session.sources.map((s) => `${s.marker}${s.podIndex}${s.namespace}`)).toEqual(["a0ns", "b1ns"]);
+    expect(t.session.gutterMode).toBe("pod");
+  });
+
+  it("streams only the marked pods that still exist", async () => {
+    const t = setup();
+    t.setPods([pod("a")]);
+    t.streams.configure(objects("a", "gone"));
+    await t.settle();
+    expect(t.live().map((o) => o.query.targets[0].pod)).toEqual(["a"]);
+  });
+});

@@ -24,7 +24,7 @@ export function sinceQuery(since: LogSince): Pick<LogQuery, "tailLines" | "since
 /** A resolved target: what the stream manager needs, with the context. */
 export interface StreamConfig {
   context: string;
-  target: { by: "object"; ref: ObjectRef } | { by: "selector"; namespace: string; selector: string };
+  target: { by: "object"; ref: ObjectRef } | { by: "selector"; namespace: string; selector: string } | { by: "objects"; refs: ObjectRef[] };
   container: string;
   since: LogSince;
   previous: boolean;
@@ -35,10 +35,49 @@ export function streamConfig(view: LogsView, context: string | null): StreamConf
   return { context, target: view.target, container: view.container, since: view.since, previous: view.previous };
 }
 
+const refKey = (r: ObjectRef): string => `${r.gvr.group}|${r.gvr.resource}|${r.namespace ?? ""}|${r.name}`;
+
 const targetKey = (t: StreamConfig["target"]): string =>
   t.by === "object"
-    ? `o|${t.ref.gvr.group}|${t.ref.gvr.resource}|${t.ref.namespace ?? ""}|${t.ref.name}`
-    : `s|${t.namespace}|${t.selector}`;
+    ? `o|${refKey(t.ref)}`
+    : t.by === "objects"
+      ? `m|${t.refs.map(refKey).sort().join(";")}`
+      : `s|${t.namespace}|${t.selector}`;
+
+/** Short name of a target for notes and crumbs: `web-7d9f8`, `3 objects`, `app=web`. */
+export function targetName(t: StreamConfig["target"]): string {
+  if (t.by === "object") return t.ref.name;
+  if (t.by === "objects") return t.refs.length === 1 ? t.refs[0].name : `${t.refs.length} objects`;
+  return t.selector;
+}
+
+/** Merged logs (plan-features §2.10a): the target for marked rows; duplicates dropped, order kept. */
+export function objectsTarget(refs: readonly ObjectRef[]): { by: "objects"; refs: ObjectRef[] } {
+  const seen = new Set<string>();
+  const out: ObjectRef[] = [];
+  for (const r of refs) {
+    const k = refKey(r);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ gvr: r.gvr, namespace: r.namespace, name: r.name, ...(r.uid ? { uid: r.uid } : {}) });
+  }
+  return { by: "objects", refs: out };
+}
+
+/** Pods of several resolves as one list, each pod once (first seen wins). */
+export function unionPods(lists: readonly (readonly PodRef[])[]): PodRef[] {
+  const seen = new Set<string>();
+  const out: PodRef[] = [];
+  for (const list of lists) {
+    for (const p of list) {
+      const k = `${p.namespace}/${p.name}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(p);
+    }
+  }
+  return out;
+}
 
 /** Identity of a stream set: a change of any part restarts the streams. */
 export const streamKey = (c: StreamConfig): string =>

@@ -106,6 +106,31 @@ describe("split and open beside", () => {
     expect(pinned.panes[d1.pane!].link!.follow).toBe(false);
     expect(W.openBeside(pinned, a, doc("api"), "right", ids).reused).toBeUndefined();
   });
+
+  it("a why pane beside follows by default, keeps focus on the source and is reused", () => {
+    const { ids, ws } = start();
+    const a = ws.focused;
+    const why = (name: string): ViewState => ({ kind: "why", ref: ref(name) });
+    const first = W.openBeside(ws, a, why("web"), "right", ids);
+    expect(first.ws.focused).toBe(a);
+    expect(first.ws.panes[first.pane!].link).toEqual({ source: a, follow: true });
+    const again = W.openBeside(first.ws, a, why("api"), "right", ids);
+    expect(again.reused).toBe(true);
+    expect(W.viewOf(again.ws, first.pane!)).toMatchObject({ ref: { name: "api" } });
+  });
+});
+
+describe("restore of logs targets", () => {
+  const logs = (target: unknown) => ({ kind: "logs", target, container: "*", since: "tail", previous: false, wrap: false, timestamps: false, filterLines: false });
+  it("keeps merged logs of several objects; drops an empty or broken list", () => {
+    expect(W.sanitizeView(logs({ by: "objects", refs: [ref("a"), ref("b")] }))).not.toBeNull();
+    expect(W.sanitizeView(logs({ by: "objects", refs: [] }))).toBeNull();
+    expect(W.sanitizeView(logs({ by: "objects", refs: [{ name: "x" }] }))).toBeNull();
+  });
+  it("never restores a shell on an objects or selector target", () => {
+    expect(W.sanitizeView({ kind: "shell", target: { by: "objects", refs: [ref("a")] } })).toBeNull();
+    expect(W.sanitizeView({ kind: "shell", target: { by: "selector", selector: "app=x" } })).toBeNull();
+  });
 });
 
 describe("close and reopen", () => {

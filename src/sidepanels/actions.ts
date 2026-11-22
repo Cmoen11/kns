@@ -124,7 +124,14 @@ registerActions({
   },
   "activity.clearFinished": {
     when: inActivity,
-    run: () => {
+    run: (ctx) => {
+      // a feature group (groups.ts) empties itself; otherwise the Finished history
+      const h = targetHeader(ctx);
+      if (h?.clear) {
+        void h.clear();
+        setCursorKey("right", h.key);
+        return;
+      }
       clearFinished();
       setCursorKey("right", headerKey("finished"));
     },

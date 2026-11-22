@@ -14,6 +14,7 @@ import {
   Decoration, EditorView, GutterMarker, MatchDecorator, ViewPlugin, drawSelection, gutter, highlightActiveLine,
   highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet, type ViewUpdate,
 } from "@codemirror/view";
+import { ownershipExtension } from "./ownership";
 import type { Match } from "./search-match";
 import { syntaxColours, yamlScalars } from "./syntax";
 
@@ -232,6 +233,8 @@ export function editorExtensions(cfg: EditorConfig): Extension {
     vimConf.of(cfg.vim),
     errorGutter,
     lineNumbers(),
+    // field-owner letters in the YAML view (D, src/views/doc/ownership.ts); inert unless toggled
+    ownershipExtension(),
     foldGutter({ openText: "⌄", closedText: "›" }),
     codeFolding({ placeholderText: "…" }),
     indentFold,

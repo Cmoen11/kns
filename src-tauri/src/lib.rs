@@ -97,6 +97,13 @@ pub fn run() {
                     ctxflags::set(&flags_state, flags);
                 });
             }
+            // MCP config (and the server, when it was left on) without waiting for the UI
+            let mcp_state = setup_state.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = mcp::ensure_loaded(&mcp_state).await {
+                    eprintln!("kns: MCP config not loaded: {}", e.message);
+                }
+            });
             // never stay invisible if the page fails to load
             let handle = app.handle().clone();
             std::thread::spawn(move || {

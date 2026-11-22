@@ -5,9 +5,9 @@ import {
   type ActionContext,
 } from "../../foundation";
 import { stopSession } from "./end";
-import { cursorForward, forwardMeta, getForwards, moveCursor, openExternal, refreshForwards, setCursor, stopForward } from "./forwards";
+import { cursorForward, forwardMeta, getForwards, moveCursor, openForward, refreshForwards, setCursor, stopForward } from "./forwards";
 import { openForwardDialog, openShell, reconnect, selectionTarget, switchContainer } from "./open";
-import { forwardHost, forwardUrl } from "./ports";
+import { forwardHost } from "./ports";
 import { isShellView } from "./session-refs";
 import { closeSearch, getQuery, getRuntime, getSession, isLive, openSearch } from "./state";
 
@@ -174,7 +174,7 @@ registerActions({
     enabled: hasRow,
     run: () => {
       const f = cursorRow();
-      return f ? openExternal(forwardUrl(f)) : undefined;
+      return f ? openForward(f) : undefined;
     },
   },
   "pf.copyAddress": {

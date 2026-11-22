@@ -3,6 +3,7 @@
 // and nothing is ever laid out twice. Follow sticks to the bottom; a paused viewport never moves,
 // also not when the ring buffer drops lines above it.
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { runAction, usePaneId } from "../../ui";
 import { Row } from "./Row";
 import type { LogSession } from "./session";
 import { sourceLabel } from "./targets";
@@ -35,6 +36,7 @@ export interface LogListProps {
 export function LogList({ session: s, wrap, timestamps }: LogListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
+  const pane = usePaneId();
   const [box, setBox] = useState<Box>({ w: 0, h: 0, cw: 0, slack: 0 });
   const [topUnit, setTopUnit] = useState(0);
   /** scrollTop after our own last write: a scroll event at this position is not the user */
@@ -100,6 +102,9 @@ export function LogList({ session: s, wrap, timestamps }: LogListProps) {
         timestamps={timestamps}
         label={labels && src ? (labels[e.src] ?? null) : null}
         source={labels && src ? `${src.pod}/${src.container}` : null}
+        podIndex={labels && src && s.gutterMode !== "container" ? src.podIndex : null}
+        structured={s.isStructured(e)}
+        expanded={s.expanded.has(e.seq)}
         cursor={e.seq === s.cursor}
         selected={sel !== null && e.seq >= sel[0] && e.seq <= sel[1]}
         current={e.seq === s.currentHit}
@@ -164,11 +169,20 @@ export function LogList({ session: s, wrap, timestamps }: LogListProps) {
     setTopUnit(Math.floor(el.scrollTop / LINE_PX));
   };
 
-  // mouse parity for the line cursor; a drag that selected text is left alone
+  // mouse parity for the line cursor; a drag that selected text is left alone. A click on the
+  // pod gutter is "go to pod of line" (logs.goToPod) for that line; Ctrl/⌘+click opens it beside.
   const onClick = (e: MouseEvent) => {
     if (!window.getSelection()?.isCollapsed) return;
-    const line = (e.target as HTMLElement).closest<HTMLElement>("[data-seq]");
-    if (line?.dataset.seq) s.setCursor(Number(line.dataset.seq));
+    const target = e.target as HTMLElement;
+    const line = target.closest<HTMLElement>("[data-seq]");
+    if (!line?.dataset.seq) return;
+    const seq = Number(line.dataset.seq);
+    if (target.closest(".logs-src")) {
+      const beside = e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null;
+      runAction("logs.goToPod", { pane, before: () => s.setCursor(seq), newPane: beside });
+      return;
+    }
+    s.setCursor(seq);
   };
 
   return (

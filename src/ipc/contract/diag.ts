@@ -1,7 +1,8 @@
 // Diagnosis, timeline, traps, sparklines, reach, relations (docs/plan-features.md §3 C1–C3).
-// Owner C (C1 writes all of C's types). A1 wrote this provisional shape so the stub commands have
-// their final signatures; C1/C2/C3 refine the fields together with contract/diag.rs.
+// Owner C (C1 writes all of C's types). C1 refined Evidence `diff` (optional refs) and
+// Diagnosis.redactions; C2/C3 refine their fields together with contract/diag.rs.
 import type { EventRow, ObjRef } from "../types";
+import type { RedactionReport } from "./pack";
 
 export type Severity = "error" | "warn" | "info";
 
@@ -9,7 +10,8 @@ export type Evidence =
   | { type: "object"; ref: ObjRef }
   | { type: "logLine"; pod: string; container: string; previous: boolean; ts: string; text: string }
   | { type: "event"; event: EventRow }
-  | { type: "diff"; left: string; right: string }
+  /** the changed fields, one `path: value` per line; the refs name both objects (Enter opens the diff view) */
+  | { type: "diff"; left: string; right: string; leftRef?: ObjRef; rightRef?: ObjRef }
   | { type: "field"; ref: ObjRef; path: string; value: string };
 
 export interface Finding {
@@ -27,6 +29,8 @@ export interface Diagnosis {
   checked: string[];
   /** RFC3339 */
   at: string;
+  /** what the Redactor masked (set by Rust) */
+  redactions?: RedactionReport;
 }
 
 export type TimelineSource = "event" | "replicaSet" | "container" | "hpa" | "flux" | "journal";

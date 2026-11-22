@@ -168,9 +168,12 @@ export function splitPane(ws: Workspace, id: PaneId, edge: Edge, ids: IdGen, vie
   return { ws: focusPane(out, next), pane: next };
 }
 
-/** §4.5: describe and YAML opened beside follow the source cursor; everything else is pinned. */
+/** §4.5: describe, YAML and `why` opened beside follow the source cursor; everything else is pinned. */
 export const followsByDefault = (v: ViewState): boolean =>
-  v.kind === "doc" && v.mode === "view" && (v.format === "describe" || v.format === "yaml");
+  (v.kind === "doc" && v.mode === "view" && (v.format === "describe" || v.format === "yaml")) || v.kind === "why";
+
+/** Following panes that leave focus on the source (the cursor keeps moving there). */
+const keepsSourceFocus = (v: ViewState): boolean => v.kind === "doc" || v.kind === "why";
 
 export const sameTarget = (a: ViewState, b: ViewState): boolean =>
   a.kind === b.kind && (a.kind !== "doc" || (b.kind === "doc" && a.format === b.format));
@@ -199,7 +202,7 @@ export function openBeside(ws: Workspace, source: PaneId, view: ViewState, edge:
   const root = insertBeside(ws.root, source, next, edge, ids);
   let out = touch(ws, { root, panes: { ...ws.panes, [next]: pane(next, view, { source, follow }) } });
   // MRU still records the new pane right behind the source, so closing the source lands on it
-  out = follow && view.kind === "doc" ? { ...out, mru: [out.mru[0], next, ...out.mru.slice(1)] } : focusPane(out, next);
+  out = follow && keepsSourceFocus(view) ? { ...out, mru: [out.mru[0], next, ...out.mru.slice(1)] } : focusPane(out, next);
   return { ws: out, pane: next };
 }
 
@@ -444,7 +447,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const isGvr = (v: unknown): v is Gvr => isObj(v) && typeof v.group === "string" && typeof v.version === "string" && typeof v.resource === "string";
 const isRef = (v: unknown): boolean => isObj(v) && isGvr(v.gvr) && typeof v.name === "string";
 const isTarget = (v: unknown): boolean =>
-  isObj(v) && ((v.by === "object" && isRef(v.ref)) || (v.by === "paneSelection" && typeof v.pane === "string") || (v.by === "selector" && typeof v.selector === "string"));
+  isObj(v) && ((v.by === "object" && isRef(v.ref)) || (v.by === "paneSelection" && typeof v.pane === "string") || (v.by === "selector" && typeof v.selector === "string") ||
+    (v.by === "objects" && Array.isArray(v.refs) && v.refs.length > 0 && v.refs.every(isRef)));
 
 /** A stored view that is safe to hand to a view component, or null. */
 export function sanitizeView(raw: unknown): ViewState | null {
@@ -462,7 +466,7 @@ export function sanitizeView(raw: unknown): ViewState | null {
       return isTarget(v.target) ? v : null;
     case "shell":
     case "attach":
-      return isTarget(v.target) && (v.target as { by: string }).by !== "selector" ? restoreView(v) : null;
+      return isTarget(v.target) && ["object", "paneSelection"].includes((v.target as { by: string }).by) ? restoreView(v) : null;
     default:
       // only tool kinds pass VIEW_KINDS; feature kinds (plan-features §2.8) are dropped above
       return { kind: v.kind } as ViewState;

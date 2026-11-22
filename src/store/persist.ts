@@ -24,6 +24,7 @@ export const PERSIST_KEYS = {
   workspaces: "workspaces", // { workspaces, parked }
   favorites: "favorites", // { favorites, layouts, nsSlots }
   columns: "columns", // { columns }
+  tools: "tools", // feature tools: snippets, recent debug images (plan-features §2.10a)
 } as const;
 
 /** A store's state type when it owns some PersistedState fields: PersistedSlice<'favorites' | 'layouts'>. */

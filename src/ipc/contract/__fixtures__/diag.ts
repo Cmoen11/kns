@@ -49,7 +49,27 @@ export const diagnosis = {
         },
         {
           "left": "image: a:1",
+          "leftRef": {
+            "context": "default",
+            "gvr": {
+              "group": "",
+              "resource": "replicasets",
+              "version": "v1"
+            },
+            "name": "web-1",
+            "namespace": "default"
+          },
           "right": "image: a:2",
+          "rightRef": {
+            "context": "default",
+            "gvr": {
+              "group": "",
+              "resource": "replicasets",
+              "version": "v1"
+            },
+            "name": "web-2",
+            "namespace": "default"
+          },
           "type": "diff"
         },
         {
@@ -72,6 +92,12 @@ export const diagnosis = {
       "title": "container main exited 137 (OOMKilled)"
     }
   ],
+  "redactions": {
+    "byRule": {
+      "key": 1
+    },
+    "count": 1
+  },
   "ref": {
     "context": "default",
     "gvr": {

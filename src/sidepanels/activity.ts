@@ -11,7 +11,7 @@ import { clearFinishedOperations, useOperations } from "../store/operations";
 import { currentView } from "../store/workspace";
 import type { PaneId } from "../types";
 import { crumbsOf } from "../views/registry";
-import { getForwards, subscribeForwards, useForwards } from "../views/shell/forwards";
+import { forwardName, getForwards, subscribeForwards, useForwards } from "../views/shell/forwards";
 import { forwardHost } from "../views/shell/ports";
 import { getSessions, isLiveStatus, subscribeSessions, useSessions, type SessionInfo } from "../views/shell/state";
 
@@ -65,7 +65,7 @@ function trackForwards(): void {
   if (next === forwards) return;
   const ids = new Set(next.map((f) => f.id));
   for (const f of forwards) {
-    if (!ids.has(f.id)) finish("forward", "ended", `port-forward ${forwardHost(f)} -> ${f.pod}:${f.remotePort} stopped`);
+    if (!ids.has(f.id)) finish("forward", "ended", `port-forward ${forwardHost(f)} -> ${forwardName(f)} stopped`);
   }
   forwards = next;
 }

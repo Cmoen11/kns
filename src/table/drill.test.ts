@@ -67,8 +67,8 @@ describe("containerRows (§12.5)", () => {
       },
     });
     expect(rows.map((r) => r.uid)).toEqual(["init/init", "ctr/main", "ctr/sidecar"]);
-    expect(rows[0].cells).toEqual(["init", "Completed", false, 0, "init", "busybox", ""]);
-    expect(rows[1].cells).toEqual(["main", "Running", true, 2, "ctr", "app:1", "8080/TCP,53/UDP"]);
+    expect(rows[0].cells).toEqual(["init", "Completed", false, 0, "init", "busybox", "", "", "", ""]);
+    expect(rows[1].cells).toEqual(["main", "Running", true, 2, "ctr", "app:1", "8080/TCP,53/UDP", "", "", ""]);
     expect(rows[1].created).toBe("2026-01-01T00:00:05Z");
     expect(rows[2].cells.slice(0, 4)).toEqual(["sidecar", "CrashLoopBackOff", false, 9]);
     expect(rows[2].created).toBe("2026-01-01T00:00:00Z");

@@ -43,6 +43,18 @@ An action that is not built has no handler: it is absent from hints, palette, he
 - **Mouse:** pane header buttons, view toolbars, row hover bar, right-click menus, click-to-sort, mark checkboxes, clickable titlebar and hint row.
 - **Editor:** optional vim mode. **Detail views** open in a pane beside the list by default. UI zoom 85–150 % on a 1.2x base scale.
 
+### Feature wave 1 (`docs/plan-features.md`, integrated 2026-11-22, mock only)
+
+Checked with typecheck, Vitest, `pnpm build`, clippy and `cargo test`, and by clicking through the mock in a browser. **Nothing of wave 1 has run against a real cluster or inside the Tauri webview yet**; the test script for namespace `kns-spike` is in plan-features §6.5.
+
+- **Tools hub** (`Ctrl/⌘+Shift+H`, `leader g`, `:tools`, titlebar button) with every tool, its keys, mouse paths, live status, "Try it" and `docs/tools.md`.
+- **Debug:** `:why` (`W`) for pods, workloads and Services with evidence you can follow; crash card columns in the containers view.
+- **Diff:** two marked rows (`D`), `:diff prev`, `:diff applied`; field owners (`O`) and `:drift` in YAML.
+- **Logs:** merged logs of marked rows, structured mode (`J`) with field chips, patterns (`P`) in a worker, go to pod (`O`).
+- **Local dev:** forwards to Services and workloads with failover on a stable port, open in browser; env view (`E`) with rewrites and side-effect overrides, `.env` export (file or clipboard), dev sets (`leader e`, `:dev`).
+- **Agents:** local MCP server (`:mcp setup`, `:agents`) on `127.0.0.1` with bearer tokens, Origin/Host checks, per-context policy, audit; 17 read tools (some answer "not available yet" until waves 2-3).
+- **Not built yet (waves 2-3):** timeline, journal, trap, sparklines, reach, relations, rollout watch, debug container, snippets, copy as kubectl, mirrord, pack, names proxy, connection strings, agent proposals and approval UI, stdio shim.
+
 ### Built (P1)
 
 `pod.attach`, `node.cordon`, `node.uncordon`.
@@ -53,7 +65,6 @@ An action that is not built has no handler: it is absent from hints, palette, he
 |---|---|
 | Parked workspaces and `Alt+0` (previous layout): a layout recall replaces the workspace | P0 |
 | `:flux` and `:flux!` (all Flux kinds / everything not ready in one table) | P0 |
-| Merged logs of several marked rows | P0 |
 | `FAV n` label in the pane header; Layouts section on home | P0 |
 | Dry run and uid precondition on delete (needs an IPC contract change) | P0 |
 | Keyboard scrolling in REVIEW | P0 |
@@ -65,5 +76,5 @@ An action that is not built has no handler: it is absent from hints, palette, he
 - Clipboard actions (copy name/cell, log and doc copy, terminal copy/paste) are untested in the webview.
 - Forbidden, error and reconnect states were not exercised: the mock backend cannot produce them.
 - No drag to move panes. macOS has no Alt+h/j/k/l pane focus.
-- Opening a forward in the browser is a pointer-only button and needs the `opener:allow-open-url` capability in `src-tauri`.
+- Opening a forward in the browser (`o` in `:pf`) goes through the Rust opener; the webview has no opener permission. Not yet checked in the app.
 - More detail per feature: `docs/frontend.md` §16.

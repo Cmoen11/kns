@@ -113,3 +113,13 @@ button.logs-jump:hover, button.logs-jump:hover .k-hint { color: var(--k-text); }
 @container (min-width: 1100px) {
   .pane-header > .pane-toolbar:has(> .k-toolbar[aria-label="Logs"]) { min-width: calc(22 * var(--k-h-chip)); }
 }
+
+/* ── merged logs: the pod gutter is tinted per pod (with the letter marker, never colour alone).
+   The syntax tokens are used, so the status hues keep meaning a level. A click goes to the pod. ── */
+.logs-src[data-pod] { cursor: pointer; }
+.logs-src[data-pod]:hover { text-decoration: underline; text-underline-offset: 2px; }
+.logs-src[data-pod="0"] { color: var(--k-syn-key); }
+.logs-src[data-pod="1"] { color: var(--k-syn-string); }
+.logs-src[data-pod="2"] { color: var(--k-syn-number); }
+.logs-src[data-pod="3"] { color: var(--k-syn-atom); }
+.logs-src[data-pod="4"] { color: var(--k-syn-meta); }

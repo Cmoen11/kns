@@ -23,12 +23,26 @@ export const DEFAULT_SETTINGS: Settings = {
   logBufferLines: 10000,
   termScrollback: 5000,
   contexts: {},
+  // plan-features §2.10a; F pins the tags it ships with
+  debugImages: ["busybox:1.37.0", "nicolaka/netshoot:v0.13"],
+  clipboardClearSeconds: 60,
+  logsStructured: true,
+  agentForwardIdleMinutes: 15,
 };
 
 const oneOf = <T,>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
 const int = (v: unknown, min: number, max: number, fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
+
+/** An image reference as a user would type it (`repo/name:tag`, `name@sha256:...`); no spaces or quotes. */
+const IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$/;
+const MAX_IMAGES = 10;
+function images(v: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(v)) return [...fallback];
+  const out = [...new Set(v.filter((x): x is string => typeof x === "string" && IMAGE_RE.test(x)))].slice(0, MAX_IMAGES);
+  return out.length > 0 ? out : [...fallback];
+}
 
 /** Field-by-field validation of stored settings; anything invalid becomes its default. */
 export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): Settings {
@@ -55,6 +69,10 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
     logBufferLines: int(r.logBufferLines, 1000, 100000, d.logBufferLines),
     termScrollback: int(r.termScrollback, 0, 100000, d.termScrollback),
     contexts,
+    debugImages: images(r.debugImages, d.debugImages),
+    clipboardClearSeconds: int(r.clipboardClearSeconds, 0, 600, d.clipboardClearSeconds),
+    logsStructured: bool(r.logsStructured, d.logsStructured),
+    agentForwardIdleMinutes: int(r.agentForwardIdleMinutes, 0, 1440, d.agentForwardIdleMinutes),
   };
 }
 
@@ -62,7 +80,7 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
 export const settingsStore = persistedStore<Settings>({
   key: PERSIST_KEYS.settings,
   version: 1,
-  defaults: () => ({ ...DEFAULT_SETTINGS, contexts: {} }),
+  defaults: () => ({ ...DEFAULT_SETTINGS, contexts: {}, debugImages: [...DEFAULT_SETTINGS.debugImages] }),
   sanitize: sanitizeSettings,
 });
 

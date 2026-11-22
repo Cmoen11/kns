@@ -60,6 +60,31 @@ export const revisions = [
       "name": "api-6d4f",
       "namespace": "default"
     },
-    "revision": 3
+    "revision": 3,
+    "template": {
+      "spec": {
+        "containers": [
+          {
+            "image": "ghcr.io/example/api:1.4.2",
+            "name": "api"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "createdAt": "2026-11-21T10:00:00Z",
+    "id": "sh.helm.release.v1.api.v2",
+    "ref": {
+      "context": "default",
+      "gvr": {
+        "group": "",
+        "resource": "secrets",
+        "version": "v1"
+      },
+      "name": "sh.helm.release.v1.api.v2",
+      "namespace": "default"
+    },
+    "revision": 2
   }
 ] satisfies T.Revision[];

@@ -16,7 +16,8 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    ipc::{LogEvent, LogLine, LogQuery, LogTarget, Result, Sink},
+    ipc::{BackendError, LogEvent, LogLine, LogQuery, LogTarget, Result, Sink},
+    logparse,
     session::timed,
     state::AppState,
 };
@@ -52,6 +53,8 @@ pub async fn stream_logs_with(
     sink: impl Sink<LogEvent>,
     follow_idle: Duration,
 ) -> Result<String> {
+    // checked before anything starts, so a bad timestamp is an error of the call
+    since_time(&query)?;
     let session = state.session(&query.context).await?;
     let handle = state.register_stream();
     let id = handle.id.clone();
@@ -62,20 +65,38 @@ pub async fn stream_logs_with(
     Ok(id)
 }
 
+/// `sinceTime` as a timestamp; `Invalid` when it is not RFC3339.
+fn since_time(query: &LogQuery) -> Result<Option<Timestamp>> {
+    query
+        .since_time
+        .as_deref()
+        .map(|s| s.parse::<Timestamp>().map_err(|e| BackendError::invalid(format!("sinceTime {s:?}: {e}"))))
+        .transpose()
+}
+
+/// The API request for one target. `sinceTime` wins over `sinceSeconds`: the API takes one.
+fn log_params(query: &LogQuery, target: &LogTarget, since_time: Option<Timestamp>) -> LogParams {
+    LogParams {
+        container: Some(target.container.clone()).filter(|c| !c.is_empty()),
+        follow: query.follow,
+        previous: query.previous.unwrap_or(false),
+        since_seconds: if since_time.is_some() { None } else { query.since_seconds.filter(|s| *s > 0) },
+        since_time,
+        tail_lines: query.tail_lines.filter(|n| *n >= 0),
+        timestamps: true,
+        ..Default::default()
+    }
+}
+
 async fn run(client: Client, query: LogQuery, sink: impl Sink<LogEvent>, cancel: CancellationToken, follow_idle: Duration) {
     let (tx, mut rx) = mpsc::channel(1024);
     let mut readers = JoinSet::new();
+    // validated in stream_logs_with
+    let since = since_time(&query).ok().flatten();
+    let parse = query.parse.unwrap_or(false);
     for target in &query.targets {
-        let params = LogParams {
-            container: Some(target.container.clone()).filter(|c| !c.is_empty()),
-            follow: query.follow,
-            previous: query.previous.unwrap_or(false),
-            since_seconds: query.since_seconds.filter(|s| *s > 0),
-            tail_lines: query.tail_lines.filter(|n| *n >= 0),
-            timestamps: true,
-            ..Default::default()
-        };
-        readers.spawn(read_target(client.clone(), params, target.clone(), tx.clone(), cancel.clone(), follow_idle));
+        let params = log_params(&query, target, since);
+        readers.spawn(read_target(client.clone(), params, target.clone(), tx.clone(), cancel.clone(), follow_idle, parse));
     }
     drop(tx);
 
@@ -100,7 +121,7 @@ async fn run(client: Client, query: LogQuery, sink: impl Sink<LogEvent>, cancel:
         };
         let delivered = match msg {
             Some(Msg::Line(line)) => {
-                batch_bytes += line.text.len();
+                batch_bytes += line.text.len() + line.msg.as_ref().map_or(0, String::len) + line.fields.as_ref().map_or(0, |f| f.iter().map(|(k, v)| k.len() + v.len()).sum());
                 batch.push(line);
                 if batch.len() >= FLUSH_LINES || batch_bytes >= FLUSH_BYTES {
                     flush(&mut batch, &mut batch_bytes, &mut flush_at)
@@ -137,10 +158,11 @@ async fn read_target(
     tx: mpsc::Sender<Msg>,
     cancel: CancellationToken,
     follow_idle: Duration,
+    parse: bool,
 ) {
     let outcome = tokio::select! {
         _ = cancel.cancelled() => return,
-        r = read_lines(client, params, &target, &tx, follow_idle) => r,
+        r = read_lines(client, params, &target, &tx, follow_idle, parse) => r,
     };
     let msg = match outcome {
         Ok(()) => Msg::End(target),
@@ -158,6 +180,7 @@ async fn read_lines(
     target: &LogTarget,
     tx: &mpsc::Sender<Msg>,
     follow_idle: Duration,
+    parse: bool,
 ) -> Result<()> {
     let pods: Api<Pod> = Api::namespaced(client, &target.namespace);
     let names: (Arc<str>, Arc<str>) = (target.pod.as_str().into(), target.container.as_str().into());
@@ -179,7 +202,7 @@ async fn read_lines(
             };
             if chunk.is_empty() {
                 if !raw.is_empty() {
-                    let _ = tx.send(Msg::Line(parse_line(&raw, &names))).await;
+                    let _ = tx.send(Msg::Line(parse_line(&raw, &names, parse))).await;
                 }
                 return Ok(());
             }
@@ -190,7 +213,7 @@ async fn read_lines(
             let used = part.len() + usize::from(newline.is_some());
             stream.as_mut().consume(used);
             if newline.is_some() {
-                let line = parse_line(&raw, &names);
+                let line = parse_line(&raw, &names, parse);
                 raw.clear();
                 if params.follow {
                     let ts = line.ts.parse::<Timestamp>().ok();
@@ -214,8 +237,9 @@ async fn read_lines(
     }
 }
 
-/// Splits `<RFC3339 timestamp> <text>`; a line without a timestamp keeps an empty `ts`.
-fn parse_line(raw: &[u8], (pod, container): &(Arc<str>, Arc<str>)) -> LogLine {
+/// Splits `<RFC3339 timestamp> <text>`; a line without a timestamp keeps an empty `ts`. With
+/// `parse`, level, message and fields are filled from the text (`crate::logparse`).
+fn parse_line(raw: &[u8], (pod, container): &(Arc<str>, Arc<str>), parse: bool) -> LogLine {
     let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
     let line = String::from_utf8_lossy(raw);
     let (ts, text) = match line.split_once(' ') {
@@ -224,7 +248,12 @@ fn parse_line(raw: &[u8], (pod, container): &(Arc<str>, Arc<str>)) -> LogLine {
         _ => ("", &*line),
     };
     let text = &text[..text.floor_char_boundary(MAX_LINE)];
-    LogLine { ts: ts.into(), pod: pod.clone(), container: container.clone(), text: text.into() }
+    let parsed = if parse { logparse::parse(text) } else { None };
+    let (level, msg, fields) = match parsed {
+        Some(p) => (p.level, p.msg, Some(p.fields).filter(|f| !f.is_empty())),
+        None => (None, None, None),
+    };
+    LogLine { ts: ts.into(), pod: pod.clone(), container: container.clone(), text: text.into(), level, msg, fields }
 }
 
 fn is_timestamp(s: &str) -> bool {
@@ -237,8 +266,47 @@ mod tests {
     use super::*;
 
     fn parse(raw: &[u8]) -> (String, String) {
-        let line = parse_line(raw, &("p".into(), "c".into()));
+        let line = parse_line(raw, &("p".into(), "c".into()), false);
         (line.ts, line.text)
+    }
+
+    fn query(since_seconds: Option<i64>, since_time: Option<&str>) -> LogQuery {
+        LogQuery {
+            context: "c".into(),
+            targets: vec![],
+            follow: true,
+            tail_lines: Some(10),
+            since_seconds,
+            since_time: since_time.map(Into::into),
+            previous: None,
+            parse: None,
+        }
+    }
+
+    #[test]
+    fn since_time_wins_and_is_validated() {
+        let target = LogTarget { namespace: "n".into(), pod: "p".into(), container: "c".into() };
+        let q = query(Some(60), Some("2026-11-22T10:00:00Z"));
+        let since = since_time(&q).unwrap();
+        let params = log_params(&q, &target, since);
+        assert_eq!((params.since_seconds, params.since_time.map(|t| t.to_string())), (None, Some("2026-11-22T10:00:00Z".into())));
+        let q = query(Some(60), None);
+        assert_eq!(log_params(&q, &target, since_time(&q).unwrap()).since_seconds, Some(60));
+        assert!(since_time(&query(None, Some("yesterday"))).is_err());
+    }
+
+    #[test]
+    fn parses_only_when_asked() {
+        let raw = br#"2026-11-21T14:05:11Z {"level":"error","msg":"boom","code":7}"#;
+        let plain = parse_line(raw, &("p".into(), "c".into()), false);
+        assert_eq!((plain.level, plain.msg, plain.fields), (None, None, None));
+        let line = parse_line(raw, &("p".into(), "c".into()), true);
+        assert_eq!(line.level, Some(crate::contract::logs::LogLevel::Error));
+        assert_eq!(line.msg.as_deref(), Some("boom"));
+        assert_eq!(line.fields, Some(vec![("code".into(), "7".into())]));
+        // a plain line stays plain
+        let line = parse_line(b"2026-11-21T14:05:11Z GET / 200", &("p".into(), "c".into()), true);
+        assert_eq!((line.level, line.fields), (None, None));
     }
 
     #[test]

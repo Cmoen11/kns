@@ -1,10 +1,10 @@
 //! Diagnosis, timeline, traps, sparklines, reach, relations: mirror of `src/ipc/contract/diag.ts`.
-//! Owner C. Provisional shape written by A1 so the stub commands have their final signatures.
+//! Owner C. C1 refined `Evidence::Diff` (optional refs) and `Diagnosis.redactions`.
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::{EventRow, ObjRef};
 
-use super::fwd::PortRef;
+use super::{fwd::PortRef, pack::RedactionReport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +23,15 @@ pub enum Evidence {
     },
     LogLine { pod: String, container: String, previous: bool, ts: String, text: String },
     Event { event: EventRow },
-    Diff { left: String, right: String },
+    /// `left`/`right`: the changed fields, one `path: value` per line; the refs name both objects
+    Diff {
+        left: String,
+        right: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left_ref: Option<ObjRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        right_ref: Option<ObjRef>,
+    },
     Field {
         #[serde(rename = "ref")]
         obj_ref: ObjRef,
@@ -50,6 +58,9 @@ pub struct Diagnosis {
     pub findings: Vec<Finding>,
     pub checked: Vec<String>,
     pub at: String,
+    /// what the Redactor masked in this diagnosis (absent only in hand-made values)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redactions: Option<RedactionReport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,12 +238,18 @@ mod tests {
                         Evidence::Object { obj_ref: pod.clone() },
                         Evidence::LogLine { pod: "web-1".into(), container: "main".into(), previous: true, ts: "2026-11-22T10:00:00Z".into(), text: "killed".into() },
                         Evidence::Event { event },
-                        Evidence::Diff { left: "image: a:1".into(), right: "image: a:2".into() },
+                        Evidence::Diff {
+                            left: "image: a:1".into(),
+                            right: "image: a:2".into(),
+                            left_ref: Some(obj("replicasets", "default", "web-1")),
+                            right_ref: Some(obj("replicasets", "default", "web-2")),
+                        },
                         Evidence::Field { obj_ref: pod.clone(), path: "/spec/containers/0/resources/limits/memory".into(), value: "32Mi".into() },
                     ],
                 }],
                 checked: vec!["phase".into(), "containers".into()],
                 at: "2026-11-22T10:00:00Z".into(),
+                redactions: Some(RedactionReport { count: 1, by_rule: [("key".to_string(), 1)].into_iter().collect() }),
             },
         );
         f.add(

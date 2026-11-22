@@ -38,6 +38,7 @@ export const events = [
     "status": {
       "clients": [],
       "on": false,
+      "policies": [],
       "port": 7099,
       "tools": []
     },

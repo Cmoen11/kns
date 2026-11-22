@@ -204,7 +204,7 @@ Everything else is `built: false` until a feature registers it. Who owns what is
 - **Added ids:** `filter.apply`/`filter.cancel` (Enter/Esc in filter and search inputs), `search.close`/`select.clear` (Esc ladder steps 5–6), `ui.zoom` (`:ui`), `keymap.resetAll` (`:keys reset`), `columns.close` (`Esc`/`Enter` in the column menu), `pane.newPrefixDown` lives in the `newpane` scope with key `+` (shown as `+` while NEW → is active).
 - **Added keys and scopes:** `doc.copy` also binds `Ctrl/⌘+C` (§13.1), `copy.name` also covers `containers` (§12.5), `terminal.copy` also covers `term.placeholder` (an ended shell's scrollback).
 - **The column menu layer** is `columns` only (no `olist`), with `below: chords`, so `Ctrl/⌘+Shift+M` toggles it shut.
-- **Not in the keymap:** "open a forward in the browser" (pointer-only button in the manager; the spec has no id for it), keys for `home.open` and `messages.open` (`:home`, `:errors` only), keyboard scrolling in REVIEW.
+- **Not in the keymap:** keys for `home.open` and `messages.open` (`:home`, `:errors` only), keyboard scrolling in REVIEW. (Opening a forward in the browser is `pf.openBrowser`, `o` in the port-forwards view; Rust opens the URL.)
 - **`nav.bottom` is not bound in logs**; `G`/`End` there is `logs.resumeFollow` (same key in the spec).
 - **`context.protect`** is command-only; `Ctrl/⌘+T` in the context picker is `picker.toggleProtected`.
 - **`filter.open`** also covers the `list` scope (home, aliases); `open.newPaneRight/Down` also cover `containers` and `list`.
@@ -229,6 +229,11 @@ Import everything from **`src/foundation.ts`**. It re-exports the APIs below plu
 | `src/actions/ops` | none | `res.delete`, `pod.kill`, `workload.*`, `rs.rollback`, `cronjob.*`, `node.*`, `pod.transfer`, `pod.sanitize`, `flux.*`, `res.usedBy`, `res.owner`, `pod.node`, `deploy.replicaSets`, `res.warp` |
 | `src/views/tools` | `home`, `settings`, `aliases`, `messages` (+ the help overlay) | `home.open`, `settings.open`, `aliases.show`, `messages.open`, `help.overlay`, `settings.*`, `keymap.*` |
 | `src/sidepanels` | none (two side panels, §14.1) | `sidebar.toggle/focus/filter`, `activity.toggle/focus/stop/copyAddress/openBrowser/stopAll/clearFinished`, `side.*` |
+| `src/hub` | `hub` | `hub.open`, `hub.detail`, `hub.help` (catalog `src/hub/catalog.ts`, `registerTool`, `registerToolStatus`) |
+| `src/diag` | `why` | `res.why`, `why.*` |
+| `src/diff` | `diff` | `res.diff`, `diff.*`, `doc.fieldOwners`, `doc.driftOnly` (gutter in `src/views/doc/ownership.ts`) |
+| `src/dev` | `env`, `devsets` | `dev.*`, `env.*`, `picker.dev*` |
+| `src/agents` | `agents` | `mcp.command`, `agents.*` |
 
 **Shared ids.** The registry holds one handler per action id, and `registerActions` replaces. Ids that several features implement in their own views (`nav.down/up/top/bottom/pageUp/pageDown`, `nav.open`, `filter.open/apply/cancel/cycleMode/clear`, `search.*`, `select.*`, `view.refresh`, `view.saveToFile`) must be registered per view kind:
 
@@ -421,9 +426,11 @@ Verified with `pnpm typecheck`, `pnpm test`, `pnpm build`, and by walking ux.md 
 
 `pane.leader` has no handler by design (the key engine implements it). `window.close` and `app.quit` only do something inside Tauri.
 
+**Feature waves (`docs/plan-features.md`).** Unbuilt feature actions are listed per package in `src/features.pending.ts` (also checked by `src/features.test.ts`). After wave 1 (2026-11-22) these remain unbuilt: `pf.copyUrl` (B2); `res.timeline`, `res.trap`, `trap.list`, `trap.disarm`, `journal.toggle` (C2); `res.reach`, `res.relations`, `relations.*` (C3); `pod.debug`, `snippet.run`, `res.kubectl`, `pod.mirrord` (F); `res.pack`, `text.*` (G); `proposals.next` (H2). Built in wave 1: Tools hub (`hub.*`), `:why` and the crash card, diff and field owners, merged/structured logs and patterns, forwards to Services/workloads with open-in-browser, env view and dev sets, the MCP server with its read tools and the agents view. Status per package: plan-features §6.5.
+
 **Built but partial**
 
-- Logs of several marked rows open the cursor row only (`LogTarget` has no multi-object form).
+- Merged logs (`l` with marks, bulk bar) keep their structured mode and chips in the pane's buffer only; a reload restores the pane but not those.
 - `logs.head` is emulated in the frontend; `logs.previous` is always enabled.
 - Favourites: no `FAV n` header label, no layout mini-map; the titlebar's "(edited)" mark follows tree changes only.
 - Home has no Layouts section and reads favourites as a snapshot on focus.
@@ -434,7 +441,7 @@ Verified with `pnpm typecheck`, `pnpm test`, `pnpm build`, and by walking ux.md 
 - Describe refreshes on a 5s poll while visible.
 - Delete has no dry run and no uid precondition (`DeleteOptions` in the IPC contract lacks both).
 
-**Bundle** (`pnpm build`, minified / gzip): entry `index.js` 320 kB / 103 kB (React, zustand, the key engine, stores, all eager action files; sizes measured after the mouse-parity round, the split between `index`, `ui` and `foundation` moved and was not traced); `ui` 116 / 41; `foundation` 10 / 4; `TableView` 59 / 21; `LogsView` 32 / 11; lazy `DocView` (CodeMirror) 424 / 139; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30; lazy `vim` 123 / 40 (fetched only while the vim setting is on). The entry contains no CodeMirror, xterm or yaml code. `index.css` is 71 kB / 31 kB; the fonts are separate files.
+**Bundle after feature wave 1** (2026-11-22): entry `index.js` 421 kB / 138 kB (the wave-1 registrations, catalog, eager action files and their mocks; not traced further; `docs/tools.md` is a lazy chunk, the patterns worker its own 2 kB file). Earlier figures, kept for comparison: **Bundle** (`pnpm build`, minified / gzip): entry `index.js` 320 kB / 103 kB (React, zustand, the key engine, stores, all eager action files; sizes measured after the mouse-parity round, the split between `index`, `ui` and `foundation` moved and was not traced); `ui` 116 / 41; `foundation` 10 / 4; `TableView` 59 / 21; `LogsView` 32 / 11; lazy `DocView` (CodeMirror) 424 / 139; lazy `sessions` (xterm) 343 / 88; lazy `yaml` 97 / 30; lazy `vim` 123 / 40 (fetched only while the vim setting is on). The entry contains no CodeMirror, xterm or yaml code. `index.css` is 71 kB / 31 kB; the fonts are separate files.
 
 ## 17. Mouse parity: pointer controls
 

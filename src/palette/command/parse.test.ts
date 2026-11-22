@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { complete, parseCommand, suggest, tokenize, type CommandSpec, type CompleteEnv } from "./parse";
+import { complete, parseCommand, shadowedName, suggest, tokenize, type CommandSpec, type CompleteEnv } from "./parse";
 
 const c = (phrase: string, id: string): CommandSpec => ({ words: phrase.split(" "), id });
 
@@ -189,5 +189,19 @@ describe("completion", () => {
   it("suggest lists every match in order", () => {
     expect(suggest(":re", env)).toEqual(["reconcile", "reconnect"]);
     expect(suggest(":ns ", env)).toEqual([]);
+  });
+});
+
+describe("collision rule: a built-in verb wins over a resource (plan-features §2.7)", () => {
+  const withWhy: CompleteEnv = { ...env, commands: [...env.commands, c("why", "res.why")], isResource: (a) => a === "why" || a === "why.example.io" };
+  it("resolves the verb first, the resource as name.group", () => {
+    expect(parseCommand(":why", withWhy)).toEqual({ type: "action", id: "res.why", args: [] });
+    expect(parseCommand(":why.example.io", withWhy)).toEqual({ type: "resource", alias: "why.example.io", filters: [] });
+  });
+  it("names a shadowed resource name.group", () => {
+    const words = new Set(["why"]);
+    expect(shadowedName("why", "example.io", words)).toBe("why.example.io");
+    expect(shadowedName("pods", "", words)).toBe("pods");
+    expect(shadowedName("whys", "example.io", words)).toBe("whys");
   });
 });

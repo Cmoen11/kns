@@ -14,15 +14,17 @@ export const SCOPES = [
   "logs", "doc", "doc.yaml", "doc.secret",
   // resource kinds and capabilities of the cursor row's kind
   "k.namespaces", "k.pods", "k.deployments", "k.replicasets", "k.cronjobs", "k.nodes", "k.secrets",
-  "can.logs", "can.shell", "can.scale", "can.restart", "can.setImage", "can.forward", "can.usedBy",
+  "can.logs", "can.shell", "can.scale", "can.restart", "can.setImage", "can.forward", "can.usedBy", "can.env",
   "flux", "flux.managed",
+  // feature view kinds (docs/plan-features.md §2.7, §2.8)
+  "hub", "why", "timeline", "diff", "patterns", "env", "devsets", "traps", "relations", "agents", "text",
   // modes that replace NORMAL in a pane
   "edit", "review", "review.conflict", "review.secret", "review.flux",
   "term", "term.placeholder",
   // layers (pushed on the scope stack)
   "newpane", "move", "resize", "copy",
   "filter.input", "search.input", "command",
-  "palette", "picker", "picker.fav", "picker.ns", "picker.ctx", "help", "menu", "columns", "olist",
+  "palette", "picker", "picker.fav", "picker.ns", "picker.ctx", "picker.dev", "help", "menu", "columns", "olist",
   "dialog", "dialog.discard", "settings.keymap",
   // side panels (src/sidepanels): live while DOM focus is inside the panel
   "side", "side.ctx", "side.activity",
@@ -79,6 +81,7 @@ export const LAYERS = {
   pickerFavourites: { scopes: ["picker.fav", "picker", "olist"], below: "chords" },
   pickerNamespace: { scopes: ["picker.ns", "picker", "olist"], below: "chords" },
   pickerContext: { scopes: ["picker.ctx", "picker", "olist"], below: "chords" },
+  pickerDev: { scopes: ["picker.dev", "picker", "olist"], below: "chords" },
   picker: { scopes: ["picker", "olist"], below: "chords" },
   help: { scopes: ["help", "olist"], below: "chords" },
   menu: { scopes: ["menu", "olist"], below: "none" },
@@ -116,6 +119,8 @@ export interface TableKind {
 const WORKLOADS = new Set(["deployments", "statefulsets", "daemonsets"]);
 const LOGS = new Set(["pods", "deployments", "statefulsets", "daemonsets", "jobs", "services"]);
 const USED_BY = new Set(["secrets", "configmaps", "persistentvolumeclaims", "serviceaccounts"]);
+/** kinds with a pod template: dev from workload (`E`) reads their env */
+const ENV = new Set(["pods", "deployments", "statefulsets", "daemonsets", "replicasets", "jobs", "cronjobs"]);
 const KIND_SCOPE: Record<string, ScopeId> = {
   namespaces: "k.namespaces", pods: "k.pods", deployments: "k.deployments", replicasets: "k.replicasets",
   cronjobs: "k.cronjobs", nodes: "k.nodes", secrets: "k.secrets",
@@ -133,6 +138,7 @@ export function tableScopes(k: TableKind): ScopeId[] {
   if (r === "pods" || WORKLOADS.has(r)) out.push("can.setImage");
   if (r === "pods" || r === "services" || WORKLOADS.has(r)) out.push("can.forward");
   if (USED_BY.has(r)) out.push("can.usedBy");
+  if (ENV.has(r)) out.push("can.env");
   if (k.flux) out.push("flux");
   if (k.fluxManaged) out.push("flux.managed");
   if (k.namespaced) out.push("table.namespaced");
@@ -166,7 +172,7 @@ export function viewScopes(v: ViewScopeInfo): ScopeId[] {
     case "table":
       return tableScopes(v.table ?? { resource: "", namespaced: true });
     case "containers":
-      return ["containers", "can.logs", "can.shell", "can.forward", "pane"];
+      return ["containers", "can.logs", "can.shell", "can.forward", "can.env", "pane"];
     case "logs":
       return ["logs", "pane"];
     case "doc": {
@@ -198,11 +204,31 @@ export function viewScopes(v: ViewScopeInfo): ScopeId[] {
       return ["portforwards", "list", "pane"];
     case "settings":
       return ["settings", "pane"];
+    // feature kinds (plan-features §2.7): list-like, so Enter is nav.open, / filters, j/k scroll
+    // and Tab / Shift+Tab switch panes
+    case "hub":
+    case "why":
+    case "timeline":
+    case "diff":
+    case "patterns":
+    case "env":
+    case "devsets":
+    case "traps":
+    case "relations":
+    case "agents":
+    case "text":
+      return [v.kind, "list", "pane"];
+    case "reach":
+      return ["list", "pane"];
     default:
-      // feature kinds of plan-features §2.8 until A2 gives each its chain
       return ["pane"];
   }
 }
+
+/** Feature view kinds with a list-like chain (knownSegments, tests). */
+export const FEATURE_LIST_KINDS = [
+  "hub", "why", "timeline", "diff", "patterns", "env", "devsets", "traps", "relations", "agents", "text", "reach",
+] as const satisfies readonly ViewKind[];
 
 /** The mode badge that goes with viewScopes(info). */
 export function baseMode(v: ViewScopeInfo): ModeBadge {
@@ -247,6 +273,7 @@ export function knownSegments(): ScopeId[][] {
   base(viewScopes({ kind: "shell", live: true }));
   base(viewScopes({ kind: "shell", live: false }));
   for (const kind of ["home", "aliases", "messages", "portforwards", "settings"] as const) base(viewScopes({ kind }));
+  for (const kind of FEATURE_LIST_KINDS) base(viewScopes({ kind }));
   for (const layer of Object.values(LAYERS)) out.push([...layer.scopes]);
   out.push(["newpane"]);
   return out;

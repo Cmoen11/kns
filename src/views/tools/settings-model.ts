@@ -27,6 +27,10 @@ const MONO: readonly { value: Settings["mono"]; label: string }[] = [
 ];
 export const LOG_BUFFER_STEPS = [1000, 2000, 5000, 10000, 20000, 50000, 100000] as const;
 export const SCROLLBACK_STEPS = [1000, 2000, 5000, 10000, 50000, 100000] as const;
+export const CLIPBOARD_CLEAR_STEPS = [0, 15, 30, 60, 120, 300] as const;
+export const AGENT_IDLE_STEPS = [0, 5, 15, 30, 60] as const;
+const seconds = (n: number) => (n === 0 ? "never" : n < 60 ? `${n} s` : `${n / 60} min`);
+const minutes = (n: number) => (n === 0 ? "never" : `${n} min`);
 
 /** The option `dir` steps from `current`, wrapping; a value between two steps snaps to the nearer one first. */
 export function stepOption<T>(options: readonly T[], current: T, dir: 1 | -1): T {
@@ -115,10 +119,15 @@ export function buildSettingsRows(s: Settings, contexts: readonly string[]): Lis
     { type: "group", key: "g:safety", label: "Safety" },
     // the kill switch has its own confirmed action; the row only asks for it
     toggle("kill", "Kill", "delete pods with grace period 0", s.killEnabled, (on) => void engine.run("app.killSwitch", { source: "api", args: [on ? "on" : "off"] })),
+    choice("clipboardClear", "Clear copied secrets", "a secret value copied by kns is wiped from the clipboard after", CLIPBOARD_CLEAR_STEPS.map((n) => ({ value: n, label: seconds(n) })), s.clipboardClearSeconds, (clipboardClearSeconds) => setSettings({ clipboardClearSeconds })),
+    choice("agentIdle", "Agent forwards idle stop", "forwards an agent owns stop after this long without traffic", AGENT_IDLE_STEPS.map((n) => ({ value: n, label: minutes(n) })), s.agentForwardIdleMinutes, (agentForwardIdleMinutes) => setSettings({ agentForwardIdleMinutes })),
+    // the first image is the debug dialog's default; cycling moves another one to the front
+    choice("debugImage", "Debug image", "default image of the debug container", s.debugImages.map((i) => ({ value: i, label: i })), s.debugImages[0], (img) => setSettings({ debugImages: [img, ...s.debugImages.filter((i) => i !== img)] })),
 
     { type: "group", key: "g:logs", label: "Logs" },
     choice("logBuffer", "Log buffer", "lines kept per log pane", numbers(LOG_BUFFER_STEPS), s.logBufferLines, (logBufferLines) => setSettings({ logBufferLines })),
     choice("scrollback", "Terminal scrollback", "lines kept per shell", numbers(SCROLLBACK_STEPS), s.termScrollback, (termScrollback) => setSettings({ termScrollback })),
+    toggle("logsStructured", "Structured logs", "JSON and logfmt lines as columns", s.logsStructured, (logsStructured) => setSettings({ logsStructured })),
   );
 
   const overrides = keymap.overrides();

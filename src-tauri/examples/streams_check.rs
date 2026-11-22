@@ -8,7 +8,7 @@ use anyhow::{Context, anyhow, bail, ensure};
 use base64::Engine;
 use kns_lib::{
     exec,
-    forward::{self, ForwardQuery, ForwardQueryWire, LegacyForwardQuery},
+    forward::{self, ForwardQuery},
     ipc::{
         ApplyOptions, BackendError, DeleteOptions, ExecEvent, ExecQuery, FnSink, ForwardStatus, Gvr,
         Json, LogEvent, LogLine, LogQuery, LogTarget, ObjRef, Propagation,
@@ -65,7 +65,7 @@ struct Logs {
 impl Logs {
     async fn start(state: &AppState, targets: Vec<LogTarget>, edit: impl FnOnce(&mut LogQuery)) -> anyhow::Result<Self> {
         let mut query =
-            LogQuery { context: CTX.into(), targets, follow: false, tail_lines: None, since_seconds: None, previous: None };
+            LogQuery { context: CTX.into(), targets, follow: false, tail_lines: None, since_seconds: None, since_time: None, previous: None, parse: None };
         edit(&mut query);
         let (tx, rx) = unbounded_channel();
         let id = logs::stream_logs(state, query, FnSink(move |e| tx.send((Instant::now(), e)).is_ok())).await?;
@@ -253,7 +253,7 @@ async fn check_logs(state: &AppState) -> anyhow::Result<()> {
     // A receiver that goes away ends the stream too.
     let id = logs::stream_logs(
         state,
-        LogQuery { context: CTX.into(), targets: vec![target(SH, SH)], follow: true, tail_lines: Some(1), since_seconds: None, previous: None },
+        LogQuery { context: CTX.into(), targets: vec![target(SH, SH)], follow: true, tail_lines: Some(1), since_seconds: None, since_time: None, previous: None, parse: None },
         FnSink(|_| false),
     )
     .await?;
@@ -263,7 +263,7 @@ async fn check_logs(state: &AppState) -> anyhow::Result<()> {
     // A silent follow is reopened from its last line. With an idle time below the 200 ms between
     // lines every line comes from a reopened stream: none may be lost or repeated.
     let (tx, mut rx) = unbounded_channel();
-    let query = LogQuery { context: CTX.into(), targets: vec![target(POD, "fast")], follow: true, tail_lines: Some(1), since_seconds: None, previous: None };
+    let query = LogQuery { context: CTX.into(), targets: vec![target(POD, "fast")], follow: true, tail_lines: Some(1), since_seconds: None, since_time: None, previous: None, parse: None };
     let id = logs::stream_logs_with(state, query, FnSink(move |e| tx.send(e).is_ok()), Duration::from_millis(120)).await?;
     let mut numbers: Vec<u64> = Vec::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -562,8 +562,18 @@ async fn check_exec(state: &AppState) -> anyhow::Result<()> {
 // ───────────────────────── port-forward ─────────────────────────
 
 fn forward_query(pod: &str, remote_port: u16, local_port: Option<u16>) -> ForwardQuery {
-    // the legacy wire shape the UI sends today: an explicit local port stays exact
-    ForwardQueryWire::Legacy(LegacyForwardQuery { context: CTX.into(), namespace: NS.into(), pod: pod.into(), remote_port, local_port, address: None }).into()
+    // an explicit local port stays exact (pinned), as the dialog used to do
+    ForwardQuery {
+        context: CTX.into(),
+        target: kns_lib::ipc::ForwardTarget::Pod { namespace: NS.into(), name: pod.into() },
+        remote_port: kns_lib::ipc::PortRef::Number(remote_port),
+        pin: Some(local_port.is_some_and(|p| p != 0)),
+        local_port,
+        address: None,
+        label: None,
+        dev_set: None,
+        proposal_id: None,
+    }
 }
 
 /// HTTP/1.0 request read to EOF: only returns when the close propagates through the tunnel.

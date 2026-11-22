@@ -196,7 +196,7 @@ function rows() {
     a("columns.close", "columns", "Esc | Enter", "close", { hint: 7 }),
     a("column.narrower", "table columns", "<", "narrower", { repeat: true }),
     a("column.wider", "table columns", ">", "wider", { repeat: true }),
-    a("view.saveToFile", "table logs", "Mod+S", "save to file", { tier: "P1" }),
+    a("view.saveToFile", "table logs text", "Mod+S", "save to file", { tier: "P1" }),
     a("sort.name", "table", "N", "sort by name"),
     a("sort.age", "table", "A", "sort by age"),
     a("sort.status", "table", "S", "sort by status"),
@@ -218,7 +218,8 @@ function rows() {
     a("res.edit", "table doc", "e", "edit", { opens: "view", hint: 32 }),
     a("res.delete", "table", "Ctrl+Backspace | Delete", "delete", { mac: "Cmd+Backspace", write: true, opens: "dialog" }),
     a("pod.kill", "k.pods", "Mod+Shift+Backspace", "kill", { write: true, opens: "dialog", when: "kill switch is on" }),
-    a("res.logs", "can.logs", "l", "logs", { opens: "view", hint: 33 }),
+    // `timeline`: logs at the row's time (C2 registers it for that view kind)
+    a("res.logs", "can.logs timeline", "l", "logs", { opens: "view", hint: 33 }),
     a("res.logsPrevious", "can.logs", "p", "previous logs", { opens: "view" }),
     a("pod.shell", "can.shell", "s", "shell", { opens: "view", hint: 34 }),
     a("pod.attach", "can.shell", "a", "attach", { opens: "view", tier: "P1" }),
@@ -391,6 +392,68 @@ function rows() {
     a("activity.openBrowser", "side.activity", "o", "open in browser", { hint: 4 }),
     a("activity.stopAll", "side.activity", "X", "stop all in group", { hint: 5, opens: "dialog" }),
     a("activity.clearFinished", "side.activity", "C", "clear finished", { hint: 6 }),
+
+    // ── Feature rows of docs/plan-features.md §2.7. All unbuilt until their package registers a
+    // handler (src/features.pending.ts lists them per package). Deviations from the §2.7 table:
+    // diff.split is `t` only (Tab is pane.next in the diff chain), logs.goToPod is `O` (`o` is the
+    // container picker), hub.help has the command `tools help` (every action needs a key or command).
+    (g("Tools"), a("hub.open", "global", "Mod+Shift+H | leader g", "tools", { command: "tools", opens: "view" })),
+    a("hub.detail", "hub", "i", "details", { hint: 2 }),
+    a("hub.help", "pane", "", "help for this tool", { command: "tools help" }),
+
+    (g("Debug"), a("res.why", "table containers", "W", "why", { command: "why", opens: "view", hint: 35 })),
+    a("why.copy", "why", "c", "copy findings", { hint: 10 }),
+    a("res.timeline", "table", "H", "timeline", { command: "timeline", opens: "view" }),
+    a("res.trap", "table", "", "trap", { command: "trap", opens: "dialog" }),
+    a("trap.list", "global", "", "traps", { command: "traps", opens: "view" }),
+    a("trap.disarm", "traps", "x | Delete", "disarm"),
+    a("journal.toggle", "global", "", "event journal on/off", { command: "journal" }),
+    a("res.reach", "k.pods", "", "can it reach", { command: "reach", opens: "view" }),
+    a("res.relations", "table", "", "relations", { command: "relations", opens: "view" }),
+    a("relations.collapse", "relations", "h | Left", "collapse"),
+    a("relations.expand", "relations", "l | Right", "expand"),
+    a("pod.debug", "k.pods containers", "B", "debug container", { write: true, opens: "dialog", command: "debug" }),
+    a("res.kubectl", "global", "", "copy as kubectl", { command: "kubectl" }),
+    a("snippet.run", "global", "", "run snippet", { command: "x" }),
+    a("pod.mirrord", "k.pods", "", "copy mirrord command", { command: "mirrord" }),
+
+    (g("Diff"), a("res.diff", "table", "D", "diff marked", { command: "diff", opens: "view" })),
+    a("diff.managedFields", "diff", "m", "managed fields", { hint: 12 }),
+    a("diff.split", "diff", "t", "split/unified", { hint: 10 }),
+    a("diff.nextHunk", "diff", "n", "next change", { hint: 11 }),
+    a("diff.prevHunk", "diff", "N", "previous change"),
+    a("doc.fieldOwners", "doc.yaml", "O", "field owners", { command: "owners" }),
+    a("doc.driftOnly", "doc.yaml", "", "drift only", { command: "drift" }),
+
+    (g("Logs"), a("logs.structured", "logs", "J", "structured", { hint: 15 })),
+    a("logs.patterns", "logs", "P", "patterns", { command: "patterns", opens: "view", hint: 16 }),
+    a("logs.goToPod", "logs", "O", "go to pod of line", { opens: "view" }),
+    a("patterns.errorsOnly", "patterns", "!", "errors only", { hint: 10 }),
+
+    (g("Local dev"), a("dev.picker", "global", "leader e", "dev sets", { command: "dev", opens: "view" })),
+    a("picker.devDown", "picker.dev", "Mod+Shift+Backspace", "stop set"),
+    a("picker.devEdit", "picker.dev", "F2", "edit set", { opens: "view" }),
+    a("dev.fromWorkload", "can.env", "E", "dev from workload", { command: "env", opens: "view" }),
+    a("dev.up", "devsets", "u", "start set", { hint: 10 }),
+    a("dev.down", "devsets", "x", "stop set", { hint: 11 }),
+    a("dev.edit", "devsets", "e", "edit set", { hint: 12 }),
+    a("dev.delete", "devsets", "Ctrl+Backspace | Delete", "delete set", { mac: "Cmd+Backspace", opens: "dialog", hint: 13 }),
+    a("env.toggleKey", "env", "Space", "include/exclude", { hint: 10 }),
+    a("env.reveal", "env", "x", "reveal value", { hint: 11 }),
+    a("env.export", "env", "Mod+S", "export…", { opens: "dialog", hint: 12 }),
+    a("env.copyAs", "env", "c", "copy as…", { opens: "dialog", hint: 13 }),
+    a("env.saveSet", "env", "s", "save as dev set", { opens: "dialog", hint: 14 }),
+    a("pf.copyUrl", "portforwards", "C", "copy connection string"),
+
+    (g("Agents"), a("res.pack", "global", "leader c", "copy for agent", { command: "pack", opens: "view" })),
+    a("text.copy", "text", "c", "copy"),
+    a("text.dropSection", "text", "Space", "drop section"),
+    a("mcp.command", "global", "", "MCP server", { command: "mcp" }),
+    a("agents.open", "global", "", "agents", { command: "agents", opens: "view" }),
+    a("agents.connect", "agents", "a", "connect an agent…", { opens: "dialog", hint: 10 }),
+    a("agents.revoke", "agents", "x", "revoke client", { opens: "dialog", hint: 11 }),
+    a("agents.stopServer", "agents", "X", "stop MCP server", { hint: 12 }),
+    a("proposals.next", "global", "leader y", "review agent request", { command: "proposals", opens: "dialog" }),
   ];
 }
 

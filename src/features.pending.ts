@@ -6,36 +6,31 @@
 
 export const PENDING_B_FWD: readonly string[] = [];
 
-export const PENDING_B_DEV: readonly string[] = [
-  "dev.picker", "picker.devDown", "picker.devEdit", "dev.fromWorkload", "dev.up", "dev.down", "dev.edit", "dev.delete",
-  "env.toggleKey", "env.reveal", "env.export", "env.copyAs", "env.saveSet",
-];
+export const PENDING_B_DEV: readonly string[] = [];
 
 export const PENDING_B2: readonly string[] = ["pf.copyUrl"];
 
-export const PENDING_C1: readonly string[] = ["res.why", "why.copy"];
+export const PENDING_C1: readonly string[] = [];
 
 export const PENDING_C2: readonly string[] = ["res.timeline", "res.trap", "trap.list", "trap.disarm", "journal.toggle"];
 
 export const PENDING_C3: readonly string[] = ["res.reach", "res.relations", "relations.collapse", "relations.expand"];
 
-export const PENDING_D: readonly string[] = [
-  "res.diff", "diff.managedFields", "diff.split", "diff.nextHunk", "diff.prevHunk", "doc.fieldOwners", "doc.driftOnly",
-];
+export const PENDING_D: readonly string[] = [];
 
-export const PENDING_E: readonly string[] = ["logs.structured", "logs.patterns", "logs.goToPod", "patterns.errorsOnly"];
+export const PENDING_E: readonly string[] = [];
 
 export const PENDING_F: readonly string[] = ["pod.debug", "snippet.run", "res.kubectl", "pod.mirrord"];
 
 export const PENDING_G: readonly string[] = ["res.pack", "text.copy", "text.dropSection"];
 
-export const PENDING_H1: readonly string[] = ["mcp.command", "agents.open", "agents.connect", "agents.revoke", "agents.stopServer"];
+export const PENDING_H1: readonly string[] = [];
 
 export const PENDING_H2: readonly string[] = ["proposals.next"];
 
 export const PENDING_H3: readonly string[] = [];
 
-export const PENDING_I: readonly string[] = ["hub.open", "hub.detail", "hub.help"];
+export const PENDING_I: readonly string[] = [];
 
 /** Every package's array, by package name. */
 export const PENDING: Readonly<Record<string, readonly string[]>> = {

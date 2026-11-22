@@ -9,7 +9,6 @@ import { register as diag } from "./diag";
 import { register as diff } from "./diff";
 import { register as hub } from "./hub";
 import { register as pack } from "./pack";
-import { registerView } from "./views/registry";
 import { register as palette } from "./palette";
 import { register as sidepanels } from "./sidepanels";
 import { register as table } from "./table";
@@ -38,6 +37,4 @@ export function registerFeatures(): void {
   pack();
   agents();
   hub();
-  // the logs feature (E) moves this into src/views/logs with the real patterns view
-  registerView({ kinds: ["patterns"], component: () => import("./views/Placeholder") });
 }

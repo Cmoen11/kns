@@ -204,9 +204,15 @@ pub struct Dependency {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvReport {
+    /// the container the rows are of
+    pub container: String,
+    /// every container of the pod template (the view offers to switch)
+    pub containers: Vec<String>,
     pub rows: Vec<EnvRow>,
     pub deps: Vec<Dependency>,
     pub warnings: Vec<String>,
+    /// suggested literal overrides for side effects (consumer groups, migrations)
+    pub overrides: Vec<EnvOverride>,
     pub redactions: RedactionReport,
 }
 
@@ -226,8 +232,29 @@ pub struct EnvExportRequest {
     pub spec: Option<EnvSpec>,
     pub rewrites: Vec<Rewrite>,
     pub destination: ExportDestination,
+    /// the context of `spec` when there is no dev set
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// the forwards the rewrites point at when there is no saved set (the env view before `s`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forwards: Option<Vec<DevForward>>,
+    /// clipboard: clear after this many seconds (setting `clipboardClearSeconds`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear_seconds: Option<u32>,
+    /// a human confirmed writing to the path Rust asked about (`EnvExportResult.confirm`); never with a proposal
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal_id: Option<String>,
+}
+
+/// Rust holds the chosen path and the text; the human must confirm (tier 2) to write it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportConfirm {
+    pub token: String,
+    pub path: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -239,6 +266,17 @@ pub struct EnvExportResult {
     pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<bool>,
+    /// clipboard: when it clears, and whether the history / cloud exclusion was set
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_excluded: Option<bool>,
+    /// the path is not git-ignored inside a work tree: nothing was written yet
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ExportConfirm>,
+    /// e.g. the path is in a cloud-synced folder
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[cfg(test)]
@@ -332,6 +370,8 @@ mod tests {
             "envReport",
             "EnvReport",
             &EnvReport {
+                container: "collector".into(),
+                containers: vec!["collector".into(), "istio-proxy".into()],
                 rows: vec![
                     EnvRow {
                         key: "KAFKA_BOOTSTRAP_SERVERS".into(),
@@ -363,6 +403,7 @@ mod tests {
                     notes: vec!["listener INTERNAL advertises kafka.kafka.svc.cluster.local:9092; use LOCAL, pinned 9094".into()],
                 }],
                 warnings: vec!["SPRING_KAFKA_CONSUMER_GROUP_ID=collector: a local run joins the in-cluster consumer group".into()],
+                overrides: vec![EnvOverride { key: "SPRING_KAFKA_CONSUMER_GROUP_ID".into(), value: "collector-local-me".into() }],
                 redactions: crate::contract::pack::fixtures::report(),
             },
         );
@@ -370,16 +411,74 @@ mod tests {
             "envExportRequests",
             "EnvExportRequest[]",
             &vec![
-                EnvExportRequest { dev_set: Some("ds1".into()), spec: None, rewrites: vec![], destination: ExportDestination::File, proposal_id: Some("p1".into()) },
-                EnvExportRequest { dev_set: None, spec: Some(env_spec()), rewrites: vec![rewrite()], destination: ExportDestination::Clipboard, proposal_id: None },
+                EnvExportRequest {
+                    dev_set: Some("ds1".into()),
+                    spec: None,
+                    rewrites: vec![],
+                    destination: ExportDestination::File,
+                    context: None,
+                    forwards: None,
+                    clear_seconds: None,
+                    confirm_token: None,
+                    proposal_id: Some("p1".into()),
+                },
+                EnvExportRequest {
+                    dev_set: None,
+                    spec: Some(env_spec()),
+                    rewrites: vec![rewrite()],
+                    destination: ExportDestination::Clipboard,
+                    context: Some("default".into()),
+                    forwards: Some(vec![forward()]),
+                    clear_seconds: Some(60),
+                    confirm_token: Some("t1".into()),
+                    proposal_id: None,
+                },
             ],
         );
         f.add(
             "envExportResults",
             "EnvExportResult[]",
             &vec![
-                EnvExportResult { keys: 14, secret_keys: 1, path: Some("C:\\work\\collector\\.env.kns".into()), cancelled: None },
-                EnvExportResult { keys: 0, secret_keys: 0, path: None, cancelled: Some(true) },
+                EnvExportResult {
+                    keys: 14,
+                    secret_keys: 1,
+                    path: Some("C:\\work\\collector\\.env.kns".into()),
+                    cancelled: None,
+                    clear_seconds: None,
+                    history_excluded: None,
+                    confirm: None,
+                    warnings: vec!["the folder is synced by OneDrive".into()],
+                },
+                EnvExportResult {
+                    keys: 0,
+                    secret_keys: 0,
+                    path: None,
+                    cancelled: Some(true),
+                    clear_seconds: None,
+                    history_excluded: None,
+                    confirm: None,
+                    warnings: vec![],
+                },
+                EnvExportResult {
+                    keys: 14,
+                    secret_keys: 9,
+                    path: None,
+                    cancelled: None,
+                    clear_seconds: Some(60),
+                    history_excluded: Some(true),
+                    confirm: None,
+                    warnings: vec![],
+                },
+                EnvExportResult {
+                    keys: 0,
+                    secret_keys: 0,
+                    path: None,
+                    cancelled: None,
+                    clear_seconds: None,
+                    history_excluded: None,
+                    confirm: Some(ExportConfirm { token: "t1".into(), path: "C:\\work\\repo\\.env.kns".into(), reason: "not git-ignored in C:\\work\\repo".into() }),
+                    warnings: vec![],
+                },
             ],
         );
         f.add("envFormats", "EnvFormat[]", &vec![EnvFormat::Dotenv, EnvFormat::Powershell, EnvFormat::Posix]);

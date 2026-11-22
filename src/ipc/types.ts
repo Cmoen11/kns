@@ -213,31 +213,7 @@ export type ExecEvent =
   | { type: "exit"; code?: number; message?: string }
   | { type: "error"; message: string };
 
-// ───────────────────────── port-forward ─────────────────────────
-
-export interface ForwardQuery {
-  context: string;
-  namespace: string;
-  pod: string;
-  remotePort: number;
-  /** 0 or undefined = pick a free port */
-  localPort?: number;
-  /** bind address, default 127.0.0.1 */
-  address?: string;
-}
-
-export interface Forward {
-  id: string;
-  context: string;
-  namespace: string;
-  pod: string;
-  remotePort: number;
-  localPort: number;
-  address: string;
-  connections: number;
-  status: "active" | "error";
-  message?: string;
-}
+// port-forward: ForwardQuery, Forward and the forward methods live in ./contract/fwd.ts (FwdBackend).
 
 // ───────────────────────── rbac ─────────────────────────
 
@@ -308,11 +284,6 @@ export interface BaseBackend {
 
   // streams (streamLogs: LogsBackend)
   exec(query: ExecQuery, onEvent: (e: ExecEvent) => void): Promise<ExecSession>;
-
-  // port-forward
-  startForward(query: ForwardQuery): Promise<Forward>;
-  listForwards(): Promise<Forward[]>;
-  stopForward(id: string): Promise<void>;
 
   // rbac
   canI(query: AccessQuery): Promise<boolean>;

@@ -1,4 +1,4 @@
-// Port-forward manager (docs/ux.md §13.5): NAME, NAMESPACE, TARGET, LOCAL, REMOTE, STATE, AGE.
+// Port-forward manager (docs/ux.md §13.5): NAME, NAMESPACE, TARGET, OWNER, LOCAL, REMOTE, STATE, AGE.
 // Keys are registry actions (./actions.ts): pf.stop, pf.copyAddress, pf.openBrowser, nav.*, nav.open,
 // view.refresh. The row buttons run the same actions after moving the cursor to their row.
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -9,7 +9,7 @@ import type { Forward } from "../../ipc/types";
 import { useSettings } from "../../store/settings";
 import { ActionHint, actionTip, EmptyState, Glyph, Icon, keepFocus, runAction, tip, type IconName } from "../../ui";
 import { cursorIndex, forgetCursor, forwardMeta, setCursor, useForwards, watchForwards } from "./forwards";
-import { ageText, forwardHost } from "./ports";
+import { ageText, forwardHost, ownerText, remoteText, targetName, targetText } from "./ports";
 import "./pf.css";
 
 const AGE_TICK_MS = 10_000;
@@ -34,6 +34,7 @@ const LABEL: Readonly<Record<string, string>> = { "pf.openBrowser": "Open in the
 const Row = memo(function Row({ pane, index, f, focus, top, now }: RowProps) {
   const m = forwardMeta(f.id);
   const broken = f.status === "error";
+  const waiting = f.status === "waiting";
   return (
     <div
       className="pf-row t-cell"
@@ -44,16 +45,17 @@ const Row = memo(function Row({ pane, index, f, focus, top, now }: RowProps) {
       onMouseDown={() => setCursor(pane, index)}
       onDoubleClick={() => runAction("nav.open", { pane, before: () => setCursor(pane, index) })}
     >
-      <span className="pf-cell pf-name truncate" role="cell">{f.pod}</span>
+      <span className="pf-cell pf-name truncate" role="cell">{f.label ?? targetName(f.target)}</span>
       <span className="pf-cell truncate" role="cell">{f.namespace}</span>
-      <span className="pf-cell truncate" role="cell">{m?.origin ?? `pod/${f.pod}`}</span>
+      <span className="pf-cell truncate" role="cell" {...tip(targetText(f), { plain: true, reason: m?.origin ? `started on ${m.origin}` : undefined })}>{targetText(f)}</span>
+      <span className="pf-cell pf-owner truncate" role="cell" {...tip(ownerText(f), { plain: true })}>{f.owner.by === "agent" ? `agent: ${f.owner.client}` : f.requestedBy ? `me · ${f.requestedBy}` : "me"}</span>
       <span className="pf-cell truncate" role="cell">{forwardHost(f)}</span>
-      <span className="pf-cell num" role="cell">{f.remotePort}</span>
-      <span className="pf-cell pf-state truncate" role="cell" {...(broken ? tip("Error", { reason: f.message }) : undefined)}>
-        <Glyph state={broken ? "warn" : "ok"} />
-        <span className={broken ? "status-word pf-broken" : "status-word"}>{broken ? "Error" : "Active"}</span>
+      <span className="pf-cell num truncate" role="cell">{remoteText(f)}</span>
+      <span className="pf-cell pf-state truncate" role="cell" {...(broken || waiting ? tip(broken ? "Error" : "Waiting", { reason: f.message }) : undefined)}>
+        <Glyph state={broken ? "warn" : waiting ? "progress" : "ok"} />
+        <span className={broken ? "status-word pf-broken" : waiting ? "status-word pf-waiting" : "status-word"}>{broken ? "Error" : waiting ? "Waiting" : "Active"}</span>
       </span>
-      <span className="pf-cell pf-age muted num" role="cell">{m ? ageText(now - m.at) : ""}</span>
+      <span className="pf-cell pf-age muted num" role="cell">{ageText(now - (m?.at ?? f.startedAt))}</span>
       <span className="pf-cell pf-acts" role="cell">
         {/* plain buttons, not ActionButtons: a row must not subscribe to the engine (frontend.md §17) */}
         {ROW_ACTIONS.map(({ action, icon }) => (
@@ -131,6 +133,7 @@ export default function PortForwardsView({ pane, focused, visible }: ViewProps<"
         <span role="columnheader">Name</span>
         <span role="columnheader">Namespace</span>
         <span role="columnheader">Target</span>
+        <span role="columnheader">Owner</span>
         <span role="columnheader">Local</span>
         <span role="columnheader" className="num">Remote</span>
         <span role="columnheader">State</span>

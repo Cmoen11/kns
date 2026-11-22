@@ -70,6 +70,12 @@ impl AppState {
         built
     }
 
+    /// True when a session for `context` is already built and healthy. Never builds one (no
+    /// kubeconfig read, no credential plugin): agent calls use this to stay on connected contexts.
+    pub fn has_session(&self, context: &str) -> bool {
+        lock(&self.0.sessions).get(context).is_some_and(|c| matches!(c.get(), Some(Ok(_))))
+    }
+
     /// Forgets `session` so the next use re-reads the kubeconfig (running streams keep their client).
     /// A newer session of the same context is left alone.
     pub fn drop_session(&self, session: &Arc<Session>) {

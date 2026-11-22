@@ -32,6 +32,9 @@ pub struct UiState {
     pub filter: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// contexts the human connected in this session (agents may use only these, §5.4)
+    #[serde(default)]
+    pub connected: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +230,22 @@ pub struct McpStatus {
     pub port: u16,
     pub clients: Vec<McpClient>,
     pub tools: Vec<McpTool>,
+    /// stored policy per context (contexts without an entry are `off`)
+    #[serde(default)]
+    pub policies: Vec<McpContextPolicy>,
+    /// why the server is not running although it was turned on (port taken, ...)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpContextPolicy {
+    pub context: String,
+    pub policy: McpPolicy,
+    /// namespace allowlist; absent = every namespace
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespaces: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -322,6 +341,7 @@ mod tests {
                 marked: vec![pod.clone()],
                 filter: Some("web".into()),
                 namespace: Some("default".into()),
+                connected: vec!["default".into()],
             },
         );
         f.add("payloads", "ProposalPayload[]", &payloads());
@@ -398,6 +418,11 @@ mod tests {
                     redactions: 1,
                 }],
                 tools: vec![McpTool { name: "get_status".into(), title: "Status".into(), description: "Start here.".into() }],
+                policies: vec![
+                    McpContextPolicy { context: "default".into(), policy: McpPolicy::Propose, namespaces: None },
+                    McpContextPolicy { context: "staging".into(), policy: McpPolicy::Read, namespaces: Some(vec!["kns-spike".into()]) },
+                ],
+                error: Some("port 7099 is in use".into()),
             },
         );
         f.add(

@@ -407,6 +407,11 @@ export const devSetSaved = {
 } satisfies T.DevSetSaved;
 
 export const envReport = {
+  "container": "collector",
+  "containers": [
+    "collector",
+    "istio-proxy"
+  ],
   "deps": [
     {
       "kind": "kafka",
@@ -448,6 +453,12 @@ export const envReport = {
           "forward": "kafka"
         }
       }
+    }
+  ],
+  "overrides": [
+    {
+      "key": "SPRING_KAFKA_CONSUMER_GROUP_ID",
+      "value": "collector-local-me"
     }
   ],
   "redactions": {
@@ -524,7 +535,24 @@ export const envExportRequests = [
     "rewrites": []
   },
   {
+    "clearSeconds": 60,
+    "confirmToken": "t1",
+    "context": "default",
     "destination": "clipboard",
+    "forwards": [
+      {
+        "key": "kafka",
+        "label": "kafka",
+        "localPort": 9094,
+        "pin": true,
+        "remotePort": 9094,
+        "target": {
+          "kind": "service",
+          "name": "kafka",
+          "namespace": "kafka"
+        }
+      }
+    ],
     "rewrites": [
       {
         "envKey": "KAFKA_BOOTSTRAP_SERVERS",
@@ -570,10 +598,28 @@ export const envExportResults = [
   {
     "keys": 14,
     "path": "C:\\work\\collector\\.env.kns",
-    "secretKeys": 1
+    "secretKeys": 1,
+    "warnings": [
+      "the folder is synced by OneDrive"
+    ]
   },
   {
     "cancelled": true,
+    "keys": 0,
+    "secretKeys": 0
+  },
+  {
+    "clearSeconds": 60,
+    "historyExcluded": true,
+    "keys": 14,
+    "secretKeys": 9
+  },
+  {
+    "confirm": {
+      "path": "C:\\work\\repo\\.env.kns",
+      "reason": "not git-ignored in C:\\work\\repo",
+      "token": "t1"
+    },
     "keys": 0,
     "secretKeys": 0
   }

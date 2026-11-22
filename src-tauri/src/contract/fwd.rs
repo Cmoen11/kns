@@ -1,10 +1,81 @@
-//! Forward targets: mirror of `src/ipc/contract/fwd.ts` (docs/plan-features.md §2.4).
-//! Written by A1; owner B-fwd. `ForwardQuery`/`Forward` live in `forward.rs` until B-fwd moves them.
+//! Forwards and their targets: mirror of `src/ipc/contract/fwd.ts` (docs/plan-features.md §2.4).
+//! Written by A1; owner B-fwd.
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::{Gvr, ObjRef};
+
+/// What `start_forward` accepts (§2.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ForwardQuery {
+    pub context: String,
+    pub target: ForwardTarget,
+    pub remote_port: PortRef,
+    /// 0 / absent = a free port
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_port: Option<u16>,
+    /// true: fail with `AddrInUse` instead of moving to the next free port
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<bool>,
+    /// loopback IP literal only: 127.0.0.1 (default), ::1, or 127.x.y.z
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// `[A-Za-z0-9 ._-]{1,40}`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_set: Option<String>,
+    /// set when the human executes an agent proposal; Rust gates on it and takes the owner from the ticket
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ForwardStatus {
+    Active,
+    /// no ready pod behind a Service/workload target; the listener stays bound
+    Waiting,
+    Error,
+}
+
+/// A running forward.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Forward {
+    pub id: String,
+    pub context: String,
+    pub target: ForwardTarget,
+    /// compat for existing readers: the resolved pod, else `<kind>/<name>`
+    pub pod: String,
+    pub namespace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_pod: Option<String>,
+    pub remote_port: PortRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_port: Option<u16>,
+    pub local_port: u16,
+    pub address: String,
+    pub connections: u32,
+    pub status: ForwardStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_set: Option<String>,
+    pub owner: ForwardOwner,
+    /// the client whose proposal started it, kept after ownership moved to the human
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<String>,
+    /// ms since epoch
+    pub started_at: i64,
+    /// agent-owned with an idle stop and no open connection: when it stops (ms since epoch)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_stop_at: Option<i64>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -222,6 +293,61 @@ mod tests {
                 message: None,
             },
         );
+        f.add(
+            "forwardQuery",
+            "ForwardQuery",
+            &ForwardQuery {
+                context: "default".into(),
+                target: service(),
+                remote_port: PortRef::Name("local".into()),
+                local_port: Some(9094),
+                pin: Some(true),
+                address: Some("127.0.0.1".into()),
+                label: Some("kafka".into()),
+                dev_set: Some("ds1".into()),
+                proposal_id: Some("p1".into()),
+            },
+        );
+        let forward = Forward {
+            id: "f1".into(),
+            context: "default".into(),
+            target: service(),
+            pod: "kafka-0".into(),
+            namespace: "kafka".into(),
+            resolved_pod: Some("kafka-0".into()),
+            remote_port: PortRef::Number(9094),
+            resolved_port: Some(9094),
+            local_port: 9094,
+            address: "127.0.0.1".into(),
+            connections: 1,
+            status: ForwardStatus::Active,
+            message: None,
+            label: Some("kafka".into()),
+            dev_set: Some("ds1".into()),
+            owner: ForwardOwner::Agent { client: "claude-code".into(), idle_stop_minutes: 15 },
+            requested_by: Some("claude-code".into()),
+            started_at: 1_763_800_000_000,
+            idle_stop_at: Some(1_763_800_900_000),
+        };
+        let waiting = Forward {
+            id: "f2".into(),
+            target: workload(),
+            pod: "workload/collector".into(),
+            namespace: "personlig".into(),
+            resolved_pod: None,
+            remote_port: PortRef::Name("http".into()),
+            resolved_port: None,
+            status: ForwardStatus::Waiting,
+            message: Some("no ready pod".into()),
+            owner: ForwardOwner::User,
+            requested_by: None,
+            idle_stop_at: None,
+            label: None,
+            dev_set: None,
+            ..forward.clone()
+        };
+        let error = Forward { id: "f3".into(), status: ForwardStatus::Error, message: Some("connection refused".into()), ..waiting.clone() };
+        f.add("forwards", "Forward[]", &vec![forward, waiting, error]);
         f.add(
             "nameProxyStatus",
             "NameProxyStatus",

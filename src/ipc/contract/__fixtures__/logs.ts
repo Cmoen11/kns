@@ -5,7 +5,9 @@ import type * as T from "../../types";
 export const logQuery = {
   "context": "default",
   "follow": true,
+  "parse": true,
   "previous": false,
+  "sinceTime": "2026-11-22T09:00:00Z",
   "tailLines": 200,
   "targets": [
     {
@@ -16,6 +18,15 @@ export const logQuery = {
   ]
 } satisfies T.LogQuery;
 
+export const logLevels = [
+  "trace",
+  "debug",
+  "info",
+  "warn",
+  "error",
+  "fatal"
+] satisfies T.LogLevel[];
+
 export const logEvents = [
   {
     "lines": [
@@ -24,6 +35,20 @@ export const logEvents = [
         "pod": "web-1",
         "text": "GET / 200",
         "ts": "2026-11-22T10:00:00.000000001Z"
+      },
+      {
+        "container": "main",
+        "fields": [
+          [
+            "ms",
+            "812"
+          ]
+        ],
+        "level": "warn",
+        "msg": "slow",
+        "pod": "web-1",
+        "text": "{\"level\":\"warn\",\"msg\":\"slow\",\"ms\":812}",
+        "ts": "2026-11-22T10:00:01Z"
       }
     ],
     "type": "lines"

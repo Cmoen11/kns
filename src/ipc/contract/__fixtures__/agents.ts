@@ -3,6 +3,9 @@
 import type * as T from "../../types";
 
 export const uiState = {
+  "connected": [
+    "default"
+  ],
   "context": "default",
   "cursor": {
     "context": "default",
@@ -459,7 +462,21 @@ export const mcpStatus = {
       "redactions": 1
     }
   ],
+  "error": "port 7099 is in use",
   "on": true,
+  "policies": [
+    {
+      "context": "default",
+      "policy": "propose"
+    },
+    {
+      "context": "staging",
+      "namespaces": [
+        "kns-spike"
+      ],
+      "policy": "read"
+    }
+  ],
   "port": 7099,
   "tools": [
     {

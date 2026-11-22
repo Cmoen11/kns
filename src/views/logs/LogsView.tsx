@@ -11,6 +11,7 @@ import { ActionHint, EmptyState, FilterChip, Hint, Icon, keepFocus, runAction, t
 import { LogList } from "./LogList";
 import { MODE_LABEL } from "./match";
 import { SearchBar } from "./SearchBar";
+import { filterLabel } from "./structured";
 import { LogSession } from "./session";
 import { acquireLogs, releaseLogs, type PaneLogs } from "./sessions";
 import { StreamManager } from "./streams";
@@ -19,6 +20,8 @@ import "./logs.css";
 
 function createLogs(pane: PaneId): PaneLogs {
   const session = new LogSession({ cap: getSettings().logBufferLines, onState: () => engine.invalidate() });
+  // structured mode starts as the setting says; `J` toggles it per pane (display only)
+  session.structured = getSettings().logsStructured;
   return { pane, session, streams: new StreamManager(session, { backend, report: (status) => setPaneStatus(pane, status) }) };
 }
 
@@ -52,7 +55,8 @@ function Empty({ s, connected, since, previous }: { s: LogSession; connected: bo
   if (s.ring.size > 0) {
     return (
       <>
-        No lines match the filter. <ActionHint action="logs.filterLines" label="show all lines" />
+        No lines match the filter.{" "}
+        {s.fieldFilters.length > 0 ? <ActionHint action="filter.clear" label="remove the last field filter" /> : <ActionHint action="logs.filterLines" label="show all lines" />}
       </>
     );
   }
@@ -123,7 +127,7 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
 
   const clearSearch = () => patchView(pane, "logs", { match: undefined, filterLines: false });
 
-  const count = s.filtering
+  const count = s.hiding
     ? `${s.rowCount}/${s.ring.size}`
     : s.matcher?.highlights
       ? `${s.hitIndex()}/${s.hits.length}`
@@ -132,6 +136,7 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
   // Mouse parity (docs/frontend.md §17): every button is the action its key runs. Follow and the
   // search are session state, so the toolbar is declared here and not with the view kind.
   const follow = s.follow;
+  const structured = s.structured;
   const searching = s.searchOpen || view.match !== undefined;
   const toolbar = useMemo<ToolbarItem[]>(
     () => [
@@ -139,6 +144,7 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       { action: "logs.autoscroll", icon: follow ? "pause" : "play", label: follow ? "pause (stop following)" : "follow" },
       { action: "logs.wrap", active: view.wrap },
       { action: "logs.timestamps", active: view.timestamps },
+      { action: "logs.structured", active: structured, label: "structured (level, message, fields)" },
       "|",
       // what is read: the time range, the instance, the container
       { menu: sinceMenu(view.since), label: "Time range: tail, head or since", text: view.since, icon: "clock" },
@@ -153,8 +159,12 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       "|",
       "logs.copy",
       { action: "logs.clear", icon: "clear" },
+      "|",
+      { action: "logs.patterns", label: "patterns (opens beside)" },
+      { action: "logs.goToPod", icon: "open", label: "go to pod of line" },
+      "hub.help",
     ],
-    [follow, searching, view.wrap, view.timestamps, view.since, view.previous, view.filterLines],
+    [follow, structured, searching, view.wrap, view.timestamps, view.since, view.previous, view.filterLines],
   );
 
   return (
@@ -162,9 +172,14 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       <PaneSlot name="chips">
         {s.searchOpen ? (
           <SearchBar session={s} />
-        ) : view.match ? (
-          <FilterChip mode={MODE_LABEL[view.match.mode]} value={view.match.text} onRemove={clearSearch} />
-        ) : null}
+        ) : (
+          <>
+            {view.match && <FilterChip mode={MODE_LABEL[view.match.mode]} value={view.match.text} onRemove={clearSearch} />}
+            {s.fieldFilters.map((f, i) => (
+              <FilterChip key={filterLabel(f)} mode={f.kind === "level" ? "LEVEL" : "FIELD"} value={filterLabel(f)} onRemove={() => s.removeFieldFilter(i)} />
+            ))}
+          </>
+        )}
       </PaneSlot>
       <PaneSlot name="labels">
         <span className="logs-labels">

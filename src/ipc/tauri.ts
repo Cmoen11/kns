@@ -74,10 +74,6 @@ export const tauriBackend: Backend = {
     };
   },
 
-  startForward: (query) => call("start_forward", { query }),
-  listForwards: () => call("list_forwards"),
-  stopForward: (id) => call("stop_forward", { id }),
-
   canI: (query) => call("can_i", { query }),
 
   loadState: (key) => call("load_state", { key }),

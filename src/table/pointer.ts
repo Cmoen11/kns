@@ -13,11 +13,16 @@ export const ROW_ACTIONS: readonly ToolbarAction[] = [
   i("res.logs"),
   i("pod.shell"),
   i("res.describe"),
+  i("res.why"),
   i("workload.scale"),
   i("workload.restart", "restart"),
   i("res.yaml"),
   i("res.edit"),
   i("pf.start"),
+  i("res.timeline"),
+  i("dev.fromWorkload"),
+  i("pod.debug"),
+  i("res.pack"),
   i("cronjob.trigger", "play"),
   i("flux.reconcile", "sync"),
   i("flux.suspendResume", "pause"),
@@ -32,14 +37,14 @@ export const ROW_ACTIONS: readonly ToolbarAction[] = [
  * the clipboard and marks, and the destructive actions last.
  */
 export const ROW_MENU_GROUPS: readonly (readonly ActionId[])[] = [
-  ["nav.open", "res.describe", "res.yaml", "res.edit"],
-  ["res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "pf.start", "secret.decode"],
+  ["nav.open", "res.describe", "res.yaml", "res.edit", "res.why", "res.timeline"],
+  ["res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "pf.start", "secret.decode", "dev.fromWorkload", "res.reach", "res.trap", "snippet.run"],
   [
     "workload.scale", "workload.restart", "cronjob.trigger", "cronjob.suspend", "flux.reconcile", "flux.reconcileWithSource",
-    "flux.suspendResume", "node.cordon", "node.uncordon",
+    "flux.suspendResume", "node.cordon", "node.uncordon", "pod.debug",
   ],
-  ["deploy.replicaSets", "res.owner", "pod.node", "namespace.use"],
-  ["copy.name", "copy.namespace", "mark.toggle"],
+  ["deploy.replicaSets", "res.owner", "pod.node", "res.relations", "namespace.use"],
+  ["copy.name", "copy.namespace", "res.pack", "res.kubectl", "pod.mirrord", "mark.toggle"],
   ["res.delete", "pod.kill"],
 ];
 /** the group that leads somewhere else: "show only this namespace" joins it */
@@ -60,8 +65,9 @@ export function rowMenu(ns: string | null): readonly MenuEntry[] {
   return out;
 }
 
-/** The bulk bar: only actions that apply to every marked row (logs, describe, shell take one row). */
+/** The bulk bar: only actions that apply to every marked row (describe and shell take one row; logs merge the marks). */
 export const BULK_ACTIONS: readonly ToolbarItem[] = [
+  i("res.logs"),
   i("workload.restart", "restart"),
   i("workload.scale"),
   i("cronjob.trigger", "play"),
@@ -70,6 +76,8 @@ export const BULK_ACTIONS: readonly ToolbarItem[] = [
   i("flux.suspendResume", "pause"),
   { action: "node.cordon", icon: null },
   { action: "node.uncordon", icon: null },
+  i("res.diff"),
+  i("res.pack"),
   i("copy.name"),
   i("res.delete"),
   "|",

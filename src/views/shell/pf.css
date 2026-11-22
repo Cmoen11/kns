@@ -1,6 +1,6 @@
 /* Port-forward manager (docs/ux.md §13.5); row and header metrics from §11.2, §11.3, states from §9.4. */
 .pf-view {
-  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) calc(var(--k-luft-9) + var(--k-luft-3));
+  --pf-cols: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) calc(2 * var(--k-luft-11)) var(--k-luft-11) calc(var(--k-luft-11) + var(--k-luft-3)) var(--k-luft-9) calc(var(--k-luft-9) + var(--k-luft-3));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -46,6 +46,9 @@
 .pf-state { display: flex; align-items: center; gap: var(--k-luft-1); }
 .pf-state .glyph { color: var(--k-node); }
 .pf-state .glyph[data-state="warn"], .pf-broken { color: var(--k-st-warn); }
+.pf-state .glyph[data-state="progress"], .pf-waiting { color: var(--k-text-3); }
+.pf-owner { color: var(--k-text-3); }
+.pf-resolved { color: var(--k-text-3); }
 .pf-row[data-focus] .pf-broken { color: var(--k-text); }
 /* start dialog: the two ports share a row */
 .pf-ports { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--k-luft-2); align-items: start; }

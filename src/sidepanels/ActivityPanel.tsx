@@ -20,13 +20,15 @@ import type { PaneId } from "../types";
 import { confirm, toast, toasts, type GlyphState } from "../ui";
 import { titleOf } from "../views/registry";
 import { logsOf } from "../views/logs/sessions";
-import { forwardMeta, getForwards, openExternal, refreshForwards, setCursor as setForwardCursor, stopForward, useForwards, watchForwards } from "../views/shell/forwards";
-import { forwardHost, forwardUrl } from "../views/shell/ports";
+import { forwardMeta, forwardName, getForwards, openForward, refreshForwards, setCursor as setForwardCursor, stopForward, useForwards, watchForwards } from "../views/shell/forwards";
+import { forwardPanelRows } from "../views/shell/forward-rows";
+import { forwardHost } from "../views/shell/ports";
 import { sessionRefs } from "../views/shell/session-refs";
 import { endSession, stopSession } from "../views/shell/end";
 import { getSession, isLiveStatus, useSessions, type SessionInfo } from "../views/shell/state";
 import { sessionStartedAt, useActivity, type Finished, type LogStream } from "./activity";
 import { PanelHeader, Rows } from "./Frame";
+import { activityGroups, BUILTIN_ORDER, groupSection, layoutSections, type SectionSpec } from "./groups";
 import { headerKey, type PanelRow } from "./model";
 import { usePrefs } from "./store";
 
@@ -137,7 +139,7 @@ async function stopAllForwards(): Promise<void> {
   const ok = await confirm({
     tier: 1,
     title: `Stop ${list.length} port-forward${list.length === 1 ? "" : "s"}`,
-    items: list.map((f) => `${forwardHost(f)} -> ${f.pod}:${f.remotePort}`),
+    items: list.map((f) => `${forwardHost(f)} -> ${forwardName(f)}`),
     confirmLabel: "Stop all",
     cancelLabel: "Keep",
   });
@@ -147,6 +149,17 @@ async function stopAllForwards(): Promise<void> {
   const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
   if (failed.length > 0) toasts.error(`Could not stop ${failed.length} of ${list.length} port-forwards: ${errorText(failed[0].reason)}`);
   else toast({ kind: "ok", text: `Stopped ${list.length} port-forward${list.length === 1 ? "" : "s"}` });
+}
+
+/** x on a dev-set header in Port-forwards: stops every forward of the set (tier 0, like one forward). */
+async function stopDevSet(id: string, name: string): Promise<void> {
+  try {
+    await backend.devSetDown(id);
+    toast({ kind: "ok", text: `Stopped dev set ${name}` });
+  } catch (e) {
+    toasts.error(`Could not stop dev set ${name}: ${errorText(e)}`);
+  }
+  void refreshForwards();
 }
 
 async function stopAllSessions(live: readonly SessionInfo[]): Promise<void> {
@@ -190,6 +203,7 @@ const OP_GLYPH: Record<Operation["state"], GlyphState> = { running: "progress", 
 export default function ActivityPanel() {
   const collapsed = usePrefs((s) => s.right.collapsed);
   const forwards = useForwards((s) => s.list);
+  const devSetNames = useForwards((s) => s.devSetNames);
   const sessions = useSessions((s) => s);
   const streams = useActivity((s) => s.logs);
   const finished = useActivity((s) => s.finished);
@@ -209,6 +223,11 @@ export default function ActivityPanel() {
   const rates = useLogRates(streams, now);
   const wait = retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
   const epoch = useRecentEpoch(operations);
+  // feature groups (groups.ts): the list is fixed once the panel has mounted, so calling each
+  // group's hook here keeps the hook order stable
+  const groups = activityGroups();
+  const groupData = groups.map((g) => g.useRows());
+  const groupDeps = groupData.flatMap((d) => [d.rows, d.count, d.stopAll, d.clear]);
 
   // connection counts while the panel shows forwards (2s, the manager's own rate); nothing is
   // polled with no forward (starting one refreshes the list by itself)
@@ -216,11 +235,9 @@ export default function ActivityPanel() {
   useEffect(() => (pollForwards ? watchForwards() : undefined), [pollForwards]);
 
   const rows = useMemo(() => {
-    const out: PanelRow[] = [];
-    const section = (id: string, label: string, items: PanelRow[], extra?: Partial<PanelRow>) => {
-      const folded = collapsed[id] ?? false;
-      out.push({ key: headerKey(id), section: id, header: true, collapsed: folded, label, count: items.length, ...extra });
-      if (!folded) out.push(...items);
+    const specs: SectionSpec[] = [];
+    const section = (id: keyof typeof BUILTIN_ORDER, label: string, items: PanelRow[], extra?: Partial<PanelRow>) => {
+      specs.push({ id, label, order: BUILTIN_ORDER[id], items, extra });
     };
     const order = root ? leafIds(root) : [];
     const paneNo = (pane: PaneId): number => order.indexOf(pane) + 1;
@@ -232,25 +249,18 @@ export default function ActivityPanel() {
     section(
       "forwards",
       "Port-forwards",
-      forwards.map((f): PanelRow => {
-        const broken = f.status === "error";
-        const started = forwardMeta(f.id)?.at;
-        const facts = [`${forwardHost(f)} -> ${f.remotePort}`, `${f.connections} conn`, f.namespace];
-        if (f.context !== here) facts.push(f.context);
-        return {
-          key: `pf:${f.id}`,
-          section: "forwards",
-          label: `${f.pod}:${f.remotePort}`,
-          detail: broken ? `error${f.message ? `: ${f.message}` : ""}` : facts.join(" · "),
-          since: started,
-          glyph: broken ? "warn" : "ok",
-          activate: () => openForwardRow(f),
-          stop: () => stopForward(f),
-          copy: () => copyAddress(f),
-          open: () => openExternal(forwardUrl(f)),
-        };
+      forwardPanelRows(forwards, {
+        here,
+        devSetNames,
+        since: (f) => forwardMeta(f.id)?.at,
+        activate: openForwardRow,
+        stop: stopForward,
+        copy: copyAddress,
+        open: openForward,
+        openSet: (id) => openView({ kind: "devsets", selected: id }),
+        stopSet: stopDevSet,
       }),
-      { stopAll: forwards.length > 0 ? stopAllForwards : undefined },
+      { stopAll: forwards.length > 0 ? stopAllForwards : undefined, count: forwards.length },
     );
 
     // ── shell / attach ──
@@ -380,9 +390,13 @@ export default function ActivityPanel() {
       })),
     ].sort((a, b) => b.at - a.at);
     section("finished", "Finished", history.map((h) => h.row), { clearable: history.length > 0 });
-    return out;
-    // epoch: a finished operation crossed RECENT_MS
-  }, [collapsed, forwards, sessions, streams, finished, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, epoch]);
+
+    // ── feature groups, placed by their order; a group with no rows renders nothing ──
+    groups.forEach((g, i) => specs.push(groupSection(g, groupData[i])));
+    return layoutSections(specs, collapsed, headerKey);
+    // epoch: a finished operation crossed RECENT_MS; groupDeps: each group's rows (groups is fixed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapsed, forwards, devSetNames, sessions, streams, finished, operations, statuses, context, status, serverVersion, clusterError, retryAt, wait, watches, root, panes, rates, epoch, ...groupDeps]);
 
   return (
     <>

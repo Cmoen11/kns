@@ -8,7 +8,7 @@ import { parseCommand, suggest } from "./command/parse";
 import { commandEnv, runCommand } from "./command/run";
 import { deleteFavourite, getFav, moveFavouriteSlot, noteRecent, renameFavourite, useFav } from "./favourites/store";
 import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController, type NewPane } from "./session";
-import { actionItems, buildRows, contextItems, favouriteItems, namespaceItems, paneItems, resourceItems, undoItems, type Built, type Item } from "./sources";
+import { actionItems, buildRows, contextItems, favouriteItems, namespaceItems, paneItems, resourceItems, toolItems, undoItems, type Built, type Item } from "./sources";
 import { OBJECT_QUERY_MIN, useObjectItems } from "./objects";
 import { first, step } from "./ui/ListBox";
 import { ListOverlay } from "./ui/ListOverlay";
@@ -58,6 +58,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
       namespaces: namespaceItems(pane),
       contexts: contextItems(),
       panes: paneItems(),
+      tools: toolItems(),
       undo: undoItems(),
       recents: getFav().recents,
       env: commandEnv(),
@@ -80,7 +81,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
     if (mode === "?") return buildRows(base.keys, query, null);
     return buildRows(
       [
-        ...favouriteItems(favourites, layouts, pane, false), ...base.resources, ...base.actions, ...base.namespaces, ...base.contexts, ...base.panes,
+        ...favouriteItems(favourites, layouts, pane, false), ...base.resources, ...base.actions, ...base.namespaces, ...base.contexts, ...base.panes, ...base.tools,
         ...(query.trim().length >= OBJECT_QUERY_MIN ? objects : []),
       ],
       query,

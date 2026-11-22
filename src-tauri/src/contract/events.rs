@@ -35,7 +35,7 @@ mod tests {
                 BackendEvent::AgentActivity { client: "claude-code".into(), tool: "get_status".into(), at: "2026-11-22T10:00:00Z".into(), ok: true },
                 BackendEvent::AgentShow { client: "claude-code".into(), view: AgentShowView { view: ShowView::Devset, obj_ref: None, dev_set: Some("ds1".into()) } },
                 BackendEvent::TrapFired { trap_id: "t1".into(), bundle_id: "b1".into() },
-                BackendEvent::Mcp { status: McpStatus { on: false, port: 7099, clients: vec![], tools: vec![] } },
+                BackendEvent::Mcp { status: McpStatus { on: false, port: 7099, clients: vec![], tools: vec![], policies: vec![], error: None } },
                 BackendEvent::Journal { context: "default".into(), rows: 3 },
             ],
         );

@@ -60,10 +60,10 @@ const MIN_WIDTH: Record<string, number> = {
   "external-ip": 104, image: 160, images: 160, roles: 96, version: 96,
 };
 
-const DURATION_COLS = new Set(["age", "duration", "last seen", "first seen", "last schedule"]);
+const DURATION_COLS = new Set(["age", "duration", "last seen", "first seen", "last schedule", "lived", "died"]);
 const RATIO_COLS = new Set(["ready", "completions"]);
 const NUM_COLS = new Set(["restarts", "count", "data", "desired", "current", "up-to-date", "available", "active", "pods"]);
-const QUIET_COLS = new Set(["age", "restarts", "count", "data", "duration", "last seen", "first seen", "last schedule"]);
+const QUIET_COLS = new Set(["age", "restarts", "count", "data", "duration", "last seen", "first seen", "last schedule", "lived", "died"]);
 
 /** Per-kind tiers by lowercased column name (§12.2). Columns not listed: priority 0 -> 3, else 5. */
 const TIERS: Record<string, Record<string, number>> = {
@@ -83,7 +83,8 @@ const TIERS: Record<string, Record<string, number>> = {
   persistentvolumeclaims: { capacity: 1, age: 2, volume: 3, storageclass: 3 },
   persistentvolumes: { capacity: 1, claim: 2, age: 2, storageclass: 3, "reclaim policy": 4 },
   ingresses: { hosts: 1, class: 2, age: 2, address: 3, ports: 4 },
-  containers: { ready: 1, restarts: 2, type: 2, image: 4, ports: 4 },
+  // crash card (plan-features §3 C1): LAST next to RESTARTS, LIVED / DIED when there is room
+  containers: { ready: 1, restarts: 2, last: 2, type: 2, lived: 3, died: 3, image: 4, ports: 4 },
 };
 const FLUX_TIERS: Record<string, number> = { status: 1, revision: 2, age: 2, suspended: 3 };
 
