@@ -19,6 +19,17 @@
 .pane-frame[data-hidden] { visibility: hidden; pointer-events: none; }
 .panes[data-mode="move"] .pane-frame[data-move="target"] { outline: var(--k-ring) solid var(--k-accent); outline-offset: calc(-1 * var(--k-ring)); z-index: 1; }
 .panes[data-mode="move"] .pane-frame[data-move="source"] .pane-header { color: var(--k-text); }
+/* §3.5 drag to rearrange: the header is the handle; the drop preview is an outline, no fill */
+.pane-header { touch-action: none; }
+:root[data-pane-drag], :root[data-pane-drag] * { cursor: grabbing !important; user-select: none; }
+.panes[data-mode="drag"] .pane-frame[data-move="source"] .pane-header { color: var(--k-text); }
+.pane-drop {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  outline: var(--k-ring) solid var(--k-accent);
+  outline-offset: calc(-1 * var(--k-ring));
+}
 
 .pane {
   display: flex;

@@ -25,6 +25,7 @@ import type { PaneId, PaneState, Workspace } from "../types";
 import { faultsText, usePaneFaultsAll } from "../store/pane-status";
 import { runAction, Tabs, tip, type TabItem } from "../ui";
 import { titleOf } from "../views/registry";
+import { usePaneDrag } from "./drag";
 import { usePaneModes } from "./modes";
 import { Pane } from "./Pane";
 
@@ -202,6 +203,7 @@ export function PaneTree() {
   const zoomed = useWorkspace((ws) => ws?.zoomed ?? null);
   const geometry = useGeometry();
   const move = usePaneModes((s) => s.move);
+  const drag = usePaneDrag((s) => s);
   const order = useMemo(() => (root ? leafIds(root) : []), [root]);
   // last known rect of each pane, so a hidden pane keeps its size (a terminal must not collapse)
   const lastRects = useRef(new Map<PaneId, { x: number; y: number; w: number; h: number }>());
@@ -233,7 +235,7 @@ export function PaneTree() {
   const ids = Object.keys(panes);
   for (const id of lastRects.current.keys()) if (!panes[id]) lastRects.current.delete(id);
   return (
-    <div className="panes" ref={ref} data-mode={move ? "move" : undefined}>
+    <div className="panes" ref={ref} data-mode={move ? "move" : drag ? "drag" : undefined}>
       {ids.map((id) => {
         const rect = geometry.rects.get(id);
         if (rect) lastRects.current.set(id, rect);
@@ -250,7 +252,7 @@ export function PaneTree() {
             y={r.y}
             w={r.w}
             h={r.h}
-            move={move ? (move.target === id ? "target" : move.pane === id ? "source" : undefined) : undefined}
+            move={move ? (move.target === id ? "target" : move.pane === id ? "source" : undefined) : drag?.source === id ? "source" : undefined}
           />
         );
       })}
@@ -260,6 +262,15 @@ export function PaneTree() {
       {geometry.strips.map((s, i) => (
         <Strip key={i} strip={s} order={order} panes={panes} />
       ))}
+      {drag?.zone && (
+        // §3.5: an outline over where the pane will land, no fill; nothing moves until the drop
+        <div
+          className="pane-drop"
+          data-swap={drag.zone.edge ? undefined : ""}
+          aria-hidden="true"
+          style={{ left: drag.zone.rect.x, top: drag.zone.rect.y, width: drag.zone.rect.w, height: drag.zone.rect.h }}
+        />
+      )}
     </div>
   );
 }

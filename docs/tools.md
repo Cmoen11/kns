@@ -60,7 +60,7 @@ Every view lives in a pane. Split, zoom, move, close, and open anything beside t
 
 - **Keys:** `+` before a key opens its view beside instead of in place (`+ d` = describe to the right). `leader r` / `leader d` split, `leader z` zooms, `Mod+W` closes, `leader o` closes the others, `leader m` moves.
 - **Commands:** `:split r`, `:split d`, `:close`, `:only`.
-- **Mouse:** split, zoom and close buttons in each pane header; `Ctrl+click` on a row or a button opens beside; drag a divider to resize.
+- **Mouse:** split, zoom and close buttons in each pane header; `Ctrl+click` on a row or a button opens beside; drag a divider to resize; drag a pane header onto another pane to swap (centre) or insert beside it (edge).
 
 <a id="logs"></a>
 ### Logs
