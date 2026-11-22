@@ -12,7 +12,7 @@ import { eventsMock } from "./mock/events";
 import { fwdMock } from "./mock/fwd";
 import { logsMock } from "./mock/logs";
 import { packMock } from "./mock/pack";
-import { MOCK_CONTEXT_FLAGS, delay, mockForwards as forwards } from "./mock/shared";
+import { MOCK_CONTEXT_FLAGS, delay, mockForwards as forwards, mockState as state } from "./mock/shared";
 import type {
   ApiResource,
   Backend,
@@ -263,7 +263,6 @@ status:
 `;
 }
 
-const state = new Map<string, Json>();
 /** Settings the mock starts with: `staging` is protected, so tier-2 and read-only paths are reachable (§2.11). */
 const SEEDED: Record<string, Json> = { settings: { schema: 1, data: { contexts: MOCK_CONTEXT_FLAGS } } };
 

@@ -176,6 +176,10 @@ static LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^([ \t]*(?:-[ \t]+)?)([A-Za-z0-9_][A-Za-z0-9_.-]*)([ \t]*[:=][ \t]*)(\S[^\r\n]*)").expect("line")
 });
 
+/// `key: |` / `key: >-` opening a YAML block scalar; group 1 = indentation incl. a list dash.
+static BLOCK_OPENER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([ \t]*(?:-[ \t]+)?)([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*$").expect("block opener"));
+
 /// Values a line rule leaves alone: empty literals and YAML block openers.
 const NOT_A_VALUE: &[&str] = &["|", "|-", "|+", ">", ">-", ">+", "{}", "[]", "\"\"", "''", "~", "null"];
 
@@ -372,11 +376,56 @@ impl Redactor {
         out = self.replace("flag", &FLAG, &out, |c| {
             (is_secret_key(&c[1]) && &c[3] != MASK && !c[3].starts_with('-')).then(|| format!("--{}{}{MASK}", &c[1], &c[2]))
         });
-        self.replace("line", &LINE, &out, |c| {
+        let out = self.replace("line", &LINE, &out, |c| {
             let value = c[4].trim_end();
             (is_secret_key(&c[2]) && !value.starts_with(MASK) && !NOT_A_VALUE.contains(&value))
                 .then(|| format!("{}{}{}{MASK}", &c[1], &c[2], &c[3]))
-        })
+        });
+        self.block_scalars(&out)
+    }
+
+    /// YAML block scalars under a secret key (`password: |` followed by indented lines): every
+    /// content line becomes `MASK`, counted once per block under "line".
+    fn block_scalars(&mut self, s: &str) -> String {
+        if !s.contains(": |") && !s.contains(": >") && !s.contains(":|") && !s.contains(":>") {
+            return s.to_string();
+        }
+        let mut out = String::with_capacity(s.len());
+        // indentation of the secret key whose block is being masked, and whether it was counted
+        let mut block: Option<(usize, bool)> = None;
+        for line in s.split_inclusive('\n') {
+            let body = line.trim_end_matches(['\n', '\r']);
+            let indent = body.len() - body.trim_start().len();
+            if let Some((key_indent, counted)) = block {
+                if body.trim().is_empty() {
+                    out.push_str(line);
+                    continue;
+                }
+                if indent > key_indent {
+                    if body.trim() != MASK {
+                        if !counted {
+                            *self.by_rule.entry("line").or_default() += 1;
+                            self.count += 1;
+                            block = Some((key_indent, true));
+                        }
+                        out.push_str(&body[..indent]);
+                        out.push_str(MASK);
+                        out.push_str(&line[body.len()..]);
+                    } else {
+                        out.push_str(line);
+                    }
+                    continue;
+                }
+                block = None;
+            }
+            if let Some(c) = BLOCK_OPENER.captures(body)
+                && is_secret_key(&c[2])
+            {
+                block = Some((c[1].len(), false));
+            }
+            out.push_str(line);
+        }
+        out
     }
 
     pub fn report(&self) -> RedactionReport {

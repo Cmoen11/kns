@@ -10,6 +10,16 @@ fn scale() -> ProposalPayload {
     payloads().remove(5)
 }
 
+fn scale_in(context: &str) -> ProposalPayload {
+    match scale() {
+        ProposalPayload::Scale { mut obj_ref, replicas } => {
+            obj_ref.context = context.into();
+            ProposalPayload::Scale { obj_ref, replicas }
+        }
+        other => other,
+    }
+}
+
 fn dev_set_up(export: bool) -> ProposalPayload {
     match payloads().remove(0) {
         ProposalPayload::DevSetUp { dev_set, hash, export_env } => {
@@ -226,7 +236,7 @@ fn resolve_rules() {
 fn cancellation_and_dev_set_changes() {
     let mut s = Store::default();
     let a = s.create("a", "default", scale(), None, T0).unwrap();
-    let b = s.create("b", "staging", scale(), None, T0).unwrap();
+    let b = s.create("b", "staging", scale_in("staging"), None, T0).unwrap();
     let c = approved(&mut s, dev_set_up(false), shown());
     assert_eq!(s.cancel_where(|p| p.client == "a", "revoked", T0), vec![a.id.clone()]);
     assert_eq!(s.cancel_where(|p| p.context == "staging", "flags", T0), vec![b.id.clone()]);
@@ -284,4 +294,30 @@ async fn gate_denies_until_settings_are_loaded_and_while_policy_is_unknown() {
     assert_eq!(gate(&state, &p.id, "scale").unwrap_err().reason, "NotLoaded");
     crate::ctxflags::set(&state, Some(Default::default()));
     assert_eq!(gate(&state, &p.id, "scale").unwrap_err().reason, "PolicyDenied", "no MCP policy before H1");
+}
+
+#[test]
+fn a_step_gets_one_ticket_at_a_time() {
+    let mut s = Store::default();
+    let p = approved(&mut s, scale(), ApprovalChoices::default());
+    let first = s.gate(&p.id, "scale", LIVE.0, LIVE.1, T0).unwrap();
+    assert_eq!(s.gate(&p.id, "scale", LIVE.0, LIVE.1, T0).unwrap_err().reason, "Conflict", "no second concurrent run");
+    assert_eq!(s.finish_step(&first, Ok(json!({})), T0).unwrap().state, ProposalState::Approved);
+}
+
+#[test]
+fn a_webview_failure_ends_a_step_left_in_flight() {
+    let mut s = Store::default();
+    let p = approved(&mut s, scale(), ApprovalChoices::default());
+    let _ticket = s.gate(&p.id, "scale", LIVE.0, LIVE.1, T0).unwrap();
+    let r = s.resolve(&p.id, ProposalResolution::Done { ok: false, error: Some(BackendError::invalid("reload")) }, T0).unwrap();
+    assert_eq!(r.state, ProposalState::Failed);
+}
+
+#[test]
+fn the_payload_must_act_on_the_proposal_context() {
+    let mut s = Store::default();
+    assert_eq!(s.create("a", "staging", scale(), None, T0).unwrap_err().reason, "Invalid", "scale of a default object");
+    assert!(s.create("a", "staging", scale_in("staging"), None, T0).is_ok());
+    assert!(s.create("b", "anything", dev_set_up(false), None, T0).is_ok(), "dev-set kinds carry no context");
 }

@@ -158,6 +158,21 @@ fn denied(message: impl Into<String>) -> BackendError {
 }
 
 
+/// The context a payload acts on, when it names one (dev-set kinds take the set's context).
+pub fn payload_context(payload: &ProposalPayload) -> Option<&str> {
+    match payload {
+        ProposalPayload::Forward { context, .. } | ProposalPayload::Apply { context, .. } => Some(context),
+        ProposalPayload::Scale { obj_ref, .. }
+        | ProposalPayload::Restart { obj_ref }
+        | ProposalPayload::Delete { obj_ref }
+        | ProposalPayload::Reconcile { obj_ref, .. } => Some(&obj_ref.context),
+        ProposalPayload::DevSetUp { .. }
+        | ProposalPayload::EnvExport { .. }
+        | ProposalPayload::DevSetDelete { .. }
+        | ProposalPayload::DevSetUpdate { .. } => None,
+    }
+}
+
 const OPEN: [ProposalState; 2] = [ProposalState::Pending, ProposalState::Reviewing];
 
 struct Entry {
@@ -169,10 +184,13 @@ struct Entry {
     choices: Option<ApprovalChoices>,
     /// finished steps and the data Rust recorded for each
     done: Vec<(String, Json)>,
+    /// the step a command holds a ticket for (one ticket per step)
+    in_flight: Option<usize>,
 }
 
 impl Entry {
     fn finish(&mut self, state: ProposalState, result: ProposalResult, now: i64) {
+        self.in_flight = None;
         self.proposal.state = state;
         self.proposal.result = Some(result);
         self.proposal.resolved_at = Some(rfc3339(now));
@@ -227,6 +245,11 @@ impl Store {
     /// Creates a pending proposal. At most one waiting proposal per client and `PER_MINUTE` per minute.
     pub fn create(&mut self, client: &str, context: &str, payload: ProposalPayload, reason: Option<&str>, now: i64) -> Result<Proposal> {
         self.expire(now);
+        if let Some(own) = payload_context(&payload)
+            && own != context
+        {
+            return Err(BackendError::invalid(format!("the proposal is for context {context} but acts on {own}")));
+        }
         if self.entries.iter().any(|e| e.proposal.client == client && e.is_open()) {
             return Err(BackendError::new(429, "RateLimited", "you already have a proposal waiting for the human; call wait_proposal"));
         }
@@ -251,7 +274,7 @@ impl Store {
             result: None,
             resolved_at: None,
         };
-        self.entries.push_back(Entry { proposal: proposal.clone(), created_ms: now, expires_ms, steps, choices: None, done: Vec::new() });
+        self.entries.push_back(Entry { proposal: proposal.clone(), created_ms: now, expires_ms, steps, choices: None, done: Vec::new(), in_flight: None });
         self.trim();
         Ok(proposal)
     }
@@ -329,6 +352,7 @@ impl Store {
         e.proposal.state = ProposalState::Executing;
         e.choices = Some(choices);
         e.done.clear();
+        e.in_flight = None;
         Ok(e.proposal.clone())
     }
 
@@ -373,6 +397,9 @@ impl Store {
         if next != step {
             return Err(BackendError::new(409, "Conflict", format!("proposal {id}: the next step is \"{next}\", not \"{step}\"")));
         }
+        if e.in_flight == Some(index) {
+            return Err(BackendError::new(409, "Conflict", format!("proposal {id}: step \"{step}\" is already running")));
+        }
         let why = if flags.read_only {
             Some(format!("context {} became read-only", e.proposal.context))
         } else if policy != Some(McpPolicy::Propose) {
@@ -384,6 +411,7 @@ impl Store {
             e.finish(ProposalState::Cancelled, message(why.clone()), now);
             return Err(denied(why));
         }
+        e.in_flight = Some(index);
         Ok(GateTicket {
             proposal_id: e.proposal.id.clone(),
             step: step.to_string(),
@@ -400,9 +428,10 @@ impl Store {
     /// and ends `approved` with that step's error in `data` (§2.6 "Partial failure").
     pub fn finish_step(&mut self, ticket: &GateTicket, outcome: Result<Json>, now: i64) -> Result<Proposal> {
         let e = self.entry(&ticket.proposal_id, now)?;
-        if e.proposal.state != ProposalState::Executing || e.done.len() != ticket.index {
+        if e.proposal.state != ProposalState::Executing || e.done.len() != ticket.index || e.in_flight != Some(ticket.index) {
             return Err(conflict(&e.proposal, "executing at this step"));
         }
+        e.in_flight = None;
         match outcome {
             Ok(data) => {
                 e.done.push((ticket.step.clone(), data));
@@ -526,7 +555,9 @@ pub fn cancel(state: &AppState, id: &str, client: &str) -> Result<Proposal> {
 pub fn gate(state: &AppState, id: &str, step: &str) -> Result<GateTicket> {
     let context = get(state, id)?.context;
     let flags = ctxflags::effective(state, &context)?;
-    let result = with_store(state, |s| s.gate(id, step, flags, policy(state, &context), now_ms()));
+    // read outside the store lock: the policy has its own state (H1)
+    let policy = policy(state, &context);
+    let result = with_store(state, |s| s.gate(id, step, flags, policy, now_ms()));
     if result.is_err() {
         changed(state);
     }

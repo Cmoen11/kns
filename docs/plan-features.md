@@ -1086,6 +1086,7 @@ On rejection at 9 the agent receives the reason and stops; it never retries unch
   - **Compile check:** `tauri-plugin-dialog 2.8.4`, `tauri-plugin-opener 2.7.3` and `tauri-plugin-notification 2.8.1` are registered in `lib.rs` while `capabilities/default.json` stays core-only, and the app compiles.
   - **Source read:** Tauri resolves capabilities in `ipc/authority.rs` (`resolve_access`) only for invokes coming from the webview. Rust calls such as `app.notification()`, the `DialogExt` and `OpenerExt` traits don't go through it.
   - **Not done:** this was not checked at runtime, because the app was not started. Check it in the integration smoke: a notification from `notify::attention`, plus a webview `invoke("plugin:opener|open_url")` that must be refused.
+  - **Side finding:** `tauri-plugin-dialog` injects an init script that replaces `window.alert`/`window.confirm` with `plugin:dialog|message` calls, which the core-only capability refuses. kns uses neither, so keep it that way.
   - **Side finding:** `tauri-plugin-dialog` (rfd → comctl32 v6 `TaskDialogIndirect`) needs the Common Controls v6 manifest in **every** linked binary. Without it, test executables die at load with `STATUS_ENTRYPOINT_NOT_FOUND`. `build.rs` now embeds `windows-app-manifest.xml` (identical to tauri-build's default) into all targets, using `WindowsAttributes::new_without_app_manifest()` plus `/MANIFEST:EMBED`.
 - **Clipboard exclusion formats.**
   - **Windows:** `clipboard-win 5.4.3` has `Clipboard::new_attempts`, `raw::empty`, `raw::set_string_with(text, options::NoClear)`, `raw::register_format(name) -> Option<NonZeroU32>`, `raw::set_without_clear(format, bytes)` and `raw::get_string`. `clip.rs` uses them and compiles. It was not exercised against the real clipboard, since tests must not clobber the user's clipboard. Smoke check: the copied entry must not appear in Win+V history.
@@ -1131,6 +1132,32 @@ On rejection at 9 the agent receives the reason and stops; it never retries unch
   - **Partial failure:** a failing later step ends the proposal `approved`, with `data.<step>.error`.
   - **Reconcile with source:** a reconcile proposal has one step. The executor patches the source without `proposalId`, then the object itself with it. Rust only accepts the plain `reconcile.fluxcd.io/requestedAt` merge patch under it.
   - **Audit:** state changes are not yet written to the audit file (H1 owns `audit.rs`).
+- **Proposal gate hardening:**
+  - **One ticket per step:** `gate` marks the step in flight, so a second concurrent call gets `Conflict`. `resolve(done, ok:false)` still ends a proposal whose step was left in flight (page reload).
+  - **Context check:** `create` refuses a payload whose own context (`ref.context`, `Forward.context`, `Apply.context`) differs from the proposal's context, so the gate checks the flags of the context the command acts on.
+  - **Proposal ids** are sequential (`p1`, `p2`, …). H2 must check `client` on every agent lookup.
+- **`devSetSave(set, proposalId?)` and `devSetDelete(id, proposalId?)`:** they run the `update` and `delete` steps of `devSetUpdate` / `devSetDelete` proposals, so every proposal kind finishes through a gated command.
+- **Redactor (`redact.rs`) behaviour beyond §2.3:**
+  - camelCase keys are split (`dbPassword` → `DB_PASSWORD`).
+  - These keys are **not** secret: the bare key `key` (`secretKeyRef.key`), `publicKey`/`*_KEY_ID`, and keys ending in a reference suffix (`NAME, NAMESPACE, REF, FILE, PATH, TYPE, MODE, ENABLED, URL, URI, ENDPOINT, TTL`), so `secretName`, `PASSWORD_FILE` and `TOKEN_URL` stay visible. URL values are still caught by the userinfo and query rules.
+  - `Basic …`/`Bearer …` is masked only when the token has a digit or token punctuation.
+  - In arrays, a bare secret flag masks the next element (`["--api-key", "x"]`).
+  - YAML block scalars under a secret key (`password: |`) mask every content line (fixture `yaml-block-scalar`).
+  - Known gaps: JSON inside JSON strings is not parsed, and a `KEY` suffix over-matches (`monkey`).
+- **Agent panes are not dropped on load.** `sanitizeWorkspace` keeps `PaneState.agent`, and no package owns dropping it. A2, or H2 together with `show_in_kns`, must strip it.
+- **Mock context flags follow what the UI saved** (localStorage `kns:settings`, then memory, then the seed with `staging` protected), like ctxflags.rs. A browser with older saved settings does not get the seed.
+- **Wire tags are mixed**, as the plan specifies: `type` for `Evidence`, `BackendEvent` and `LogEvent`; `kind` for `ForwardTarget`, `ProposalPayload` and `ProposalResolution`; `by` for `ForwardOwner`, `DevSetOrigin` and `ChoiceOwner`.
+- **Provisional types** (shapes A1 chose so the stubs have final signatures; the owners refine them together with their fixtures):
+  - B-fwd: `ServiceInfo`, `ServicePort`, `ServiceKind`, `KafkaListener`, `ForwardTargetInfo`
+  - B2: `NameProxyStatus`
+  - B-dev: `EnvRow`, `Hit`, `Dependency`, `EnvReport`, `EnvExportRequest`, `EnvExportResult`, `DevSetDraft`
+  - C1: `Finding`, `Evidence`, `Diagnosis`
+  - C2: `TimelineRow`, `Trap`, `TrapOpts`, `TrapTrigger`, `JournalStatus`, `PodSeries`
+  - C3: `ReachCheck`, `ReachProbeResult`, `RelationNode`
+  - D: `FieldOwner`, `Revision`
+  - F: `DebugRequest`, `DebugPod`
+  - G: `PackRequest`, `Pack`
+  - H1: `UiState`, `McpClient`, `McpTool`, `AuditRow`, `AgentShowView`
 - **Mock save dialog.** `mockSaveDialog` resolves a fake path after 150 ms (no inline prompt view). `window.__knsMock.saveDialog("cancel")` makes the next one cancel.
 
 ---

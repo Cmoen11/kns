@@ -146,8 +146,10 @@ export interface EnvExportResult {
 
 export interface DevBackend {
   devSetsList(context?: string): Promise<DevSet[]>;
-  devSetSave(set: DevSetDraft): Promise<DevSetSaved>;
-  devSetDelete(id: string): Promise<void>;
+  /** `proposalId`: step "update" of an approved devSetUpdate proposal (Rust gates it) */
+  devSetSave(set: DevSetDraft, proposalId?: string): Promise<DevSetSaved>;
+  /** `proposalId`: step "delete" of an approved devSetDelete proposal (Rust gates it) */
+  devSetDelete(id: string, proposalId?: string): Promise<void>;
   /** `hash` = the hash of the snapshot the UI displayed; refused (NeedsApproval) when it differs */
   devSetUp(id: string, hash: string, proposalId?: string): Promise<Forward[]>;
   devSetDown(id: string): Promise<void>;

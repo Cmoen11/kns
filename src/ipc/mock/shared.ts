@@ -1,5 +1,5 @@
 // Helpers and state shared by the mock backends (src/ipc/mock.ts and src/ipc/mock/<pkg>.ts).
-import type { BackendError, Forward } from "../types";
+import type { BackendError, Forward, Json } from "../types";
 
 export const delay = <T>(v: T, ms = 60): Promise<T> => new Promise<T>((r) => setTimeout(() => r(v), ms));
 
@@ -20,6 +20,26 @@ export const mockForwards = new Map<string, Forward>();
 export const MOCK_CONTEXT_FLAGS: Record<string, { protected: boolean; readOnly: boolean }> = {
   staging: { protected: true, readOnly: false },
 };
+
+/** The mock's persisted UI state when localStorage is unavailable (src/ipc/mock.ts load/saveState). */
+export const mockState = new Map<string, Json>();
+
+/**
+ * The flags the UI last saved (`:ro`, `:protect`), like Rust's ctxflags.rs reads them from the
+ * settings file: localStorage, then the in-memory copy, then the seed.
+ */
+export function mockContextFlags(context: string): { protected: boolean; readOnly: boolean } {
+  let saved: unknown = mockState.get("settings");
+  try {
+    const raw = localStorage.getItem("kns:settings");
+    if (raw) saved = JSON.parse(raw);
+  } catch {
+    /* no localStorage (tests, private mode) */
+  }
+  const contexts = (saved as { data?: { contexts?: Record<string, { protected?: unknown; readOnly?: unknown }> } } | undefined)?.data?.contexts;
+  const f = contexts ? contexts[context] : MOCK_CONTEXT_FLAGS[context];
+  return { protected: f?.protected === true, readOnly: f?.readOnly === true };
+}
 
 /** A deterministic content hash for mock dev sets (Rust uses sha256 of canonical JSON). */
 export function mockHash(value: unknown): string {

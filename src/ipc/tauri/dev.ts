@@ -4,8 +4,8 @@ import { call } from "./call";
 
 export const devTauri: DevBackend = {
   devSetsList: (context) => call("dev_sets_list", { context }),
-  devSetSave: (set) => call("dev_set_save", { set }),
-  devSetDelete: (id) => call("dev_set_delete", { id }),
+  devSetSave: (set, proposalId) => call("dev_set_save", { set, proposalId }),
+  devSetDelete: (id, proposalId) => call("dev_set_delete", { id, proposalId }),
   devSetUp: (id, hash, proposalId) => call("dev_set_up", { id, hash, proposalId }),
   devSetDown: (id) => call("dev_set_down", { id }),
   envResolve: (objRef, container) => call("env_resolve", { objRef, container }),

@@ -63,12 +63,12 @@ pub mod cmd {
     }
 
     #[tauri::command]
-    pub async fn dev_set_save(state: tauri::State<'_, AppState>, set: DevSetDraft) -> Result<DevSetSaved> {
+    pub async fn dev_set_save(state: tauri::State<'_, AppState>, set: DevSetDraft, proposal_id: Option<String>) -> Result<DevSetSaved> {
         Err(BackendError::not_implemented("dev_set_save"))
     }
 
     #[tauri::command]
-    pub async fn dev_set_delete(state: tauri::State<'_, AppState>, id: String) -> Result<()> {
+    pub async fn dev_set_delete(state: tauri::State<'_, AppState>, id: String, proposal_id: Option<String>) -> Result<()> {
         Err(BackendError::not_implemented("dev_set_delete"))
     }
 

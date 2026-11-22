@@ -41,13 +41,18 @@ pub async fn load_state(dir: &Path, key: &str) -> Result<Json> {
 /// at a time and a save that was overtaken by a later one for the same key is dropped, so the last
 /// value asked for is the one that stays.
 pub async fn save_state(dir: &Path, key: &str, value: &Json) -> Result<()> {
+    save_state_written(dir, key, value).await.map(|_| ())
+}
+
+/// `save_state`, telling whether this value was written (false: a later save overtook it).
+pub async fn save_state_written(dir: &Path, key: &str, value: &Json) -> Result<bool> {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let target = file_for(dir, key)?;
     let bytes = serde_json::to_vec_pretty(value)?;
     let mut written = WRITTEN.lock().await;
     let newest = written.get_or_insert_default().entry(target.clone()).or_default();
     if *newest > seq {
-        return Ok(());
+        return Ok(false);
     }
     tokio::fs::create_dir_all(dir).await?;
     let tmp = target.with_extension(format!("json.{}.tmp", std::process::id()));
@@ -63,7 +68,7 @@ pub async fn save_state(dir: &Path, key: &str, value: &Json) -> Result<()> {
     match saved {
         Ok(()) => {
             *newest = seq;
-            Ok(())
+            Ok(true)
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&tmp).await;
@@ -125,9 +130,10 @@ pub mod cmd {
 
     #[tauri::command]
     pub async fn save_state(app: tauri::AppHandle, state: tauri::State<'_, crate::state::AppState>, key: String, value: Json) -> Result<()> {
-        super::save_state(&config_dir(&app)?, &key, &value).await?;
+        let written = super::save_state_written(&config_dir(&app)?, &key, &value).await?;
         // Rust reads the context flags from the settings it persists (docs/plan-features.md §5.4).
-        if key == crate::ctxflags::SETTINGS_KEY {
+        // An overtaken save wrote nothing; the newer one updates the flags itself.
+        if written && key == crate::ctxflags::SETTINGS_KEY {
             crate::ctxflags::on_settings_saved(&state, &value);
         }
         Ok(())

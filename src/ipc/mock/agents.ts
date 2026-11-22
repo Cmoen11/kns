@@ -15,7 +15,7 @@ import type {
 } from "../types";
 import { mockDevSet } from "./dev";
 import { emitMock } from "./events";
-import { MOCK_CONTEXT_FLAGS, delay, mockId, nowIso } from "./shared";
+import { delay, mockContextFlags, mockId, nowIso } from "./shared";
 
 const PENDING_MS = 10 * 60_000;
 const REVIEW_CAP_MS = 30 * 60_000;
@@ -43,12 +43,12 @@ function expire(now = Date.now()): void {
 
 /** Kinds that are tier 2 by themselves (the dialog asks to type the name). */
 function expectedTyped(p: Proposal, choices: ApprovalChoices): string | null {
-  const flags = MOCK_CONTEXT_FLAGS[p.context];
+  const flags = mockContextFlags(p.context);
   if ((choices.includeSecrets ?? []).length > 0) {
     if (p.payload.kind === "envExport") return p.payload.spec.workload.name;
     if (p.payload.kind === "devSetUp") return mockDevSet(p.payload.devSet)?.env?.workload.name ?? p.context;
   }
-  return flags?.protected ? p.context : null;
+  return flags.protected ? p.context : null;
 }
 
 function contextOf(payload: ProposalPayload, fallback: string): string {
@@ -142,8 +142,8 @@ export const agentsMock: AgentsBackend = {
     const p = get(id);
     if ("code" in p) return Promise.reject(p);
     if (p.state !== "reviewing") return reject("Conflict", `proposal is ${p.state}, not reviewing`, 409);
-    const flags = MOCK_CONTEXT_FLAGS[p.context];
-    if (flags?.readOnly) return reject("PolicyDenied", `context ${p.context} is read-only`);
+    const flags = mockContextFlags(p.context);
+    if (flags.readOnly) return reject("PolicyDenied", `context ${p.context} is read-only`);
     if (p.payload.kind === "devSetUp") {
       const set = mockDevSet(p.payload.devSet);
       if (!set || choices.shownHash !== set.hash) {

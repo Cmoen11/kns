@@ -8,6 +8,7 @@ import { mockDevSet, mockSaveDevSet } from "./dev";
 import { shouldInstallKnsMock } from "./devtools";
 import { emitMock } from "./events";
 import { mockRedact } from "./pack";
+import { mockState } from "./shared";
 
 const scaleOn = (context: string, name: string): ProposalPayload => ({
   kind: "scale",
@@ -66,6 +67,17 @@ describe("mock proposals", () => {
     await mockBackend.proposalClaim(p.id);
     await expect(mockBackend.proposalApprove(p.id, { shownHash: "stale" })).rejects.toMatchObject({ reason: "NeedsApproval" });
     expect((await mockBackend.proposalsList()).find((x) => x.id === p.id)?.state).toBe("expired");
+  });
+
+  it("reads the context flags the UI saved (read-only blocks approval)", async () => {
+    mockState.set("settings", { schema: 1, data: { contexts: { default: { protected: false, readOnly: true } } } });
+    try {
+      const p = mockPropose("agent-g", scaleOn("default", "proxy"));
+      await mockBackend.proposalClaim(p.id);
+      await expect(mockBackend.proposalApprove(p.id, {})).rejects.toMatchObject({ reason: "PolicyDenied" });
+    } finally {
+      mockState.delete("settings");
+    }
   });
 
   it("cancels a client's waiting proposals when its token is revoked", async () => {
