@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
+# H3 adds src/bin/kns-mcp.rs; `cargo run` / `tauri dev` keep starting the app
+default-run = "kns"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -34,6 +36,22 @@ base64 = "0.23"
 jiff = "0.2"
 percent-encoding = "2"
 http-body-util = "0.1"
+# feature foundation (docs/plan-features.md §2.1). rmcp 3.11 serves a tower Service (no axum in
+# its tree), so axum is our own pick.
+rmcp = { version = "3.11", features = ["server", "macros", "transport-streamable-http-server", "schemars"] }
+axum = "0.8.9"
+tower = "0.5.3"
+sha2 = "0.11"
+rand = "0.10"
+subtle = "2.6.1"
+regex = "1.13.2"
+socket2 = "0.6.5"
+ignore = "0.4.34"
+dirs = "7.0.0"
+# used from Rust only; the window gets no dialog/opener/notification permission
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
 
 # Dependencies (rustls, hyper, serde_json) are optimised in dev builds too: unoptimised TLS and
 # JSON are many times slower and make `tauri dev` misleading about speed.
@@ -47,3 +65,12 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# clip.rs: clipboard with history/cloud exclusion formats
+[target."cfg(windows)".dependencies]
+clipboard-win = "5.4.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"

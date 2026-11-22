@@ -8,6 +8,7 @@ pub mod metrics;
 pub mod mutate;
 pub mod objects;
 pub mod rbac;
+pub mod redact;
 pub mod session;
 pub mod state;
 pub mod store;
