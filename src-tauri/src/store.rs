@@ -41,13 +41,18 @@ pub async fn load_state(dir: &Path, key: &str) -> Result<Json> {
 /// at a time and a save that was overtaken by a later one for the same key is dropped, so the last
 /// value asked for is the one that stays.
 pub async fn save_state(dir: &Path, key: &str, value: &Json) -> Result<()> {
+    save_state_written(dir, key, value).await.map(|_| ())
+}
+
+/// `save_state`, telling whether this value was written (false: a later save overtook it).
+pub async fn save_state_written(dir: &Path, key: &str, value: &Json) -> Result<bool> {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     let target = file_for(dir, key)?;
     let bytes = serde_json::to_vec_pretty(value)?;
     let mut written = WRITTEN.lock().await;
     let newest = written.get_or_insert_default().entry(target.clone()).or_default();
     if *newest > seq {
-        return Ok(());
+        return Ok(false);
     }
     tokio::fs::create_dir_all(dir).await?;
     let tmp = target.with_extension(format!("json.{}.tmp", std::process::id()));
@@ -63,7 +68,7 @@ pub async fn save_state(dir: &Path, key: &str, value: &Json) -> Result<()> {
     match saved {
         Ok(()) => {
             *newest = seq;
-            Ok(())
+            Ok(true)
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&tmp).await;
@@ -88,6 +93,23 @@ mod tests {
             assert_eq!(name(bad), None, "{bad}");
         }
     }
+
+    /// The webview can never write Rust-owned files under `<dir>/rust/` (rustfiles.rs).
+    #[test]
+    fn keys_never_reach_the_rust_subdir() {
+        let dir = Path::new("cfg");
+        let keys = [
+            "rust/devsets", "rust\\devsets", "RUST/mcp", "Rust\\mcp", "../rust/x", "..\\rust\\x", "./rust/x", "rust/../rust/x",
+            "rust", "rust.", "rust/", "/rust/x", "\\rust\\x", "%2e%2e/rust", "rust%2fdevsets", "r\u{fc}st/x", "rust\0x",
+        ];
+        for key in keys {
+            if let Ok(path) = file_for(dir, key) {
+                assert_eq!(path.parent(), Some(dir), "{key}");
+                assert_ne!(path, dir.join(crate::rustfiles::SUBDIR), "{key}");
+                assert!(!path.starts_with(dir.join(crate::rustfiles::SUBDIR)), "{key}");
+            }
+        }
+    }
 }
 
 pub mod cmd {
@@ -107,7 +129,13 @@ pub mod cmd {
     }
 
     #[tauri::command]
-    pub async fn save_state(app: tauri::AppHandle, key: String, value: Json) -> Result<()> {
-        super::save_state(&config_dir(&app)?, &key, &value).await
+    pub async fn save_state(app: tauri::AppHandle, state: tauri::State<'_, crate::state::AppState>, key: String, value: Json) -> Result<()> {
+        let written = super::save_state_written(&config_dir(&app)?, &key, &value).await?;
+        // Rust reads the context flags from the settings it persists (docs/plan-features.md §5.4).
+        // An overtaken save wrote nothing; the newer one updates the flags itself.
+        if written && key == crate::ctxflags::SETTINGS_KEY {
+            crate::ctxflags::on_settings_saved(&state, &value);
+        }
+        Ok(())
     }
 }

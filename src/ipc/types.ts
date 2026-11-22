@@ -2,6 +2,22 @@
 // This file is the single source of truth. Rust mirrors it in src-tauri/src/ipc.rs
 // (serde, rename_all = "camelCase"; enums tagged with "type").
 // Change it only together with ipc.rs, tauri.ts and mock.ts.
+//
+// Feature contracts (docs/plan-features.md §2.1) live in ./contract/*.ts, one owner per file,
+// and are re-exported from here. `Backend` (end of file) is the composition of all of them.
+import type {
+  AgentsBackend,
+  DebugBackend,
+  DevBackend,
+  DiagBackend,
+  DiffBackend,
+  EventsBackend,
+  FwdBackend,
+  LogsBackend,
+  PackBackend,
+} from "./contract";
+
+export * from "./contract";
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
@@ -173,30 +189,7 @@ export interface NodeMetric {
   memAllocBytes: number;
 }
 
-// ───────────────────────── logs ─────────────────────────
-
-export interface LogQuery {
-  context: string;
-  /** one stream is opened per (pod, container) */
-  targets: { namespace: string; pod: string; container: string }[];
-  follow: boolean;
-  tailLines?: number;
-  sinceSeconds?: number;
-  previous?: boolean;
-}
-
-export interface LogLine {
-  /** RFC3339Nano timestamp from the kubelet */
-  ts: string;
-  pod: string;
-  container: string;
-  text: string;
-}
-
-export type LogEvent =
-  | { type: "lines"; lines: LogLine[] }
-  | { type: "end"; pod: string; container: string }
-  | { type: "error"; pod: string; container: string; message: string };
+// logs: LogQuery, LogLine, LogEvent live in ./contract/logs.ts (re-exported below).
 
 // ───────────────────────── exec ─────────────────────────
 
@@ -276,11 +269,11 @@ export interface ExecSession {
 }
 
 /**
- * Everything the UI can ask of the cluster layer.
+ * The base cluster layer, before the feature contracts.
  * Implementations: tauri.ts (real), mock.ts (browser dev / tests).
  * All methods reject with BackendError.
  */
-export interface Backend {
+export interface BaseBackend {
   // contexts
   listContexts(): Promise<ContextList>;
   /** Builds (or reuses) the session for a context and checks connectivity. */
@@ -298,12 +291,13 @@ export interface Backend {
   /** Pods behind a workload/service/job/node (or the pod itself). */
   podsFor(ref: ObjRef): Promise<PodRef[]>;
 
-  // mutations
-  applyYaml(context: string, yaml: string, opts?: ApplyOptions): Promise<ApplyResult>;
-  deleteObject(ref: ObjRef, opts?: DeleteOptions): Promise<void>;
-  patchObject(ref: ObjRef, patch: Json, patchType?: PatchType, subresource?: string): Promise<void>;
-  scale(ref: ObjRef, replicas: number): Promise<void>;
-  restart(ref: ObjRef): Promise<void>;
+  // mutations. `proposalId`: set only when the human executes an agent proposal; Rust then
+  // gates the call on that proposal (docs/plan-features.md §2.6). Reconcile goes through patchObject.
+  applyYaml(context: string, yaml: string, opts?: ApplyOptions, proposalId?: string): Promise<ApplyResult>;
+  deleteObject(ref: ObjRef, opts?: DeleteOptions, proposalId?: string): Promise<void>;
+  patchObject(ref: ObjRef, patch: Json, patchType?: PatchType, subresource?: string, proposalId?: string): Promise<void>;
+  scale(ref: ObjRef, replicas: number, proposalId?: string): Promise<void>;
+  restart(ref: ObjRef, proposalId?: string): Promise<void>;
   triggerCronJob(ref: ObjRef): Promise<string>;
   /** Decoded secret data: key -> utf8 string, or null when binary. */
   decodeSecret(ref: ObjRef): Promise<Record<string, string | null>>;
@@ -312,8 +306,7 @@ export interface Backend {
   podMetrics(context: string, namespace?: string): Promise<PodMetric[]>;
   nodeMetrics(context: string): Promise<NodeMetric[]>;
 
-  // streams
-  streamLogs(query: LogQuery, onEvent: (e: LogEvent) => void): Unsubscribe;
+  // streams (streamLogs: LogsBackend)
   exec(query: ExecQuery, onEvent: (e: ExecEvent) => void): Promise<ExecSession>;
 
   // port-forward
@@ -328,3 +321,19 @@ export interface Backend {
   loadState(key: string): Promise<Json>;
   saveState(key: string, value: Json): Promise<void>;
 }
+
+/**
+ * Everything the UI can ask of the backend: the base plus every feature contract.
+ * Implementations: tauri.ts (real; spreads ./tauri/<pkg>.ts), mock.ts (browser dev / tests;
+ * spreads ./mock/<pkg>.ts). All methods reject with BackendError.
+ */
+export type Backend = BaseBackend &
+  FwdBackend &
+  DevBackend &
+  DiagBackend &
+  DiffBackend &
+  LogsBackend &
+  DebugBackend &
+  PackBackend &
+  AgentsBackend &
+  EventsBackend;

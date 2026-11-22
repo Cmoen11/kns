@@ -72,6 +72,8 @@ export type FollowTarget =
   | { by: "object"; ref: ObjectRef }
   /** used in saved layouts */
   | { by: "paneSelection"; pane: PaneId };
+// E adds `| { by: "objects"; refs: ObjectRef[] }` (merged logs, plan-features §2.8) together with
+// src/views/logs/targets.ts, which narrows on this union.
 export type LogTarget = FollowTarget | { by: "selector"; namespace: string; selector: string };
 export type LogSince = "tail" | "head" | "1m" | "5m" | "15m" | "30m" | "1h";
 export interface LogsView {
@@ -94,9 +96,82 @@ export interface ShellView {
   session?: string;
 }
 export interface ToolView {
-  kind: "home" | "portforwards" | "settings" | "aliases" | "messages";
+  kind: "home" | "portforwards" | "settings" | "aliases" | "messages" | "traps" | "agents";
 }
-export type ViewState = TableView | ContainersView | DocView | LogsView | ShellView | ToolView;
+
+// ── feature view kinds (docs/plan-features.md §2.8). Registered as placeholders by A1; each
+// feature's owner replaces its placeholder with the real view. ────────────────────────────
+
+/** Tools hub entries (§2.10). The catalog (src/hub/catalog.ts) re-exports this. */
+export type ToolId =
+  // Basics (existing features)
+  | "palette" | "panes" | "logs" | "shell" | "describe-edit" | "port-forward" | "favourites" | "filter"
+  // new
+  | "why" | "crash" | "timeline" | "journal" | "trap" | "sparklines" | "reach" | "relations" | "rollout"
+  | "diff" | "owners" | "logs-merged" | "logs-structured" | "logs-patterns" | "debug" | "snippets" | "kubectl"
+  | "devsets" | "env" | "names" | "conn-string" | "mirrord" | "pack" | "mcp" | "proposals";
+
+export interface WhyView {
+  kind: "why";
+  ref: ObjectRef;
+}
+export interface TimelineView {
+  kind: "timeline";
+  ref: ObjectRef;
+  sinceMinutes: number;
+}
+export type DiffSide = { ref: ObjectRef } | { revision: { owner: ObjectRef; id: string } };
+export interface DiffView {
+  kind: "diff";
+  left: DiffSide;
+  right: DiffSide;
+  managedFields: boolean;
+  split: boolean;
+}
+export interface PatternsView {
+  kind: "patterns";
+  source: PaneId;
+  errorsOnly: boolean;
+}
+export interface EnvView {
+  kind: "env";
+  ref: ObjectRef;
+  container?: string;
+  devSet?: string;
+}
+export interface DevSetsView {
+  kind: "devsets";
+  selected?: string;
+}
+export type TextSource =
+  | { by: "pack"; refs: ObjectRef[] }
+  | { by: "bundle"; id: string }
+  | { by: "snippet"; runId: string }
+  | { by: "doc"; anchor: string };
+export interface TextView {
+  kind: "text";
+  title: string;
+  source: TextSource;
+}
+export interface RelationsView {
+  kind: "relations";
+  ref: ObjectRef;
+}
+export interface ReachView {
+  kind: "reach";
+  from: ObjectRef;
+  to: ObjectRef;
+  port?: number | string;
+}
+export interface HubView {
+  kind: "hub";
+  tool?: ToolId;
+}
+
+export type FeatureViewState =
+  | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView;
+
+export type ViewState = TableView | ContainersView | DocView | LogsView | ShellView | ToolView | FeatureViewState;
 export type ViewKind = ViewState["kind"];
 
 export interface PaneState {
@@ -109,6 +184,8 @@ export interface PaneState {
   last?: number;
   /** source null = source pane was closed */
   link?: { source: PaneId | null; follow: boolean };
+  /** set on a pane opened by an agent's `show_in_kns` (header label AGENT); never persisted */
+  agent?: string;
 }
 
 export interface Workspace {

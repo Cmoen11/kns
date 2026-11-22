@@ -1,28 +1,18 @@
 // Real backend: Tauri commands + Channels. Command names and argument names
 // must match src-tauri/src/commands/*.rs exactly (Tauri maps camelCase args to snake_case).
+// Feature contracts map in ./tauri/<pkg>.ts (one owner each) and are spread in below.
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type {
-  Backend,
-  BackendError,
-  ExecEvent,
-  ExecSession,
-  LogEvent,
-  TableEvent,
-  Unsubscribe,
-} from "./types";
-
-function toError(e: unknown): BackendError {
-  if (e && typeof e === "object" && "message" in e) return e as BackendError;
-  return { code: 0, reason: "Unknown", message: String(e) };
-}
-
-async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  try {
-    return await invoke<T>(cmd, args);
-  } catch (e) {
-    throw toError(e);
-  }
-}
+import { agentsTauri } from "./tauri/agents";
+import { call, toError } from "./tauri/call";
+import { debugTauri } from "./tauri/debug";
+import { devTauri } from "./tauri/dev";
+import { diagTauri } from "./tauri/diag";
+import { diffTauri } from "./tauri/diff";
+import { eventsTauri } from "./tauri/events";
+import { fwdTauri } from "./tauri/fwd";
+import { logsTauri } from "./tauri/logs";
+import { packTauri } from "./tauri/pack";
+import type { Backend, ExecEvent, ExecSession, TableEvent, Unsubscribe } from "./types";
 
 /** Starts a backend stream that reports through a Channel and returns its stop function. */
 function stream<E>(cmd: string, args: Record<string, unknown>, onEvent: (e: E) => void): Unsubscribe {
@@ -54,34 +44,17 @@ export const tauriBackend: Backend = {
   listEvents: (q) => call("list_events", { context: q.context, namespace: q.namespace, objRef: q.ref }),
   podsFor: (objRef) => call("pods_for", { objRef }),
 
-  applyYaml: (context, yaml, opts) => call("apply_yaml", { context, yaml, opts: opts ?? {} }),
-  deleteObject: (objRef, opts) => call("delete_object", { objRef, opts: opts ?? {} }),
-  patchObject: (objRef, patch, patchType, subresource) =>
-    call("patch_object", { objRef, patch, patchType: patchType ?? "merge", subresource }),
-  scale: (objRef, replicas) => call("scale", { objRef, replicas }),
-  restart: (objRef) => call("restart", { objRef }),
+  applyYaml: (context, yaml, opts, proposalId) => call("apply_yaml", { context, yaml, opts: opts ?? {}, proposalId }),
+  deleteObject: (objRef, opts, proposalId) => call("delete_object", { objRef, opts: opts ?? {}, proposalId }),
+  patchObject: (objRef, patch, patchType, subresource, proposalId) =>
+    call("patch_object", { objRef, patch, patchType: patchType ?? "merge", subresource, proposalId }),
+  scale: (objRef, replicas, proposalId) => call("scale", { objRef, replicas, proposalId }),
+  restart: (objRef, proposalId) => call("restart", { objRef, proposalId }),
   triggerCronJob: (objRef) => call("trigger_cron_job", { objRef }),
   decodeSecret: (objRef) => call("decode_secret", { objRef }),
 
   podMetrics: (context, namespace) => call("pod_metrics", { context, namespace }),
   nodeMetrics: (context) => call("node_metrics", { context }),
-
-  streamLogs: (query, onEvent) => {
-    const channel = new Channel<LogEvent>();
-    let stopped = false;
-    channel.onmessage = (e) => {
-      if (!stopped) onEvent(e);
-    };
-    const id = invoke<string>("stream_logs", { query, channel });
-    id.catch((e) => {
-      if (!stopped) onEvent({ type: "error", pod: "", container: "", message: toError(e).message });
-    });
-    return () => {
-      if (stopped) return;
-      stopped = true;
-      id.then((streamId) => invoke("stop_stream", { id: streamId })).catch(() => {});
-    };
-  },
 
   exec: async (query, onEvent): Promise<ExecSession> => {
     const channel = new Channel<ExecEvent>();
@@ -109,4 +82,14 @@ export const tauriBackend: Backend = {
 
   loadState: (key) => call("load_state", { key }),
   saveState: (key, value) => call("save_state", { key, value }),
+
+  ...fwdTauri,
+  ...devTauri,
+  ...diagTauri,
+  ...diffTauri,
+  ...logsTauri,
+  ...debugTauri,
+  ...packTauri,
+  ...agentsTauri,
+  ...eventsTauri,
 };

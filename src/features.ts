@@ -2,12 +2,21 @@
 // view kinds, overlays, shell items and (by importing its own small actions file) action handlers.
 // Called once from main.tsx, before the first render. Keep register() cheap: heavy code is lazy.
 import { register as ops } from "./actions/ops";
+import { register as agents } from "./agents";
+import { register as debug } from "./debug";
+import { register as dev } from "./dev";
+import { register as diag } from "./diag";
+import { register as diff } from "./diff";
+import { register as hub } from "./hub";
+import { register as pack } from "./pack";
+import { registerView } from "./views/registry";
 import { register as palette } from "./palette";
 import { register as sidepanels } from "./sidepanels";
 import { register as table } from "./table";
 import { register as doc } from "./views/doc";
 import { register as logs } from "./views/logs";
 import { register as shell } from "./views/shell";
+import { register as text } from "./views/text";
 import { register as tools } from "./views/tools";
 
 export function registerFeatures(): void {
@@ -20,4 +29,15 @@ export function registerFeatures(): void {
   ops();
   // after shell(): its bottom-row "pf" indicator is replaced by the activity count
   sidepanels();
+  // feature foundation (docs/plan-features.md §2.8): stub register()s with placeholder views
+  text();
+  dev();
+  diag();
+  diff();
+  debug();
+  pack();
+  agents();
+  hub();
+  // the logs feature (E) moves this into src/views/logs with the real patterns view
+  registerView({ kinds: ["patterns"], component: () => import("./views/Placeholder") });
 }

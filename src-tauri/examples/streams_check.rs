@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow, bail, ensure};
 use base64::Engine;
 use kns_lib::{
-    exec, forward,
+    exec,
+    forward::{self, ForwardQuery, ForwardQueryWire, LegacyForwardQuery},
     ipc::{
-        ApplyOptions, BackendError, DeleteOptions, ExecEvent, ExecQuery, FnSink, ForwardQuery, ForwardStatus, Gvr,
+        ApplyOptions, BackendError, DeleteOptions, ExecEvent, ExecQuery, FnSink, ForwardStatus, Gvr,
         Json, LogEvent, LogLine, LogQuery, LogTarget, ObjRef, Propagation,
     },
     logs, mutate, objects,
@@ -561,7 +562,8 @@ async fn check_exec(state: &AppState) -> anyhow::Result<()> {
 // ───────────────────────── port-forward ─────────────────────────
 
 fn forward_query(pod: &str, remote_port: u16, local_port: Option<u16>) -> ForwardQuery {
-    ForwardQuery { context: CTX.into(), namespace: NS.into(), pod: pod.into(), remote_port, local_port, address: None }
+    // the legacy wire shape the UI sends today: an explicit local port stays exact
+    ForwardQueryWire::Legacy(LegacyForwardQuery { context: CTX.into(), namespace: NS.into(), pod: pod.into(), remote_port, local_port, address: None }).into()
 }
 
 /// HTTP/1.0 request read to EOF: only returns when the close propagates through the tunnel.

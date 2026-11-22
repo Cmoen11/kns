@@ -1,7 +1,9 @@
 //! IPC contract: Rust mirror of `src/ipc/types.ts`. Change both together.
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::contract::*;
 
 pub type Json = serde_json::Value;
 pub type Result<T> = std::result::Result<T, BackendError>;
@@ -17,7 +19,7 @@ pub fn take_array(value: &mut Json, key: &str) -> Vec<Json> {
 
 // ───────────────────────── errors ─────────────────────────
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BackendError {
     /// HTTP status when the API server answered, else 0
     pub code: u16,
@@ -180,7 +182,7 @@ impl Gvr {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjRef {
     pub context: String,
@@ -366,7 +368,7 @@ pub enum PatchType {
     Json,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventRow {
     #[serde(rename = "type")]
@@ -417,47 +419,7 @@ pub struct NodeMetric {
     pub mem_alloc_bytes: i64,
 }
 
-// ───────────────────────── logs ─────────────────────────
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogTarget {
-    pub namespace: String,
-    pub pod: String,
-    pub container: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogQuery {
-    pub context: String,
-    pub targets: Vec<LogTarget>,
-    pub follow: bool,
-    #[serde(default)]
-    pub tail_lines: Option<i64>,
-    #[serde(default)]
-    pub since_seconds: Option<i64>,
-    #[serde(default)]
-    pub previous: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogLine {
-    pub ts: String,
-    /// Shared by every line of a target.
-    pub pod: Arc<str>,
-    pub container: Arc<str>,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum LogEvent {
-    Lines { lines: Vec<LogLine> },
-    End { pod: String, container: String },
-    Error { pod: String, container: String, message: String },
-}
+// logs: LogQuery, LogLine, LogEvent, LogTarget moved to contract/logs.rs (re-exported above).
 
 // ───────────────────────── exec ─────────────────────────
 
@@ -496,41 +458,48 @@ pub enum ExecEvent {
 }
 
 // ───────────────────────── port-forward ─────────────────────────
+// `ForwardQuery` (v2, with the legacy wire shape) lives in forward.rs until B-fwd moves both
+// types into contract/fwd.rs (docs/plan-features.md §2.4).
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ForwardQuery {
-    pub context: String,
-    pub namespace: String,
-    pub pod: String,
-    pub remote_port: u16,
-    #[serde(default)]
-    pub local_port: Option<u16>,
-    #[serde(default)]
-    pub address: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ForwardStatus {
     Active,
+    /// no ready pod behind a Service/workload target; the listener stays bound (B-fwd)
+    Waiting,
     Error,
 }
 
-#[derive(Debug, Clone, Serialize)]
+/// A running forward. A superset of the shape the UI reads today (`namespace`, `pod`, numeric
+/// `remotePort` for pod targets), so the current frontend keeps working unchanged.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Forward {
     pub id: String,
     pub context: String,
-    pub namespace: String,
+    pub target: ForwardTarget,
+    /// compat for existing readers: the resolved pod, else `<kind>/<name>`
     pub pod: String,
-    pub remote_port: u16,
+    pub namespace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_pod: Option<String>,
+    pub remote_port: PortRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_port: Option<u16>,
     pub local_port: u16,
     pub address: String,
     pub connections: u32,
     pub status: ForwardStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_set: Option<String>,
+    pub owner: ForwardOwner,
+    /// the client whose proposal started it, kept after ownership moved to the human
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<String>,
+    /// ms since epoch
+    pub started_at: i64,
 }
 
 // ───────────────────────── rbac ─────────────────────────

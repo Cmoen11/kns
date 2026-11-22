@@ -37,6 +37,46 @@ pub async fn subscribe_table(state: &AppState, query: TableQuery, sink: impl Sin
     Ok(id)
 }
 
+/// One page of a Table list, as kns shows it (MCP `list_resources`, docs/plan-features.md §2.1).
+#[derive(Debug, Clone)]
+pub struct TableRows {
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+    /// more rows exist beyond `limit`
+    pub truncated: bool,
+}
+
+/// Lists at most `limit` (1..=500) rows of a resource once, without a watch. `namespace` applies
+/// to namespaced resources only; `label_selector` is passed through.
+pub async fn list_rows(
+    state: &AppState,
+    context: &str,
+    gvr: &crate::ipc::Gvr,
+    namespace: Option<&str>,
+    label_selector: Option<&str>,
+    limit: u32,
+) -> Result<TableRows> {
+    let session = state.session(context).await?;
+    let namespaced = match session.discovery(None).await {
+        Ok(d) => d.find(gvr).is_none_or(|r| r.namespaced),
+        Err(_) => true,
+    };
+    let limit = limit.clamp(1, 500).to_string();
+    let uri = with_query(
+        &api_path(gvr, namespace.filter(|n| namespaced && !n.is_empty()), None),
+        &[("includeObject", "Metadata"), ("labelSelector", label_selector.unwrap_or_default()), ("limit", &limit)],
+    );
+    let page: Doc = session.get_as(&uri, TABLE).await?;
+    let columns = columns(&page);
+    let truncated = page.metadata.continue_.as_str().is_some_and(|c| !c.is_empty());
+    let rows = if page.is_table() {
+        page.rows.into_iter().filter_map(row_from_table).collect()
+    } else {
+        page.items.into_iter().filter_map(|o| row_from_object(o.metadata)).collect()
+    };
+    Ok(TableRows { columns, rows, truncated })
+}
+
 struct Subscription<S> {
     session: Arc<Session>,
     query: TableQuery,

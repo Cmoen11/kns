@@ -1,8 +1,10 @@
-//! Process-wide state: one session per context and the registry of running streams.
+//! Process-wide state: one session per context, the registry of running streams, and one slot
+//! per feature module (`ext`).
 use std::{
+    any::{Any, TypeId},
     collections::HashMap,
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -35,6 +37,10 @@ struct Inner {
     execs: Mutex<HashMap<String, ExecHandle>>,
     forwards: Mutex<HashMap<String, ForwardEntry>>,
     next_id: AtomicU64,
+    /// Set once in `setup`; absent in tests and examples (events then go nowhere).
+    app: OnceLock<tauri::AppHandle>,
+    /// One value per feature state type (proposals, ctxflags, ui state, dev sets, traps, MCP ...).
+    ext: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 /// Locks a std mutex, recovering the data if a holder panicked.
@@ -121,6 +127,30 @@ impl AppState {
 
     pub(crate) fn forwards(&self) -> MutexGuard<'_, HashMap<String, ForwardEntry>> {
         lock(&self.0.forwards)
+    }
+
+    /// Remembers the app handle (first call wins). Called from the Tauri `setup` hook.
+    pub fn set_app(&self, app: tauri::AppHandle) {
+        let _ = self.0.app.set(app);
+    }
+
+    pub fn app(&self) -> Option<&tauri::AppHandle> {
+        self.0.app.get()
+    }
+
+    /// The process-wide value of a feature state type, created with `Default` on first use.
+    /// Each feature module keeps its state in its own type, so `AppState` needs no field per
+    /// feature (docs/plan-features.md §2.2):
+    ///
+    /// ```ignore
+    /// #[derive(Default)] struct DevSets { sets: Mutex<Vec<DevSet>> }
+    /// let sets = state.ext::<DevSets>();
+    /// ```
+    pub fn ext<T: Any + Send + Sync + Default>(&self) -> Arc<T> {
+        let mut map = lock(&self.0.ext);
+        let slot = map.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default()));
+        // the key is the TypeId of the stored value, so the downcast cannot fail
+        slot.clone().downcast::<T>().expect("ext slot holds its own type")
     }
 }
 
