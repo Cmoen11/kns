@@ -46,10 +46,7 @@
   /* nodes: one colour for every node that is not warn or error */
   --k-node:        var(--node-kontrast);  /* status glyphs, watch glyph, empty state */
 
-  /* editor syntax, theme tokens only */
-  --k-syn-key:      var(--tekst-primaer);
-  --k-syn-string:   var(--tekst-sekundaer);
-  --k-syn-number:   var(--aksent);
+  /* editor syntax: punctuation and comments from the theme, the hues are set per mode below */
   --k-syn-punct:    var(--tekst-tertiaer);
   --k-syn-comment:  var(--forgrunn-1);
   --k-diff-add:     var(--bakgrunn-4);
@@ -109,9 +106,31 @@
 [data-rows="28"] { --k-h-row: 28px; }
 [data-mono="jetbrains"] { --k-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace; }
 
-/* Status hues: the only hardcoded colours. Same for all themes. Glyphs and words only. */
+/* Status hues: hardcoded, with the syntax hues below the only ones. Same for all themes. Glyphs and words only. */
 [data-modus="mork"] { --k-st-warn: #dfb162; --k-st-error: #ec8a80; }
 [data-modus="lys"]  { --k-st-warn: #734d00; --k-st-error: #a3342d; }
+
+/*
+ * Syntax hues [ours]: Tet has one hue per theme, too few to tell keys, strings, numbers and
+ * constants apart. One OKLCH lightness per mode (0.80 Mørk, 0.385 Lys; number 0.76 with more
+ * chroma to stand off the Lilla text), hues 252 / 150 / 302 / 200 / 338: clear of warn (78) and
+ * error (27), the pink only on rare tokens. Same for all themes; each is at least 4.5:1 on b1–b4
+ * and 3.8:1 on b5 in all six combinations. Editor text only.
+ */
+[data-modus="mork"] {
+  --k-syn-key:    #8cc2fe;   /* keys */
+  --k-syn-string: #86d396;   /* quoted, plain and block scalars */
+  --k-syn-number: #c399ff;
+  --k-syn-atom:   #4dd4db;   /* true, false, null, ~ */
+  --k-syn-meta:   #eea1d7;   /* --- ..., directives, block scalar header, anchors, aliases, tags */
+}
+[data-modus="lys"] {
+  --k-syn-key:    #00447f;
+  --k-syn-string: #005322;
+  --k-syn-number: #5a0499;
+  --k-syn-atom:   #004e52;
+  --k-syn-meta:   #6f1a5d;
+}
 
 /*
  * Row-state contract for tables, logs and documents. Feature CSS relies on these class and

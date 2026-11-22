@@ -1026,10 +1026,7 @@ mq.addEventListener('change', () => applyMode(settings));
   /* nodes: one colour for every node that is not warn or error */
   --k-node:        var(--node-kontrast);  /* status glyphs, watch glyph, empty state */
 
-  /* editor syntax, theme tokens only */
-  --k-syn-key:      var(--tekst-primaer);
-  --k-syn-string:   var(--tekst-sekundaer);
-  --k-syn-number:   var(--aksent);
+  /* editor syntax: punctuation and comments from the theme, the hues are set per mode below */
   --k-syn-punct:    var(--tekst-tertiaer);
   --k-syn-comment:  var(--forgrunn-1);
   --k-diff-add:     var(--bakgrunn-4);
@@ -1081,9 +1078,13 @@ mq.addEventListener('change', () => applyMode(settings));
   --k-font-mono:  "Geist Mono", ui-monospace, "SF Mono", Consolas, monospace;
 }
 
-/* Status hues: the only hardcoded colours. Same for all themes. Glyphs and words only. */
+/* Status hues: hardcoded, with the syntax hues below the only ones. Same for all themes. Glyphs and words only. */
 [data-modus="mork"] { --k-st-warn: #dfb162; --k-st-error: #ec8a80; }
 [data-modus="lys"]  { --k-st-warn: #734d00; --k-st-error: #a3342d; }
+
+/* Syntax hues [ours] (§13.1). Same for all themes; >= 4.5:1 on b1–b4, >= 3.8:1 on b5. Editor text only. */
+[data-modus="mork"] { --k-syn-key: #8cc2fe; --k-syn-string: #86d396; --k-syn-number: #c399ff; --k-syn-atom: #4dd4db; --k-syn-meta: #eea1d7; }
+[data-modus="lys"]  { --k-syn-key: #00447f; --k-syn-string: #005322; --k-syn-number: #5a0499; --k-syn-atom: #004e52; --k-syn-meta: #6f1a5d; }
 
 /* Row-state rule: status words lose their hue on marked and focused rows. */
 .row[data-marked] .status-word,
@@ -1475,7 +1476,10 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 - **YAML** (`y`): managed fields hidden by default.
 - **JSON** (`Y`): view only. `e` from JSON switches to YAML for editing; there is no JSON edit.
 - **Secret** (`x`): keys listed with values masked (`••••`). `Enter` reveals the value on the cursor line; `x` toggles all. Revealed values re-mask when the pane loses focus.
-- **Syntax theme:** only `--k-syn-*` tokens, so all six combinations work. Keys primary, strings secondary, numbers and booleans accent, punctuation tertiary, comments muted. No italics.
+- **Syntax theme:** only `--k-syn-*` tokens, in YAML, JSON, secrets, EDIT, REVIEW and with vim keys alike. Five hues of our own, one set per mode and the same in every theme (owner request; Tet has too few hues): keys blue (`key`), string values green (`string`; quoted, plain and block scalars), numbers violet (`number`), `true` / `false` / `null` / `~` teal (`atom`), and `---`, directives, block scalar headers, anchors, aliases and tags pink (`meta`). Punctuation is tertiary text and comments are muted, both from the theme. Describe has no grammar: its `Key:` labels use `key`, the rest is secondary text. No italics.
+  - Contrast: every hue is at least 4.5:1 on b1–b4 (editor, cursor line, diff-add, match) and 3.8:1 on b5 in all six combinations; comments are at least 3.2:1. Hues stay clear of warn and error.
+  - A search match is primary text, whatever token it covers. Removed diff lines stay muted; added lines keep their syntax colours. On the selection (b5) a token that keeps its colour is at least 3.8:1.
+  - Numbers and constants are marked from the syntax tree (plain scalars only), so a key, a comment, a quoted `"true"` or a block scalar line is never coloured as one.
 
 ### 13.2 Edit, diff and apply
 
@@ -1640,7 +1644,7 @@ There is none. The reference says animation is "ikke bestemt ennå", so the simp
 11. **No motion**, including no sliding marker on tabs, which the reference describes for Faner.
 12. **`--k-scrim` and `--k-disabled`** use `color-mix` at 60% and 50%. These are the only derived tints.
 13. **Nøytral is nearly flat.** The pane divider (`--bakgrunn-6`) is only 1.40–1.59:1 against b1 there. Pane edges are also carried by the header row and the focus line. Mapping `--k-divider` to `--forgrunn-1` is the fix if it is too faint.
-14. **Syntax highlighting** uses only text levels and the accent, so it is low in hue variety by design.
+14. **Syntax highlighting** uses five hues that are not in the reference (`--k-syn-*`, §9.2, §13.1), by owner request: text levels and the accent alone could not tell keys, strings, numbers and constants apart.
 15. **UI copy is English** in this spec; the reference's tone rules are written for Norwegian.
 
 **Against the task brief and earlier research**

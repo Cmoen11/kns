@@ -6,7 +6,7 @@ import {
 } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
 import {
-  HighlightStyle, bracketMatching, codeFolding, foldGutter, foldService, indentOnInput, indentUnit, syntaxHighlighting,
+  bracketMatching, codeFolding, foldGutter, foldService, indentOnInput, indentUnit,
 } from "@codemirror/language";
 import { unifiedMergeView } from "@codemirror/merge";
 import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
@@ -14,8 +14,8 @@ import {
   Decoration, EditorView, GutterMarker, MatchDecorator, ViewPlugin, drawSelection, gutter, highlightActiveLine,
   highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet, type ViewUpdate,
 } from "@codemirror/view";
-import { tags as t } from "@lezer/highlight";
 import type { Match } from "./search-match";
+import { syntaxColours, yamlScalars } from "./syntax";
 
 export type DocFormat = "yaml" | "describe" | "json" | "secret";
 
@@ -53,20 +53,9 @@ const theme = EditorView.theme({
   ".cm-k-errline": { textDecoration: "underline", textDecorationColor: "var(--k-text)", textDecorationThickness: "var(--k-hair)" },
   ".cm-k-errgutter": { width: "var(--k-luft-2)" },
   ".cm-k-errgutter .cm-gutterElement": { display: "flex", alignItems: "center", justifyContent: "center" },
-  ".cm-k-num": { color: "var(--k-syn-number)" },
   ".cm-k-key": { color: "var(--k-syn-key)" },
   ".cm-k-punct": { color: "var(--k-syn-punct)" },
 });
-
-// Keys primary, strings secondary, numbers and booleans accent, punctuation tertiary, comments
-// muted; no italics (§13.1).
-const highlight = HighlightStyle.define([
-  { tag: [t.propertyName, t.definition(t.propertyName), t.keyword, t.typeName, t.labelName], color: "var(--k-syn-key)" },
-  { tag: [t.string, t.content, t.special(t.string), t.attributeValue], color: "var(--k-syn-string)" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--k-syn-number)" },
-  { tag: [t.punctuation, t.separator, t.bracket, t.squareBracket, t.brace, t.operator, t.meta], color: "var(--k-syn-punct)" },
-  { tag: [t.comment, t.lineComment], color: "var(--k-syn-comment)", fontStyle: "normal" },
-]);
 
 function matcher(re: RegExp, cls: string): Extension {
   const deco = new MatchDecorator({ regexp: re, decoration: Decoration.mark({ class: cls }) });
@@ -84,8 +73,6 @@ function matcher(re: RegExp, cls: string): Extension {
   );
 }
 
-// The YAML grammar has one tag for all plain scalars, so numbers and booleans are marked here.
-const yamlScalars = matcher(/(?<=[:,[-]\s)(?:-?\d+(?:\.\d+)?|true|false|null)(?=\s*(?:[,\]}]|#.*)?$)/gm, "cm-k-num");
 // Describe has no grammar: `Key:` at the start of a line is a key, a table header is punctuation.
 const describeKeys = matcher(/^\s*[A-Za-z][\w ./()-]*?:(?=\s|$)/gm, "cm-k-key");
 const describeHeads = matcher(/^\s*[A-Z]{2,}(?:\s{2,}[A-Z]{2,})+\s*$/gm, "cm-k-punct");
@@ -237,7 +224,7 @@ export interface EditorConfig {
 }
 
 /** Shared by the main editor and the review panes. */
-export const lookAndFeel: Extension = [theme, syntaxHighlighting(highlight), EditorState.tabSize.of(2), indentUnit.of("  ")];
+export const lookAndFeel: Extension = [theme, syntaxColours, EditorState.tabSize.of(2), indentUnit.of("  ")];
 
 export function editorExtensions(cfg: EditorConfig): Extension {
   return [
