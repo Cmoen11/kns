@@ -8,6 +8,7 @@ import { neighbor } from "../store/geometry";
 import { dockPane, focusedPane, focusPane, getWorkspace, insertPane, navRects, swapPanes } from "../store/layout";
 import type { Edge } from "../store/layout-tree";
 import type { PaneId } from "../types";
+import { animateLayout } from "./animate";
 
 export interface PaneModes {
   /** MOVE mode: the pane being moved and the pane the drop keys act on */
@@ -56,8 +57,7 @@ export function moveInsert(edge: Edge): void {
   const m = paneModes.getState().move;
   end();
   if (!m) return;
-  if (m.target === m.pane) dockPane(m.pane, edge);
-  else insertPane(m.pane, m.target, edge);
+  animateLayout(() => (m.target === m.pane ? dockPane(m.pane, edge) : insertPane(m.pane, m.target, edge)));
   focusPane(m.pane);
 }
 
@@ -65,7 +65,7 @@ export function moveInsert(edge: Edge): void {
 export function moveSwap(): void {
   const m = paneModes.getState().move;
   end();
-  if (m && m.target !== m.pane) swapPanes(m.pane, m.target);
+  if (m && m.target !== m.pane) animateLayout(() => swapPanes(m.pane, m.target));
 }
 
 export const cancelMove = end;

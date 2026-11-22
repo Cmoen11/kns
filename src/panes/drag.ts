@@ -7,6 +7,7 @@ import type { Rect } from "../store/geometry";
 import { focusPane, getGeometry, insertPane, swapPanes } from "../store/layout";
 import type { Edge } from "../store/layout-tree";
 import type { PaneId } from "../types";
+import { animateLayout } from "./animate";
 import { cancelMove } from "./modes";
 
 /** §3.5: the pointer must travel this far before a press on the header becomes a drag. */
@@ -75,7 +76,7 @@ function sameZone(a: DropZone | null, b: DropZone | null): boolean {
 
 /** Commits a drop: insert on an edge of the target, or swap with it. */
 export function dropPane(source: PaneId, zone: DropZone): boolean {
-  const done = zone.edge ? insertPane(source, zone.target, zone.edge) : swapPanes(source, zone.target);
+  const done = animateLayout(() => (zone.edge ? insertPane(source, zone.target, zone.edge) : swapPanes(source, zone.target)));
   focusPane(source);
   return done;
 }

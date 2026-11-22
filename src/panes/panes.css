@@ -23,6 +23,16 @@
 .pane-header { touch-action: none; }
 :root[data-pane-drag], :root[data-pane-drag] * { cursor: grabbing !important; user-select: none; }
 .panes[data-mode="drag"] .pane-frame[data-move="source"] .pane-header { color: var(--k-text); }
+/* §16 exception: rearranging (drop, swap, move, flip) glides the panes; nothing else animates */
+.panes { --k-pane-move: 180ms cubic-bezier(0.2, 0, 0, 1); }
+.panes[data-animate] > :is(.pane-frame, .pane-divider, .pane-strip) {
+  transition: left var(--k-pane-move), top var(--k-pane-move), width var(--k-pane-move), height var(--k-pane-move);
+}
+/* the drop preview slides between zones while dragging */
+.pane-drop { transition: left 120ms ease-out, top 120ms ease-out, width 120ms ease-out, height 120ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .panes[data-animate] > *, .pane-drop { transition: none; }
+}
 .pane-drop {
   position: absolute;
   z-index: 3;
