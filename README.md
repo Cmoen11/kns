@@ -19,7 +19,13 @@ pnpm typecheck && pnpm test && pnpm build
 
 ## Status
 
-Frontend only. The state below was checked with `pnpm typecheck`, `pnpm test` (34 files, 518 tests) and `pnpm build`, and by walking the journeys of `docs/ux.md` §19 with the keyboard in a browser against the mock backend. **Nothing has been verified inside the Tauri webview, against a real cluster, or on macOS.** An action that is not built has no handler: it is absent from hints, palette, help and menus, and its key does nothing.
+Checked with `pnpm typecheck`, `pnpm test` and `pnpm build`, by walking the journeys of `docs/ux.md` §19 in a browser against the mock backend, and in the Windows release build (WebView2) against a real k3s cluster.
+
+- **Verified in the Windows app against a real cluster:** tables with metrics, sort, filter, describe, YAML, logs, shell, palette, port-forward, both side panels, row buttons and right-click menus, scale, restart, edit → review (server dry run) → conflict → rebase → apply, delete with confirm, strict CSP.
+- **Verified against the mock only:** open beside, palette object search, vim mode, most side-panel and pointer interactions.
+- **Not verified:** macOS (built unsigned in CI, never run by hand), clipboard, forbidden / reconnect states.
+
+An action that is not built has no handler: it is absent from hints, palette, help and menus, and its key does nothing.
 
 ### Built (P0)
 
@@ -33,6 +39,9 @@ Frontend only. The state below was checked with `pnpm typecheck`, `pnpm test` (3
 - **Shell and port-forwards:** xterm shell with container picker, copy mode, search, reconnect; port-forward dialog and manager.
 - **Operations:** delete with confirm tiers, kill (behind the kill switch), scale, restart, CronJob trigger and suspend, Flux reconcile (with source) and suspend/resume, undo toasts, RBAC-aware disabling, owner / node / replicasets jumps.
 - **Tool views:** home, settings, aliases, messages.
+- **Side panels:** context sidebar (contexts, namespaces, favourites) and activity panel (port-forwards, shells, log streams, operations, connection).
+- **Mouse:** pane header buttons, view toolbars, row hover bar, right-click menus, click-to-sort, mark checkboxes, clickable titlebar and hint row.
+- **Editor:** optional vim mode. **Detail views** open in a pane beside the list by default. UI zoom 85–150 % on a 1.2x base scale.
 
 ### Built (P1)
 
@@ -50,12 +59,11 @@ Frontend only. The state below was checked with `pnpm typecheck`, `pnpm test` (3
 | Keyboard scrolling in REVIEW | P0 |
 | Save to file, fit pane to table, editor replace, set image, rollback, drain, transfer, sanitize, Flux trace, used-by, layout mini-map | P1 |
 | Warp | P2 |
-| Activity panel | next round |
 
 ### Known gaps
 
-- `index.css` is 655 kB: the brand fonts are inlined as base64.
-- Clipboard actions (copy name/cell, log and doc copy, terminal copy/paste) were only seen failing in an unfocused test tab; untested in a focused window and in the webview.
-- Forbidden, error, reconnect and conflict states were not exercised: the mock backend cannot produce them.
+- Clipboard actions (copy name/cell, log and doc copy, terminal copy/paste) are untested in the webview.
+- Forbidden, error and reconnect states were not exercised: the mock backend cannot produce them.
+- No drag to move panes. macOS has no Alt+h/j/k/l pane focus.
 - Opening a forward in the browser is a pointer-only button and needs the `opener:allow-open-url` capability in `src-tauri`.
 - More detail per feature: `docs/frontend.md` §16.
