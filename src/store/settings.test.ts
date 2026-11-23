@@ -5,7 +5,7 @@ describe("sanitizeSettings", () => {
   it("returns defaults for garbage", () => {
     expect(sanitizeSettings(null)).toEqual(DEFAULT_SETTINGS);
     expect(sanitizeSettings("x")).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toMatchObject({ theme: "gronn", mode: "system", zoom: 100, rowHeight: 20, killEnabled: false });
+    expect(DEFAULT_SETTINGS).toMatchObject({ theme: "claude", mode: "system", zoom: 100, rowHeight: 20, killEnabled: false });
   });
 
   it("clamps enums and ranges and keeps valid fields", () => {

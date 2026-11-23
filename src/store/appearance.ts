@@ -5,13 +5,13 @@ import type { Mode, Settings, Theme, Zoom } from "../types";
 export type Appearance = Pick<Settings, "theme" | "mode" | "zoom" | "mono" | "rowHeight">;
 
 const BOOT_KEY = "kns:boot";
-const THEMES: readonly Theme[] = ["gronn", "lilla", "noytral"];
+const THEMES: readonly Theme[] = ["claude", "gronn", "lilla", "noytral"];
 const MODES: readonly Mode[] = ["system", "lys", "mork"];
 const ZOOMS: readonly Zoom[] = [85, 100, 110, 125, 150];
 /** 100% is 1.2x the Tet XS step: 12px UI text, 24px rows, 14px icons. 85% is close to the raw XS step. */
 export const BASE_SCALE = 1.2;
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: "gronn", mode: "system", zoom: 100, mono: "geist", rowHeight: 20 };
+export const DEFAULT_APPEARANCE: Appearance = { theme: "claude", mode: "system", zoom: 100, mono: "geist", rowHeight: 20 };
 
 const darkQuery = () => (typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null);
 

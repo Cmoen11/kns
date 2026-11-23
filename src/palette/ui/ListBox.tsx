@@ -11,6 +11,12 @@ import { segments } from "../fuzzy";
 import type { NewPane } from "../session";
 
 export const ROW_HEIGHT = 20;
+/** The row height the theme asks for (--k-h-list: 20px in the Tet themes, roomier in "claude"). */
+export function listRowHeight(): number {
+  if (typeof document === "undefined") return ROW_HEIGHT;
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--k-h-list"));
+  return v > 0 ? v : ROW_HEIGHT;
+}
 /** a rule between two groups of a menu: 2px of air (Luft), the hairline, 2px of air */
 export const SEPARATOR_HEIGHT = 5;
 
@@ -168,17 +174,18 @@ export interface ListBoxProps {
   label: string;
 }
 
-const heightOf = (row: ListRow | undefined): number => (row?.separator ? SEPARATOR_HEIGHT : ROW_HEIGHT);
 
 export function ListBox({ rows, selected, onPick, onHover, onAction, id, maxRows = 14, maxHeight, label }: ListBoxProps) {
   const scroller = useRef<HTMLDivElement>(null);
+  const rowH = listRowHeight();
+  const heightOf = (row: ListRow | undefined): number => (row?.separator ? SEPARATOR_HEIGHT : rowH);
   // rows and rules of a menu differ in height; the keys make the virtualizer measure again
   const rules = rows.reduce((n, r) => (r.separator ? n + 1 : n), 0);
-  const total = rows.length * ROW_HEIGHT - rules * (ROW_HEIGHT - SEPARATOR_HEIGHT);
+  const total = rows.length * rowH - rules * (rowH - SEPARATOR_HEIGHT);
   // whole rows when the list is cut, so the last visible row is never half a row
   // a new function only when the rows change: the virtualizer then re-reads the sizes (not on a hover)
   const itemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
-  const cap = Math.min(maxRows * ROW_HEIGHT, maxHeight === undefined ? Infinity : Math.max(ROW_HEIGHT, Math.floor(maxHeight / ROW_HEIGHT) * ROW_HEIGHT));
+  const cap = Math.min(maxRows * rowH, maxHeight === undefined ? Infinity : Math.max(rowH, Math.floor(maxHeight / rowH) * rowH));
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,

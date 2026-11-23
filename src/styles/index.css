@@ -4,4 +4,5 @@
 @import "@fontsource/geist-mono/400.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "./tokens.css";
+@import "./claude.css";
 @import "./base.css";

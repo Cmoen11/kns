@@ -91,6 +91,7 @@
   --k-h-tabstrip:    20px;
   --k-h-chip:        16px;
   --k-h-control:     32px;                /* buttons, dialog fields, palette input row */
+  --k-h-list:        20px;                /* palette, picker and menu rows (ListBox reads it) */
   --k-glyph:         var(--node-innhold-xs);   /* 8px */
   --k-glyph-quiet:   var(--node-grid-xs);      /* 4px */
   --k-ring:          2px;                 /* focus ring, cursor bar, focus line */

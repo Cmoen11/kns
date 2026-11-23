@@ -270,7 +270,7 @@ export interface Action {
   when?: string;
 }
 
-export type Theme = "gronn" | "lilla" | "noytral";
+export type Theme = "claude" | "gronn" | "lilla" | "noytral";
 export type Mode = "system" | "lys" | "mork";
 export type Zoom = 85 | 100 | 110 | 125 | 150;
 

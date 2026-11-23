@@ -9,6 +9,7 @@ import { confirm } from "../../ui";
 import type { ItemRow, ListRow } from "./list-model";
 
 const THEMES: readonly { value: Theme; label: string }[] = [
+  { value: "claude", label: "Claude" },
   { value: "gronn", label: "Grønn" },
   { value: "lilla", label: "Lilla" },
   { value: "noytral", label: "Nøytral" },

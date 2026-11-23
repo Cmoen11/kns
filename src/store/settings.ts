@@ -9,7 +9,7 @@ import { PERSIST_KEYS, persistedStore, type PersistedSlice } from "./persist";
 export const ZOOM_STEPS: readonly Zoom[] = [85, 100, 110, 125, 150];
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: "gronn",
+  theme: "claude",
   mode: "system",
   zoom: 100,
   rowHeight: 20,
@@ -60,7 +60,7 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
     }
   }
   return {
-    theme: oneOf(r.theme, ["gronn", "lilla", "noytral"] as const, d.theme),
+    theme: oneOf(r.theme, ["claude", "gronn", "lilla", "noytral"] as const, d.theme),
     mode: oneOf(r.mode, ["system", "lys", "mork"] as const, d.mode),
     zoom: oneOf(r.zoom, ZOOM_STEPS, d.zoom),
     rowHeight: oneOf(r.rowHeight, [20, 28] as const, d.rowHeight),

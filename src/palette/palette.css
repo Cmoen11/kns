@@ -40,7 +40,7 @@
 .pal-list { overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; contain: strict; }
 .pal-list-inner { position: relative; width: 100%; }
 .pal-row, .pal-group {
-  position: absolute; top: 0; left: 0; right: 0; height: 20px;
+  position: absolute; top: 0; left: 0; right: 0; height: var(--k-h-list);
   display: flex; align-items: center; gap: var(--k-luft-1);
   padding-inline: var(--k-luft-2); white-space: nowrap;
 }
