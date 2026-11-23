@@ -1,6 +1,7 @@
 // What the palette lists (docs/ux.md §6.1): resources from discovery, the actions that were
 // runnable where it was opened (with their keys), favourites, layouts, namespaces, contexts,
 // panes and live undos. Each item knows how to run itself.
+import { contextDetail } from "../store/context-label";
 import {
   crumbsOf, focusPane, getCluster, namespaceNames, openView, paneIndex, paneNamespace, paneOrder, paneView, registry, resourceFor, setNamespace,
   switchContext, tableView, toasts, type ActionId,
@@ -155,7 +156,7 @@ export function contextItems(): Item[] {
     key: `ctx:${c.name}`,
     group: "Contexts",
     label: c.name,
-    detail: `${c.cluster} / ${c.user}`,
+    detail: contextDetail(c.cluster, c.user),
     disabled: c.name === context,
     reason: c.name === context ? "current" : undefined,
     run: () => switchContext(c.name),

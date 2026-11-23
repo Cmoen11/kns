@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { favouriteSummary, treeSummary } from "../palette/favourites/model";
 import { nsSlotOf } from "../palette/favourites/slots";
 import { noteNamespaceUsed, recallFavourite, recallLayout, useFav } from "../palette/favourites/store";
+import { contextDetail } from "../store/context-label";
 import { awsSsoLogin, refreshContexts, resourceFor, switchContext, useCluster, useNamespaces } from "../store/cluster";
 import { focusedPane, paneView, setNamespace, useWorkspace } from "../store/layout";
 import { useSettings } from "../store/settings";
@@ -128,7 +129,7 @@ export default function ContextSidebar() {
             key: `ctx:${c.name}`,
             section: "contexts",
             label: c.name,
-            detail: `${c.cluster} / ${c.user}`,
+            detail: contextDetail(c.cluster, c.user),
             current,
             labels: labels.length > 0 ? labels : undefined,
             trailing: current ? STATUS_WORD[status] : undefined,

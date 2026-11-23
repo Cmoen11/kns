@@ -1,5 +1,6 @@
 // The home view (docs/ux.md §11.10): context, favourites, recent tables and every listable
 // resource in sections. An ordinary pane; at 240 wide it is the rail of §2.3.
+import { contextDetail } from "../../store/context-label";
 import { useEffect, useMemo, useState } from "react";
 import { backend, engine, getWorkspace, gvrKey, openView, registry, tableView, useConn, useDiscovery, usePaneContext, useWorkspace, type ViewProps } from "../../foundation";
 import { PERSIST_KEYS } from "../../store/persist";
@@ -51,7 +52,7 @@ export default function HomeView({ pane, focused }: ViewProps<"home">) {
     const out: ListRow[] = [];
     if (context) {
       out.push({ type: "group", key: "g:context", label: "Context" });
-      const detail = info ? `${info.cluster} / ${info.user} · ${info.serverVersion}` : "connecting";
+      const detail = info ? `${contextDetail(info.cluster, info.user)} · ${info.serverVersion}` : "connecting";
       out.push({
         type: "item",
         key: "context",

@@ -1,5 +1,6 @@
 // Titlebar (docs/ux.md §2.4): 32px, a drag region except for its controls. Window controls stay
 // native: on macOS the traffic lights overlay the left 78px; on Windows the OS caption is used.
+import { contextDetail } from "../store/context-label";
 import { useSyncExternalStore } from "react";
 import { registry, type ActionId } from "../actions";
 import { isTauri } from "../ipc";
@@ -97,8 +98,8 @@ export function Titlebar() {
           </span>
         )}
         {cluster && (
-          <span className="titlebar-cluster t-ui" data-tauri-drag-region>
-            {cluster} / {user}
+          <span className="titlebar-cluster t-ui" data-tauri-drag-region title={`${cluster} / ${user}`}>
+            {contextDetail(cluster, user ?? "")}
           </span>
         )}
         {info?.serverVersion && (

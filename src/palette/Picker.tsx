@@ -1,5 +1,6 @@
 // The namespace picker (docs/ux.md §8.1) and the context picker (§8.2, §8.3): the palette's list
 // component, 400 wide, with their own keys (pin a namespace slot, toggle a protected context).
+import { contextDetail } from "../store/context-label";
 import { useEffect, useMemo, useState } from "react";
 import { LAYERS } from "../actions";
 import {
@@ -153,7 +154,7 @@ function ContextPicker({ paneOnly }: { paneOnly: boolean }) {
         value: name,
         row: {
           key: name, label: name, positions, current: name === active, slot: "",
-          detail: c ? `${c.cluster} / ${c.user}` : undefined,
+          detail: c ? contextDetail(c.cluster, c.user) : undefined,
           labels: labels.length > 0 ? labels : undefined,
           tag: name === active ? STATUS_WORD[status] : undefined,
         },

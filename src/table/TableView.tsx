@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Json, Row, TableQuery } from "../ipc/types";
 import type { Filter, Sort } from "../types";
 import {
-  backend, isFluxGroup, gvrKey, patchView, tableKey, tables, toObjRef, useConn, usePaneContext, useResource, useTable,
+  backend, flash, isFluxGroup, gvrKey, patchView, setNamespace, useCluster, tableKey, tables, toObjRef, useConn, usePaneContext, useResource, useTable,
   type ViewOf, type ViewProps,
 } from "../foundation";
 import { containerRows, CONTAINER_COLUMNS } from "./containers";
@@ -41,6 +41,16 @@ function ResourceTable({ pane, view, focused, visible }: ViewProps<"table">) {
   );
   const snap = useTable(query, { live: visible, pane });
   const key = query ? tableKey(query) : "";
+
+  // listing across all namespaces is forbidden (RBAC only grants one): fall back to the
+  // kubeconfig context's namespace, as kubectl would use it
+  const ownNamespace = useCluster((s) => s.contexts.find((c) => c.name === context)?.namespace);
+  const allForbidden = namespaced && view.namespace === "*" && snap.state === "forbidden";
+  useEffect(() => {
+    if (!allForbidden || !ownNamespace) return;
+    setNamespace(ownNamespace, pane);
+    flash(`Listing ${resource} in all namespaces is forbidden: showing ${ownNamespace}`, "warn");
+  }, [allForbidden, ownNamespace, pane, resource]);
 
   // changed cells (§9.4). Declared after useTable: the subscription exists once its effect ran.
   useEffect(() => {
