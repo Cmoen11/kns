@@ -10,7 +10,7 @@ import { deleteFavourite, getFav, moveFavouriteSlot, noteRecent, renameFavourite
 import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController, type NewPane } from "./session";
 import { actionItems, buildRows, contextItems, favouriteItems, namespaceItems, paneItems, resourceItems, toolItems, undoItems, type Built, type Item } from "./sources";
 import { OBJECT_QUERY_MIN, useObjectItems } from "./objects";
-import { first, step } from "./ui/ListBox";
+import { first, step, type RowAction } from "./ui/ListBox";
 import { ListOverlay } from "./ui/ListOverlay";
 
 export interface PaletteProps {
@@ -30,6 +30,11 @@ const EMPTY: Record<Mode, string> = {
   "'": "No matching favourite",
   "?": "No matching key",
 };
+
+const FAV_ACTIONS: readonly RowAction[] = [
+  { id: "rename", icon: "edit", label: "Rename" },
+  { id: "delete", icon: "delete", label: "Delete" },
+];
 
 export default function Palette({ props }: OverlayProps<PaletteProps | undefined>) {
   // plus what was typed while this (lazy) component was on its way
@@ -76,7 +81,10 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
         items: lines.map((l): Item => ({ key: `cmd:${l}`, group: "Commands", label: l, run: () => undefined })),
       };
     }
-    if (mode === "'") return buildRows(favouriteItems(favourites, layouts, pane, true), query, null);
+    if (mode === "'") {
+      const b = buildRows(favouriteItems(favourites, layouts, pane, true), query, null);
+      return { items: b.items, rows: b.rows.map((r, i) => (b.items[i]?.fav ? { ...r, actions: FAV_ACTIONS } : r)) };
+    }
     if (mode === ">") return buildRows([...base.actions, ...base.undo], query, base.recents, "Actions");
     if (mode === "?") return buildRows(base.keys, query, null);
     return buildRows(
@@ -137,6 +145,11 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
   }
 
   const fav = mode === "'" && selected >= 0 ? items[selected]?.fav : undefined;
+  const askDelete = (f: NonNullable<Item["fav"]>) => {
+    void confirm({ tier: 1, title: `Delete ${f.kind === "view" ? "favourite" : "layout"}`, body: `${f.name} is removed. This cannot be undone.`, confirmLabel: "Delete" }).then((ok) => {
+      if (ok) deleteFavourite(f.kind, f.id);
+    });
+  };
   const controller: ListController = {
     down: () => {
       setSel(step(rows, selected, 1));
@@ -154,11 +167,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
     extra: fav
       ? {
           rename: () => setRename(fav),
-          delete: () => {
-            void confirm({ tier: 1, title: `Delete ${fav.kind === "view" ? "favourite" : "layout"}`, body: `${fav.name} is removed. This cannot be undone.`, confirmLabel: "Delete" }).then((ok) => {
-              if (ok) deleteFavourite(fav.kind, fav.id);
-            });
-          },
+          delete: () => askDelete(fav),
           slotUp: () => moveFavouriteSlot(fav.kind, fav.id, -1),
           slotDown: () => moveFavouriteSlot(fav.kind, fav.id, 1),
         }
@@ -187,6 +196,27 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
         }
       }}
       onHover={setSel}
+      onAction={(i, action) => {
+        const f = items[i]?.fav;
+        if (!f) return;
+        if (action === "rename") setRename(f);
+        else if (action === "delete") askDelete(f);
+      }}
+      footer={
+        mode === "'" && (
+          <>
+            <span>
+              <Keys action="picker.rename" /> rename
+            </span>
+            <span>
+              <Keys action="picker.moveSlotUp" /> <Keys action="picker.moveSlotDown" /> slot
+            </span>
+            <span>
+              <Keys action="picker.delete" /> delete
+            </span>
+          </>
+        )
+      }
       error={error}
       empty={
         mode === "'" && query.trim() === "" ? (

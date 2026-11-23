@@ -6,7 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useCallback, useEffect, useRef, type MouseEvent } from "react";
 import { pointerMoved } from "./hover";
 import type { Binding } from "../../types";
-import { KeyChip, tip } from "../../ui";
+import { Icon, KeyChip, tip, type IconName } from "../../ui";
 import { segments } from "../fuzzy";
 import type { NewPane } from "../session";
 
@@ -40,6 +40,14 @@ export interface ListRow {
   disabled?: boolean;
   /** why it is disabled */
   reason?: string;
+  /** icon buttons at the right of the selected row (the favourites picker's rename, delete) */
+  actions?: readonly RowAction[];
+}
+
+export interface RowAction {
+  id: string;
+  icon: IconName;
+  label: string;
 }
 
 /** The next selectable row from `from` in direction `delta`; stays put at the ends. */
@@ -58,9 +66,10 @@ interface RowProps {
   selected: boolean;
   id: string;
   onPick: (index: number, newPane: NewPane) => void;
+  onAction?: (index: number, action: string) => void;
 }
 
-const Row = memo(function Row({ row, index, top, selected, id, onPick }: RowProps) {
+const Row = memo(function Row({ row, index, top, selected, id, onPick, onAction }: RowProps) {
   const style = { transform: `translateY(${top}px)` };
   if (row.separator) return <div className="pal-sep" style={style} role="separator" />;
   if (row.group) {
@@ -113,6 +122,27 @@ const Row = memo(function Row({ row, index, top, selected, id, onPick }: RowProp
         </span>
       )}
       {row.bindings && row.bindings.length > 0 && <KeyChip binding={row.bindings[0] as Binding} disabled={row.disabled} />}
+      {selected &&
+        onAction &&
+        row.actions?.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className="pal-act"
+            data-action={a.id}
+            aria-label={a.label}
+            tabIndex={-1}
+            {...tip(a.label)}
+            // the input keeps focus: the keys of the picker keep working after a click
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAction(index, a.id);
+            }}
+          >
+            <Icon name={a.icon} />
+          </button>
+        ))}
     </div>
   );
 });
@@ -127,6 +157,8 @@ export interface ListBoxProps {
    * under a resting pointer (arrow keys) never takes the selection back.
    */
   onHover?: (index: number) => void;
+  /** a button of `ListRow.actions` was clicked */
+  onAction?: (index: number, action: string) => void;
   /** id prefix for aria-activedescendant */
   id: string;
   /** rows visible before the list scrolls (§11.6: 14) */
@@ -138,7 +170,7 @@ export interface ListBoxProps {
 
 const heightOf = (row: ListRow | undefined): number => (row?.separator ? SEPARATOR_HEIGHT : ROW_HEIGHT);
 
-export function ListBox({ rows, selected, onPick, onHover, id, maxRows = 14, maxHeight, label }: ListBoxProps) {
+export function ListBox({ rows, selected, onPick, onHover, onAction, id, maxRows = 14, maxHeight, label }: ListBoxProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // rows and rules of a menu differ in height; the keys make the virtualizer measure again
   const rules = rows.reduce((n, r) => (r.separator ? n + 1 : n), 0);
@@ -179,7 +211,7 @@ export function ListBox({ rows, selected, onPick, onHover, id, maxRows = 14, max
     >
       <div className="pal-list-inner" style={{ height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((v) => (
-          <Row key={rows[v.index].key} row={rows[v.index]} index={v.index} top={v.start} selected={v.index === selected} id={`${id}-${v.index}`} onPick={onPick} />
+          <Row key={rows[v.index].key} row={rows[v.index]} index={v.index} top={v.start} selected={v.index === selected} id={`${id}-${v.index}`} onPick={onPick} onAction={onAction} />
         ))}
       </div>
     </div>

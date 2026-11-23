@@ -20,6 +20,10 @@ export interface ListOverlayProps {
   onPick: (index: number, newPane: NewPane) => void;
   /** the pointer moved onto a row (ListBox.onHover) */
   onHover?: (index: number) => void;
+  /** a button of `ListRow.actions` was clicked */
+  onAction?: (index: number, action: string) => void;
+  /** a hint line under the list: the keys of the selected row */
+  footer?: ReactNode;
   /** shown with the error glyph under the input */
   error?: string | null;
   /** shown when there are no rows: a line, with the keys that fix it where there are any */
@@ -28,7 +32,7 @@ export interface ListOverlayProps {
   children?: ReactNode;
 }
 
-export function ListOverlay({ label, size, text, onText, ghost, rows, selected, onPick, onHover, error, empty, children }: ListOverlayProps) {
+export function ListOverlay({ label, size, text, onText, ghost, rows, selected, onPick, onHover, onAction, footer, error, empty, children }: ListOverlayProps) {
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const pick = useRef(onPick);
@@ -37,6 +41,9 @@ export function ListOverlay({ label, size, text, onText, ghost, rows, selected, 
   const hover = useRef(onHover);
   hover.current = onHover;
   const stableHover = useCallback((i: number) => hover.current?.(i), []);
+  const act = useRef(onAction);
+  act.current = onAction;
+  const stableAction = useCallback((i: number, a: string) => act.current?.(i, a), []);
 
   useEffect(() => {
     const el = input.current;
@@ -93,11 +100,12 @@ export function ListOverlay({ label, size, text, onText, ghost, rows, selected, 
         )}
         {rows.length > 0 ? (
           <div id={`${id}-list`}>
-            <ListBox rows={rows} selected={selected} onPick={stablePick} onHover={stableHover} id={`${id}-row`} label={label} />
+            <ListBox rows={rows} selected={selected} onPick={stablePick} onHover={stableHover} onAction={onAction ? stableAction : undefined} id={`${id}-row`} label={label} />
           </div>
         ) : (
           empty && <div className="pal-empty t-row">{empty}</div>
         )}
+        {rows.length > 0 && footer && <div className="pal-empty pal-footer t-ui">{footer}</div>}
       </div>
       {children}
     </div>

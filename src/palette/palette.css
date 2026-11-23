@@ -56,6 +56,15 @@
   background: var(--k-row-focus); box-shadow: inset var(--k-ring) 0 0 var(--k-accent);
 }
 .pal-row[data-disabled] > :not(.pal-reason) { opacity: 0.5; }
+/* row buttons (favourites: rename, delete): on the selected row only, 16px hit area */
+.pal-act {
+  flex: none; width: 16px; height: 16px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; color: var(--k-text-3); cursor: default;
+}
+.pal-act:hover { color: var(--k-text); background: var(--k-row-focus); }
+.pal-act[data-action="delete"]:hover { color: var(--k-danger, var(--k-text)); }
+/* the hint line under a list: a hairline above, keys between the words */
+.pal-footer { border-top: var(--k-hair) solid var(--k-line); gap: var(--k-luft-2); }
 
 /* the gutter sits inside the 12px inset: accent bar 2 + square 8 + 2 */
 .pal-gutter { position: absolute; left: var(--k-luft-05); top: var(--k-luft-1); width: var(--k-glyph); height: var(--k-glyph); }
