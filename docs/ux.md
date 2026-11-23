@@ -129,7 +129,7 @@ Legend: `===` focus line (2px `--aksent`), `|` at row start is the cursor bar, `
 
 ### 2.4 Titlebar (32px, `--k-bg-app`)
 
-- **macOS:** native traffic lights, overlay title bar, 78px reserved on the left [verify].
+- **macOS:** native traffic lights, overlay title bar (`src-tauri/tauri.macos.conf.json`: `titleBarStyle: Overlay`, hidden title, lights centred in the 32px row), 78px reserved on the left [verify].
 - **Windows:** native caption buttons and Win11 snap layouts, 138px reserved on the right. Tauri's overlay style is macOS-only, so the route is a plugin or native hit-testing [verify].
 - **Windows fallback:** if neither works, the standard OS title bar is used and the 32px row stays where it is as an ordinary app bar with no drag region and no reserved 138px. Nothing moves into the bottom row. The cost is the OS title bar height (about 31px), which is two table rows.
 - Everything non-interactive is a drag region. Padding-inline 8, group gap 12, item gap 6.
@@ -488,7 +488,7 @@ A **live session** is a running shell or attach, or an EDIT buffer with unsaved 
 4. **AltGr is checked first.** If `event.getModifierState('AltGraph')` is true, the event is text. It is never matched against a chord. It goes to the focused input, editor or terminal, and in NORMAL its character can match a single-key binding (`[` `]`). On Windows, if the AltGraph state is not reported, `ctrlKey && altKey` with a printable `key` is treated the same way [verify in WebView2]. No default uses Ctrl+Alt on Windows.
 5. **Exact modifier sets.** A chord matches only when the pressed modifiers equal the declared ones (Shift on symbols aside). `Alt+8` needs Alt alone; `Ctrl+8` needs Ctrl alone. So AltGr+8, which arrives as Ctrl+Alt+Digit8, matches neither even if rule 4 fails.
 6. **Left Alt only.** On layouts with AltGr, the right Alt key is AltGr and can never trigger `Alt+…` chords. The help overlay says so.
-7. On macOS, Option plus a printable key produces a character. Defaults with ⌥ use only arrows, Enter or digits.
+7. On macOS, Option plus a printable key produces a character. Defaults with ⌥ use only arrows, Enter or digits, plus one exception: ⌥ with the physical keys H, J, K, L (`event.code`) is the chord `Alt+H/J/K/L` (pane focus, as on Windows), never the character (˙ ∆ ˚ ¬).
 8. `Ctrl/⌘`+letter matches the lowercase `event.key`, falling back to `event.code` for non-Latin layouts.
 9. Modifier+digit (`Ctrl/⌘+1..9`, `Alt+0..9`, `⌥⌘0..9`) matches `event.code` Digit0..9 under rule 5. This is the one exception to rule 1 and is evaluated before rule 10.
 10. `Ctrl/⌘` with `+` also accepts `=`, but only when `event.code` is not a digit key. `Ctrl+Shift+0` on a Norwegian layout (which produces `=`) therefore matches nothing; `Ctrl/⌘+Shift+digit` is unbound.
@@ -527,7 +527,7 @@ A **live session** is a running shell or attach, or an EDIT buffer with unsaved 
 
 Consequences: close is leader `x`, palette is `Ctrl+Shift+P` or leader `p`, namespace picker is leader `n`.
 
-**TERM, macOS.** Every `⌘` chord belongs to the app. `Ctrl`+key goes to the shell.
+**TERM, macOS.** Every `⌘` chord belongs to the app, and so does `⌥h/j/k/l` (pane focus). `Ctrl`+key goes to the shell.
 
 **Norwegian characters.** `[ ] { } | \ @ $` need AltGr on Windows and Option on macOS.
 - xterm.js runs with `macOptionIsMeta: false`. Option composes characters; there is no Meta key by default, and `Esc` works as the Meta prefix. A setting can turn Option-as-Meta on for users with another layout [ours].
@@ -620,7 +620,7 @@ Consequences: close is leader `x`, palette is `Ctrl+Shift+P` or leader `p`, name
 | open.newPaneRight | `Ctrl+Enter` | `⌘Enter` | table, palette, pickers, `:` input | none |
 | open.newPaneDown | `Alt+Enter` | `⌥Enter` | table, palette, pickers, `:` input | none |
 | pane.splitRight / splitDown | leader `r` / `d`; `:split r\|d` | same | leader | none |
-| pane.focusLeft/Down/Up/Right | `Alt+←↓↑→`; leader `h j k l` or arrows | `⌥⌘←↓↑→`; same leader keys | global | none |
+| pane.focusLeft/Down/Up/Right | `Alt+←↓↑→`, `Alt+h j k l`; leader `h j k l` or arrows | `⌥⌘←↓↑→`, `⌥h j k l`; same leader keys | global | none |
 | pane.next / previous | `Tab` / `Shift+Tab`; `F6` / `Shift+F6` | same | Tab: pane normal; F6: global | none |
 | pane.last | leader, leader | same | leader | none |
 | pane.focusN | leader `1`..`9` | same | leader (also picks a folded or zoomed-out pane) | none |

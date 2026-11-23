@@ -154,6 +154,16 @@ describe("normalizeEvent: macOS", () => {
     expect(mac({ key: "ArrowLeft", alt: true, meta: true })?.chord).toBe("Alt+Cmd+Left");
   });
 
+  it("reads Option+h/j/k/l by physical key as Alt chords (pane focus)", () => {
+    expect(mac({ key: "˙", code: "KeyH", alt: true })).toEqual({ chord: "Alt+H", bare: "Alt+H", typing: false, altGr: false });
+    expect(mac({ key: "∆", code: "KeyJ", alt: true })?.chord).toBe("Alt+J");
+    expect(mac({ key: "˚", code: "KeyK", alt: true })?.chord).toBe("Alt+K");
+    expect(mac({ key: "¬", code: "KeyL", alt: true })?.chord).toBe("Alt+L");
+    expect(mac({ key: "Ó", code: "KeyH", alt: true, shift: true })?.chord).toBe("Alt+Shift+H");
+    // other Option letters still type their character
+    expect(mac({ key: "∫", code: "KeyB", alt: true })?.altGr).toBe(true);
+  });
+
   it("does not treat Ctrl+Alt as AltGr", () => {
     expect(mac({ key: "ArrowUp", ctrl: true, alt: true })?.chord).toBe("Ctrl+Alt+Up");
   });

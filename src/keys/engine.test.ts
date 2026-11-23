@@ -257,6 +257,16 @@ describe("terminal scope (§5.3)", () => {
     expect(t.engine.handle(k("Ctrl+C"))).toBe("pass");
     expect(t.engine.handle(k("Ctrl+K"))).toBe("pass");
   });
+
+  it("macOS: Option+h/j/k/l moves pane focus, from a shell pane too", () => {
+    const t = setup("mac");
+    t.build(["pane.focusLeft", "pane.focusRight"]);
+    expect(t.engine.handle(k("Alt+H"))).toBe("consumed");
+    t.engine.setBaseScopes(viewScopes({ kind: "shell", live: true }), { mode: "TERM" });
+    expect(t.engine.handle(k("Alt+L"))).toBe("consumed");
+    expect(t.engine.handle(k("Alt+B"))).toBe("pass");
+    expect(t.ids()).toEqual(["pane.focusLeft", "pane.focusRight"]);
+  });
 });
 
 describe("sticky modes capture every key", () => {

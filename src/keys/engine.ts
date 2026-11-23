@@ -98,8 +98,9 @@ const INPUT_SOFT: ReadonlySet<Chord> = new Set([
 
 // §5.3 TERM on Windows: "the app owns exactly this list". Alt+H/J/K/L is pane focus (the chord
 // of Alt+h): without it a shell pane could not be left the vim way. Unbinding it gives it back to the shell.
+// macOS keeps the same Option+h/j/k/l (chord.ts reads them by physical key).
 const TERM_KEEPS_WIN = /^(?:Ctrl\+Shift\+(?:[A-Z]|Enter|Space)|Ctrl\+[1-9]|Ctrl\+,|Alt\+(?:Shift\+)?(?:Left|Right|Up|Down)|Alt\+[HJKL]|Alt\+[0-9]|Alt\+Enter|F1|F5|F6|Shift\+F6|Shift\+PgUp|Shift\+PgDn|Shift\+F10|Ctrl\+Insert|Shift\+Insert)$/;
-const TERM_KEEPS_MAC = /^(?:F1|F5|F6|Shift\+F6|Shift\+F10)$/;
+const TERM_KEEPS_MAC = /^(?:Alt\+[HJKL]|F1|F5|F6|Shift\+F6|Shift\+F10)$/;
 
 export interface Engine {
   /** Feeds one keydown. */

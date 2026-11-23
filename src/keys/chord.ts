@@ -155,6 +155,9 @@ export interface Stroke {
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock", "ScrollLock", "Fn", "OS", "Hyper", "Super"]);
 const DIGIT_CODE = /^(?:Digit|Numpad)([0-9])$/;
 const LETTER_CODE = /^Key([A-Z])$/;
+// macOS Option + these physical keys is a chord (Alt+H…), not the character it would type (˙ ∆ ˚ ¬):
+// pane focus the vim way, as Alt+h/j/k/l on Windows. Matched by event.code, so any layout works.
+const MAC_OPTION_CHORD_CODE = /^Key([HJKL])$/;
 
 function chordFrom(e: KeyEventLike, ctrl: boolean, alt: boolean, meta: boolean): Chord | null {
   const shift = e.shiftKey;
@@ -199,6 +202,11 @@ export function normalizeEvent(e: KeyEventLike, platform: Platform): Stroke | nu
     (platform === "win" && e.ctrlKey && e.altKey && !e.metaKey && isSingleChar(e.key));
   // rule 7: on macOS Option + a printable key produces a character
   const option = platform === "mac" && e.altKey && !e.ctrlKey && !e.metaKey && printable;
+  const optionChord = option && !e.getModifierState?.("AltGraph") ? MAC_OPTION_CHORD_CODE.exec(e.code) : null;
+  if (optionChord) {
+    const chord = build({ ctrl: false, alt: true, shift: e.shiftKey, cmd: false, key: optionChord[1] });
+    return { chord, bare: chord, typing: false, altGr: false };
+  }
   if (altGraph || option) {
     if (!printable) return null;
     return { chord: e.key, bare: e.key, typing: true, altGr: true };
