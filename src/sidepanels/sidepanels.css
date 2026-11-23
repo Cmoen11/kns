@@ -163,3 +163,19 @@
 .side-row[data-tone="warn"] { box-shadow: inset var(--k-ring) 0 0 var(--k-st-warn); }
 .side-row[data-tone="error"]:not([data-focus]) .side-detail { color: var(--k-st-error); }
 .side-row[data-tone="warn"]:not([data-focus]) .side-detail { color: var(--k-st-warn); }
+
+/* sign in (aws sso login): a text button on a context row that has an AWS profile */
+.side-login {
+  flex: none;
+  padding: 0 var(--k-luft-1, 6px);
+  margin-right: var(--k-luft-05, 4px);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--k-text-muted, inherit);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.side-login:hover:not(:disabled) { color: var(--k-text, inherit); }
+.side-login:disabled { opacity: 0.6; cursor: progress; }

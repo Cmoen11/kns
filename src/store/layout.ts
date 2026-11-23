@@ -216,10 +216,11 @@ export function useGeometry(): Geometry {
 // ── context ────────────────────────────────────────────────────────────────
 
 /** Makes `context` the window's workspace, creating the first-run layout when it has none (§3.6, §8.2). */
-export function setLayoutContext(context: string, width = typeof window === "undefined" ? 1440 : window.innerWidth): void {
+/** `namespace`: the kubeconfig context's own, for a workspace that does not exist yet. */
+export function setLayoutContext(context: string, width = typeof window === "undefined" ? 1440 : window.innerWidth, namespace?: string): void {
   layoutStore.setState((s) => {
     if (s.current === context && s.workspaces[context]) return s;
-    const ws = s.workspaces[context] ?? W.defaultWorkspace(context, width, newId);
+    const ws = s.workspaces[context] ?? W.defaultWorkspace(context, width, newId, namespace);
     return { ...s, current: context, workspaces: { ...s.workspaces, [context]: ws } };
   });
 }

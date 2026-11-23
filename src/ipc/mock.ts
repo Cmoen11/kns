@@ -32,7 +32,7 @@ import type {
 
 const CONTEXTS = [
   { name: "default", cluster: "k3s-home", user: "admin", namespace: "default" },
-  { name: "staging", cluster: "k3s-staging", user: "dev" },
+  { name: "staging", cluster: "k3s-staging", user: "dev", awsProfile: "sso-dev-eks" },
 ];
 
 const NAMESPACES = ["default", "kube-system", "flux-system", "shop", "support", "games", "kafka", "payments"];
@@ -321,6 +321,7 @@ export const mockBackend: Backend = {
   listContexts: () => delay({ contexts: CONTEXTS, current: "default", files: ["~/.kube/config"] }),
   connect: (context) =>
     delay({ context, cluster: CONTEXTS.find((c) => c.name === context)?.cluster ?? context, user: "admin", server: "https://127.0.0.1:6443", serverVersion: "v1.35.10+k3s1", hasMetrics: true }),
+  awsSsoLogin: () => delay(undefined, 1500),
   discover: () => delay(RESOURCES),
 
   subscribeTable: (query, onEvent) => {

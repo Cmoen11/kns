@@ -44,6 +44,8 @@ export interface ContextInfo {
   cluster: string;
   user: string;
   namespace?: string;
+  /** the AWS profile its credential plugin signs in with: `aws sso login` can renew it */
+  awsProfile?: string;
 }
 
 export interface ContextList {
@@ -255,6 +257,8 @@ export interface BaseBackend {
   listContexts(): Promise<ContextList>;
   /** Builds (or reuses) the session for a context and checks connectivity. */
   connect(context: string): Promise<ClusterInfo>;
+  /** Runs `aws sso login` for the context's AWS profile (the CLI opens the browser) and resolves when it is done. */
+  awsSsoLogin(context: string): Promise<void>;
   discover(context: string): Promise<ApiResource[]>;
 
   // tables

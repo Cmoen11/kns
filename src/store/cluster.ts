@@ -11,6 +11,7 @@ import { setActiveContext } from "./settings";
 import { initTables, tables, useTable, type Lease } from "./tables";
 import { CORE_NAMESPACES } from "./workspace";
 import { confirm } from "../ui/confirm";
+import { toasts } from "../ui/toast";
 
 export type ConnectionStatus = "idle" | "connecting" | "connected" | "offline";
 
@@ -41,13 +42,15 @@ export interface ClusterState extends ContextConn {
   context: string | null;
   /** every context this session connected or is connecting, by name */
   conns: Readonly<Record<string, ContextConn>>;
+  /** the context an `aws sso login` is running for */
+  signingIn: string | null;
 }
 
 const NO_ALIASES = buildAliases([]);
 const IDLE: ContextConn = { status: "idle", info: null, error: null, retryAt: null, resources: [], discovered: false, aliases: NO_ALIASES };
 
 export const clusterStore = createStore<ClusterState>(() => ({
-  ...IDLE, contexts: [], files: [], context: null, conns: {},
+  ...IDLE, contexts: [], files: [], context: null, conns: {}, signingIn: null,
 }));
 
 /** Narrow selector: useCluster((s) => s.contexts). For a pane's connection use useConn. */
@@ -170,7 +173,7 @@ function releaseUnused(): void {
 function activate(context: string): void {
   const s = clusterStore.getState();
   clusterStore.setState({ context, ...connOf(context, s) });
-  setLayoutContext(context);
+  setLayoutContext(context, undefined, s.contexts.find((c) => c.name === context)?.namespace);
   setActiveContext(focusedContext() || context);
   const c = connOf(context);
   if (c.status !== "connected" && c.status !== "connecting") {
@@ -237,6 +240,24 @@ export function reconnect(): void {
   for (const c of all) {
     runtime(c).attempt = 0;
     void connect(c);
+  }
+}
+
+/**
+ * `aws sso login` for a context (the AWS CLI opens the browser). Afterwards the window's context
+ * connects at once instead of waiting for its backoff.
+ */
+export async function awsSsoLogin(context: string): Promise<void> {
+  if (clusterStore.getState().signingIn) return;
+  clusterStore.setState({ signingIn: context });
+  try {
+    await backend.awsSsoLogin(context);
+    toasts.show({ kind: "ok", text: `Signed in for ${context}` });
+    if (clusterStore.getState().context === context) reconnect();
+  } catch (e) {
+    toasts.error(asError(e).message);
+  } finally {
+    clusterStore.setState({ signingIn: null });
   }
 }
 

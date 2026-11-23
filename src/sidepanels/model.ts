@@ -37,6 +37,9 @@ export interface PanelRow {
   /** headers: a tooltip on the trailing text (cleaned text) */
   trailingTip?: string;
 
+  /** context sidebar: signs in for this context (`aws sso login`); the row shows a button */
+  login?: { run: () => unknown; busy: boolean; hint: string };
+
   // ── what the keys do on it ──
   /** Enter / click */
   activate?: () => unknown;

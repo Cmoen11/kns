@@ -36,6 +36,7 @@ function stream<E>(cmd: string, args: Record<string, unknown>, onEvent: (e: E) =
 export const tauriBackend: Backend = {
   listContexts: () => call("list_contexts"),
   connect: (context) => call("connect", { context }),
+  awsSsoLogin: (context) => call("aws_sso_login", { context }),
   discover: (context) => call("discover", { context }),
 
   subscribeTable: (query, onEvent) => stream<TableEvent>("subscribe_table", { query }, onEvent),

@@ -102,15 +102,15 @@ export function newWorkspace(context: string, views: readonly ViewState[], ids: 
   return { schema: 1, context, root, panes, focused: order[0], zoomed: null, mru: [...order], closed: [], dirty: false };
 }
 
-/** First-run layout by window width (§3.6), namespace `*` everywhere. */
-export function defaultWorkspace(context: string, width: number, ids: IdGen): Workspace {
-  const pods = tableView(CORE_PODS);
-  const events = tableView(CORE_EVENTS, "*", { faultsOnly: true });
+/** First-run layout by window width (§3.6): the kubeconfig context's namespace, else `*`, everywhere. */
+export function defaultWorkspace(context: string, width: number, ids: IdGen, namespace: string | "*" = "*"): Workspace {
+  const pods = tableView(CORE_PODS, namespace);
+  const events = tableView(CORE_EVENTS, namespace, { faultsOnly: true });
   if (width < 1600) return newWorkspace(context, [pods], ids);
   if (width <= 2600) return newWorkspace(context, [pods, events], ids);
   const rail = 240 / width;
   const col = (1 - rail) / 3;
-  const ws = newWorkspace(context, [{ kind: "home" }, pods, tableView(FLUX_KUSTOMIZATIONS), events], ids, [rail, col, col, col]);
+  const ws = newWorkspace(context, [{ kind: "home" }, pods, tableView(FLUX_KUSTOMIZATIONS, namespace), events], ids, [rail, col, col, col]);
   const first = leafIds(ws.root)[1];
   return { ...ws, focused: first, mru: [first, ...ws.mru.filter((p) => p !== first)] };
 }

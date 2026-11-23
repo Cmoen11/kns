@@ -209,6 +209,9 @@ pub struct ContextInfo {
     pub user: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// the AWS profile its exec plugin signs in with: the context can `aws sso login`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aws_profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

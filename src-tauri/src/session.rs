@@ -62,7 +62,7 @@ fn kubeconfig_paths() -> Vec<PathBuf> {
 }
 
 /// Merged kubeconfig (first file wins, like kubectl) and the files that were read.
-async fn load_kubeconfig() -> Result<(Kubeconfig, Vec<String>)> {
+pub(crate) async fn load_kubeconfig() -> Result<(Kubeconfig, Vec<String>)> {
     let read = || -> Result<(Kubeconfig, Vec<String>)> {
         let mut merged: Option<Kubeconfig> = None;
         let mut files = Vec::new();
@@ -95,6 +95,7 @@ pub async fn list_contexts() -> Result<ContextList> {
                 cluster: ctx.map(|x| x.cluster.clone()).unwrap_or_default(),
                 user: ctx.and_then(|x| x.user.clone()).unwrap_or_default(),
                 namespace: ctx.and_then(|x| x.namespace.clone()).filter(|n| !n.is_empty()),
+                aws_profile: crate::awslogin::context_profile(&kubeconfig, &c.name),
             }
         })
         .collect();

@@ -301,6 +301,22 @@ const Row = memo(function Row({ side, row, index, focus }: RowProps) {
             </span>
           ))}
           <span className="side-fill" />
+          {row.login && (
+            <button
+              type="button"
+              className="side-login t-ui"
+              tabIndex={-1}
+              disabled={row.login.busy}
+              {...tip(row.login.hint)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                void row.login?.run();
+              }}
+            >
+              {row.login.busy ? "signing in…" : "sign in"}
+            </button>
+          )}
           {row.health !== undefined && <NsBadge ns={row.health} />}
           {/* age and buttons share one cell: the buttons replace the age on hover, nothing shifts */}
           <span className="side-end">

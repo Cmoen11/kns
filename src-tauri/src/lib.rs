@@ -1,4 +1,5 @@
 // base
+pub mod awslogin;
 pub mod contract;
 pub mod discovery;
 pub mod exec;
@@ -66,6 +67,23 @@ pub fn run() {
         std::env::set_var("KUBE_RS_UNSTABLE_CREATE_NO_WINDOW", "1");
     }
 
+    // A GUI app on macOS starts with a minimal PATH (no Homebrew), so kubeconfig exec plugins such as
+    // `aws eks get-token` fail with "No such file or directory". Add the usual install directories.
+    // SAFETY: nothing else runs yet; no other thread can be reading the environment.
+    #[cfg(unix)]
+    unsafe {
+        let mut path: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+        for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/aws-cli"] {
+            let extra = std::path::PathBuf::from(extra);
+            if !path.contains(&extra) {
+                path.push(extra);
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(path) {
+            std::env::set_var("PATH", joined);
+        }
+    }
+
     let state = state::AppState::default();
     let streams = state.clone();
     let setup_state = state.clone();
@@ -122,6 +140,7 @@ pub fn run() {
             // base
             session::cmd::list_contexts,
             session::cmd::connect,
+            awslogin::cmd::aws_sso_login,
             discovery::cmd::discover,
             table::cmd::subscribe_table,
             state::cmd::stop_stream,
