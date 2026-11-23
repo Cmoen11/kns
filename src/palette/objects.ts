@@ -3,7 +3,7 @@
 // all namespaces (server-side tables, one snapshot each) and drops the streams when it closes.
 import { useEffect, useState } from "react";
 import { backend } from "../ipc";
-import { getCluster, openView, tableView } from "../foundation";
+import { openView, paneContext, tableView } from "../foundation";
 import { resolveResource } from "../store/cluster";
 import type { PaneId } from "../types";
 import type { Item } from "./sources";
@@ -20,13 +20,14 @@ export const OBJECT_QUERY_MIN = 2;
 export function useObjectItems(pane: PaneId | null): Item[] {
   const [items, setItems] = useState<Item[]>([]);
   useEffect(() => {
-    const context = getCluster().context;
+    // the pane's context (§8.3): objects found here open in that pane
+    const context = paneContext(pane ?? undefined);
     if (!context) return;
     const byKind = new Map<string, Item[]>();
     const stops: (() => void)[] = [];
     const seen = new Set<string>();
     for (const name of OBJECT_KINDS) {
-      const r = resolveResource(name);
+      const r = resolveResource(name, context);
       if (!r) continue;
       const id = `${r.gvr.group}/${r.gvr.resource}`;
       if (seen.has(id)) continue;

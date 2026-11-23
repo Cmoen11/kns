@@ -1,7 +1,7 @@
 // Flows of feature F: debug container, debug copy, snippets, copy as kubectl, mirrord. Eager but
 // light: dialogs are lazy overlays, the shell opens through src/views/shell/open.ts.
 import {
-  backend, CORE_PODS, currentContext, engine, flash, focusedPane, openView, paneView, showOverlay, toast, toasts, toObjRef,
+  backend, CORE_PODS, focusedContext, engine, flash, focusedPane, openView, paneView, showOverlay, toast, toasts, toObjRef,
 } from "../foundation";
 import type { DebugPod, Json, ObjRef } from "../ipc/types";
 import { access } from "../actions/ops/access";
@@ -34,7 +34,7 @@ export function podTarget(): Target | null {
 export function podPermitted(verb: string, subresource?: string): true | string {
   const t = podTarget();
   if (!t) return "select a pod first";
-  const context = currentContext();
+  const context = focusedContext();
   if (!context) return true;
   const allowed = access.check({ context, verb, group: "", version: "v1", resource: "pods", subresource, namespace: t.ref.namespace });
   return allowed === false ? `forbidden: cannot ${verb} pods${subresource ? `/${subresource}` : ""}${t.ref.namespace ? ` in ${t.ref.namespace}` : ""}` : true;
@@ -51,7 +51,7 @@ const lastByRow = new Map<string, LastAction>();
 const rowKey = (context: string, r: ObjectRef): string => `${context}|${r.gvr.group}/${r.gvr.resource}|${r.namespace ?? ""}|${r.name}`;
 
 export function noteLastAction(action: string, target: Target, extra: KubeExtra = {}): void {
-  const context = currentContext();
+  const context = focusedContext();
   if (!context || !KUBECTL_TEMPLATES[action]) return;
   const key = rowKey(context, target.ref);
   lastByRow.delete(key);
@@ -97,7 +97,7 @@ async function copy(text: string, what: string): Promise<void> {
 
 /** `:kubectl`: the cursor row's last action as kubectl, else the focused view's command. */
 export async function copyKubectl(): Promise<void> {
-  const context = currentContext();
+  const context = focusedContext();
   const pane = focusedPane();
   if (!context || !pane) return;
   const view = paneView(pane);
@@ -117,7 +117,7 @@ export async function copyKubectl(): Promise<void> {
 
 /** `:mirrord [cmd…]`: copies the mirrord command for the pod under the cursor; never runs it. */
 export async function copyMirrord(args: readonly string[]): Promise<void> {
-  const context = currentContext();
+  const context = focusedContext();
   const t = podTarget();
   if (!context || !t) {
     flash("select a pod first", "warn");
@@ -195,7 +195,7 @@ function podInfo(pod: Json | null): PodInfo {
 
 /** `B` / `:debug [copy]`. */
 export async function debugFlow(copyMode: boolean, newPane: "right" | "down" | null, images: readonly string[]): Promise<void> {
-  const context = currentContext();
+  const context = focusedContext();
   const t = podTarget();
   if (!context || !t) {
     flash("select a pod first", "warn");
@@ -255,8 +255,8 @@ export async function debugFlow(copyMode: boolean, newPane: "right" | "down" | n
 
 /** Activity row: a shell in the debug container, or in the copy's shell container. */
 export function openDebugShell(p: DebugPod): void {
-  if (p.context !== currentContext()) {
-    flash(`${p.name} is in context ${p.context}`, "warn");
+  if (p.context !== focusedContext()) {
+    flash(`${p.name} is in context ${p.context}: focus a pane in it first`, "warn");
     return;
   }
   void openShell("shell", { ref: { gvr: CORE_PODS, namespace: p.namespace, name: p.name }, container: p.container }, null);
@@ -347,7 +347,7 @@ export async function snippetFlow(args: readonly string[], newPane: "right" | "d
     else flash(findSnippet([], cmd.id) ? `${cmd.id} is built in` : `no snippet ${cmd.id}`, "warn");
     return;
   }
-  const context = currentContext();
+  const context = focusedContext();
   const pane = focusedPane();
   const t = pane ? selectionTarget(pane) : null;
   if (!context || !t) {

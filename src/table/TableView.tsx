@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Json, Row, TableQuery } from "../ipc/types";
 import type { Filter, Sort } from "../types";
 import {
-  backend, isFluxGroup, gvrKey, patchView, tableKey, tables, toObjRef, useCluster, useResource, useTable,
+  backend, isFluxGroup, gvrKey, patchView, tableKey, tables, toObjRef, useConn, usePaneContext, useResource, useTable,
   type ViewOf, type ViewProps,
 } from "../foundation";
 import { containerRows, CONTAINER_COLUMNS } from "./containers";
@@ -25,9 +25,9 @@ function scopeKey(view: ViewOf<"table">): string {
 
 function ResourceTable({ pane, view, focused, visible }: ViewProps<"table">) {
   const [model] = useState(() => new TableModel(pane));
-  const context = useCluster((s) => s.context);
-  const hasMetrics = useCluster((s) => s.info?.hasMetrics ?? false);
-  const res = useResource(view.gvr);
+  const context = usePaneContext(pane);
+  const hasMetrics = useConn(context, (c) => c.info?.hasMetrics ?? false);
+  const res = useResource(view.gvr, context);
   const namespaced = res?.namespaced ?? true;
   const resource = view.gvr.resource;
   const namespace = namespaced && view.namespace !== "*" ? view.namespace : undefined;
@@ -114,7 +114,7 @@ const NO_FILTERS: readonly Filter[] = [];
 
 function ContainersTable({ pane, view, focused, visible }: ViewProps<"containers">) {
   const [model] = useState(() => new TableModel(pane));
-  const context = useCluster((s) => s.context);
+  const context = usePaneContext(pane);
   const pod = view.pod;
   const [data, setData] = useState<{ rows: readonly Row[]; synced: boolean; error?: string }>({ rows: NO_ROWS, synced: false });
   const [filters, setFilters] = useState<readonly Filter[]>(NO_FILTERS);

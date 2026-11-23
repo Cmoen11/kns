@@ -6,8 +6,7 @@
 import { useSyncExternalStore } from "react";
 import { backend } from "../../ipc";
 // direct store imports (not foundation): the pane header imports this file
-import { currentContext } from "../../store/cluster";
-import { openView } from "../../store/layout";
+import { openView, paneContext } from "../../store/layout";
 import { sameRef } from "../../store/selection";
 import type { ObjectRef, PaneId, ViewState } from "../../types";
 import { cleanUntrusted } from "../../ui/untrusted";
@@ -52,7 +51,8 @@ export const draftLabel = (label?: string): string => {
  */
 export async function openDraft(ref: ObjectRef, text: string, opts: OpenDraftOptions = {}): Promise<PaneId | null> {
   if (isSecretRef(ref)) throw new Error("an agent draft cannot target a Secret");
-  const context = currentContext();
+  // the draft pane opens beside its source, in the source's context (§8.3)
+  const context = paneContext(opts.pane);
   if (!context) throw new Error("not connected");
   // the draft store's format ({ text, at }); awaited, so the editor finds it when it loads
   await backend.saveState(draftKey(context, ref), { text, at: Date.now() });

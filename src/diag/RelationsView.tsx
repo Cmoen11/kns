@@ -5,7 +5,7 @@
 // as text only (statuses come cleaned and redacted from Rust).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RelationNode } from "../ipc/types";
-import { backend, currentContext, EmptyState, flash, Glyph, Icon, keepFocus, openView, PaneSlot, tip, toObjRef, useCluster, type ViewProps } from "../foundation";
+import { backend, openInContext, paneContext, usePaneContext, EmptyState, Glyph, Icon, keepFocus, PaneSlot, tip, toObjRef, type ViewProps } from "../foundation";
 import { cleanUntrusted } from "../ui/untrusted";
 import { invalidateC3 } from "./c3-actions";
 import { relationsControllers, type RelationsController } from "./c3-controller";
@@ -19,7 +19,7 @@ import "./c3.css";
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ok"; root: RelationNode; at: number };
 
 export default function RelationsView({ pane, view, focused }: ViewProps<"relations">) {
-  const context = useCluster((s) => s.context);
+  const context = usePaneContext(pane);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [cursorKey, setCursorKey] = useState("");
@@ -58,8 +58,8 @@ export default function RelationsView({ pane, view, focused }: ViewProps<"relati
     const open = (newPane: NewPane) => {
       const r = cur();
       if (!r) return;
-      if (r.node.ref.context && r.node.ref.context !== currentContext()) return flash("that object is in another context", "warn");
-      openView({ kind: "doc", ref: toObjectRef(r.node), format: "describe", mode: "view", managedFields: false, wrap: false }, { pane, newPane });
+      const doc = { kind: "doc", ref: toObjectRef(r.node), format: "describe", mode: "view", managedFields: false, wrap: false } as const;
+      openInContext(doc, r.node.ref.context || paneContext(pane), { pane, newPane });
     };
     const c: RelationsController = {
       move: (d) => select(state.current.curIndex + d),

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Diagnosis } from "../ipc/types";
 import {
-  backend, currentContext, EmptyState, flash, Glyph, Icon, keepFocus, openView, PaneSlot, resolveResource, runAction, tip, toast, toasts, toObjRef, useCluster,
+  backend, openInContext, usePaneContext, EmptyState, flash, Glyph, Icon, keepFocus, openView, PaneSlot, resolveResource, runAction, tip, toast, toasts, toObjRef,
   type ViewProps,
 } from "../foundation";
 import { cleanUntrusted } from "../ui/untrusted";
@@ -42,7 +42,7 @@ function rowTarget(row: WhyRow | undefined, diag: Diagnosis | null): { view: Par
 const SEV_GLYPH = { error: "error", warn: "warn", info: "unknown" } as const;
 
 export default function WhyView({ pane, view, focused }: ViewProps<"why">) {
-  const context = useCluster((s) => s.context);
+  const context = usePaneContext(pane);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [cursor, setCursor] = useState(0);
   const [epoch, setEpoch] = useState(0);
@@ -83,11 +83,8 @@ export default function WhyView({ pane, view, focused }: ViewProps<"why">) {
         flash(t, "warn");
         return;
       }
-      if (t.context !== currentContext()) {
-        flash(`that object is in context ${t.context}`, "warn");
-        return;
-      }
-      openView(t.view, { pane, newPane });
+      // an object of another context opens beside, in that context (§8.3)
+      openInContext(t.view, t.context, { pane, newPane });
     },
     [rows, diag, pane],
   );

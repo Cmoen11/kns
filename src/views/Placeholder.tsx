@@ -2,7 +2,7 @@
 // a table placeholder reads live rows through the shared tables store and publishes a selection.
 import { useEffect, useMemo } from "react";
 import { PaneSlot } from "../panes/slots";
-import { useCluster } from "../store/cluster";
+import { usePaneContext } from "../store/layout";
 import { setSelection } from "../store/selection";
 import { useTable } from "../store/tables";
 import type { TableQuery } from "../ipc/types";
@@ -12,7 +12,7 @@ import type { ViewOf, ViewProps } from "./registry";
 const SHOWN = 40;
 
 function TablePlaceholder({ pane, view, visible }: ViewProps<"table">) {
-  const context = useCluster((s) => s.context);
+  const context = usePaneContext(pane);
   const query = useMemo<TableQuery | null>(
     () => (context ? { context, gvr: view.gvr, namespace: view.namespace === "*" ? undefined : view.namespace } : null),
     [context, view.gvr, view.namespace],

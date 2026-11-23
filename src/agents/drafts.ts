@@ -7,7 +7,7 @@
 // - A declined agent draft is not later offered as the human's own: every agent draft is recorded
 //   (key, text, pane). When its pane stops editing the object, or after a reload, the stored draft
 //   is removed if it still holds the agent's text unchanged. A draft the human edited is theirs.
-import { backend, currentContext, layoutStore, paneState } from "../foundation";
+import { backend, focusedContext, layoutStore, paneState } from "../foundation";
 import type { Proposal } from "../ipc/types";
 import type { ObjectRef } from "../types";
 import { currentView } from "../store/workspace";
@@ -100,8 +100,8 @@ export async function draftBlockedReason(p: Proposal): Promise<string | null> {
   const ref = refOf(p);
   if (!ref) return "only an apply can be opened as a draft";
   if (isSecretRef(ref)) return "A Secret cannot be opened as an agent draft; approve or reject it.";
-  const context = currentContext();
-  if (context !== p.context) return `Switch kns to ${p.context} to open it as a draft.`;
+  const context = focusedContext();
+  if (context !== p.context) return `Focus a pane in ${p.context} to open it as a draft.`;
   for (const key of await keysOf(context, ref)) {
     const kept = await loadDraft(key);
     if (kept && !marks.some((m) => m.key === key && m.text === kept.text)) {

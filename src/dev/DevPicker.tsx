@@ -3,7 +3,7 @@
 // F2 edits. Its keys are the list.* and picker.dev* actions (LAYERS.pickerDev), not listeners.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LAYERS } from "../actions";
-import { closeOverlay, currentContext, openView, useScopeLayer, type OverlayProps } from "../foundation";
+import { closeOverlay, focusedContext, openView, useScopeLayer, type OverlayProps } from "../foundation";
 import { useOverlaySession, type NewPane } from "../palette/session";
 import { ListBox, type ListRow } from "../palette/ui/ListBox";
 import "../palette/palette.css";
@@ -20,7 +20,7 @@ export default function DevPicker(_: OverlayProps<unknown>) {
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
-  const here = currentContext();
+  const here = focusedContext();
 
   const shown = useMemo(() => {
     const q = text.trim().toLowerCase();

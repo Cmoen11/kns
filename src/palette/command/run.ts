@@ -1,7 +1,7 @@
 // Runs a parsed `:` command against the live app (docs/ux.md §6.2). The grammar itself is in
 // parse.ts; this file only wires it to the registry, discovery and the pane API.
 import {
-  currentContext, engine, focusedPane, getCluster, namespaceNames, openView, paneNamespace, registry, resolveResource, switchContext, tableView,
+  connOf, engine, ensureConnected, focusedPane, getCluster, paneContext, namespaceNames, openView, paneNamespace, registry, resolveResource, tableView,
   type ActionId,
 } from "../../foundation";
 import type { PaneId } from "../../types";
@@ -67,13 +67,14 @@ export function commandEnv(): CompleteEnv {
 }
 
 function waitForDiscovery(context: string, timeoutMs = 15000): Promise<boolean> {
+  ensureConnected(context);
   return new Promise((resolve) => {
-    const ok = () => getCluster().context === context && getCluster().discovered;
+    const ok = () => connOf(context).discovered;
     if (ok()) return resolve(true);
     const started = Date.now();
     const tick = () => {
       if (ok()) resolve(true);
-      else if (Date.now() - started > timeoutMs || getCluster().context !== context) resolve(false);
+      else if (Date.now() - started > timeoutMs || connOf(context).status === "offline") resolve(false);
       else setTimeout(tick, 100);
     };
     tick();
@@ -81,21 +82,22 @@ function waitForDiscovery(context: string, timeoutMs = 15000): Promise<boolean> 
 }
 
 async function openResource(cmd: Extract<Command, { type: "resource" }>, pane: PaneId | undefined, newPane: NewPane): Promise<string | null> {
-  let target = pane;
-  if (cmd.context && cmd.context !== currentContext()) {
+  const target = pane ?? focusedPane() ?? undefined;
+  const here = paneContext(target);
+  let context = here;
+  if (cmd.context && cmd.context !== here) {
     if (!getCluster().contexts.some((c) => c.name === cmd.context)) return `no context "${cmd.context}"`;
-    // §6.2: `@ctx` switches the whole window, then opens in the focused pane there
-    if (!(await switchContext(cmd.context))) return null;
+    // §8.3: `@ctx` scopes to the pane: in place the pane restarts in that context, with `+` /
+    // Ctrl/⌘+Enter a new pane opens there. `:ctx` switches the whole window.
     if (!(await waitForDiscovery(cmd.context))) return `${cmd.context}: discovery did not finish`;
-    target = focusedPane() ?? undefined;
-    newPane = null;
+    context = cmd.context;
   }
-  const res = resolveResource(cmd.alias);
-  if (!res) return `unknown resource "${cmd.alias}"`;
+  const res = resolveResource(cmd.alias, context);
+  if (!res) return `unknown resource "${cmd.alias}"${context !== here ? ` in ${context}` : ""}`;
   // without an argument the pane keeps its namespace, as in k9s
   const namespace = !res.namespaced ? "*" : (cmd.namespace ?? paneNamespace(target) ?? "*");
-  if (res.namespaced && cmd.namespace) noteNamespaceUsed(cmd.namespace);
-  openView(tableView(res.gvr, namespace, { filters: cmd.filters }), { pane: target, newPane });
+  if (res.namespaced && cmd.namespace) noteNamespaceUsed(cmd.namespace, context);
+  openView(tableView(res.gvr, namespace, { filters: cmd.filters }), { pane: target, newPane, context });
   return null;
 }
 

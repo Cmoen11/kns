@@ -138,7 +138,13 @@ export function toSavedLayout(ws: Workspace, id: string, name: string, slot?: Sa
     const link = ws.panes[p].link;
     if (link?.source && order.includes(link.source)) links[p] = { source: link.source, follow: link.follow };
   }
+  const contexts: Record<PaneId, string> = {};
+  for (const p of order) {
+    const c = ws.panes[p].context;
+    if (c && c !== ws.context) contexts[p] = c;
+  }
   const out: SavedLayout = { id, name, root: ws.root, views, focused: ws.focused, links };
+  if (Object.keys(contexts).length > 0) out.contexts = contexts;
   if (slot !== undefined) out.slot = slot;
   return out;
 }
@@ -162,6 +168,9 @@ export function fromSavedLayout(layout: SavedLayout, context: string, ids: () =>
     const link = layout.links[old];
     const source = link ? map.get(link.source) : undefined;
     panes[id] = source ? { id, history: [view], index: 0, link: { source, follow: link.follow } } : { id, history: [view], index: 0 };
+    // §8.3: a pane saved in its own context comes back in it (never silently in the window's)
+    const own = layout.contexts?.[old];
+    if (own && own !== context) panes[id].context = own;
   }
   const order = [...map.values()];
   const focused = map.get(layout.focused) ?? order[0];
@@ -217,6 +226,11 @@ export function sanitizeLayouts(raw: unknown): SavedLayout[] {
       id: r.id, name: r.name, root, views, links,
       focused: typeof r.focused === "string" && leaves.includes(r.focused) ? r.focused : leaves[0],
     };
+    if (isObj(r.contexts)) {
+      const contexts: Record<PaneId, string> = {};
+      for (const [p, c] of Object.entries(r.contexts)) if (leaves.includes(p) && typeof c === "string" && c !== "") contexts[p] = c;
+      if (Object.keys(contexts).length > 0) layout.contexts = contexts;
+    }
     if (isSlot(r.slot) && !slots.has(r.slot)) {
       layout.slot = r.slot;
       slots.add(r.slot);

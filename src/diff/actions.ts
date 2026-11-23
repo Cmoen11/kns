@@ -3,7 +3,7 @@
 // call the focused pane's diff controller (session.ts), which the lazy DiffView registers.
 import type { ActionContext } from "../actions";
 import {
-  backend, currentContext, flash, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions,
+  backend, focusedContext, flash, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions,
   replaceView, selectionTargets, toObjRef,
 } from "../foundation";
 import type { DiffView, DocView, ObjectRef, PaneId } from "../types";
@@ -39,7 +39,7 @@ async function openPrev(ref: ObjectRef, ctx: ActionContext): Promise<void> {
   if (!hasRevisions(ref.gvr)) return flash(`${ref.gvr.resource} have no revisions (deployments, statefulsets, daemonsets, helmreleases do)`, "warn");
   let revs;
   try {
-    revs = await backend.revisions(toObjRef(ref, currentContext()));
+    revs = await backend.revisions(toObjRef(ref, focusedContext()));
   } catch (e) {
     return flash(errorText(e), "warn");
   }

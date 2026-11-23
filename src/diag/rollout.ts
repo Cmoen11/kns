@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { backend, currentContext, engine, focusedPane, openView, selectionTargets, toObjRef, toasts } from "../foundation";
+import { backend, focusedContext, engine, focusedPane, openInContext, selectionTargets, toObjRef } from "../foundation";
 import type { ObjRef, Json } from "../ipc/types";
 import type { PanelRow } from "../sidepanels/model";
 import { operationsStore, type Operation } from "../store/operations";
@@ -125,7 +125,7 @@ export function installRolloutWatch(): void {
   engine.on((e) => {
     if (e.type !== "run" || !(ROLLOUT_ACTIONS as readonly string[]).includes(e.id)) return;
     const pane = focusedPane();
-    const context = currentContext();
+    const context = focusedContext();
     if (!pane || !context) return;
     const refs = selectionTargets(pane)
       .filter((r: ObjectRef) => watchable(r.gvr))
@@ -157,11 +157,7 @@ export function useRolloutRows(): { rows: PanelRow[]; clear?: () => void } {
         glyph: GLYPH[line.state],
         since: w.startedAt,
         activate: () => {
-          if (w.ref.context !== currentContext()) {
-            toasts.error(`${name} is in context ${cleanUntrusted(w.ref.context)}`);
-            return false;
-          }
-          openView({ kind: "why", ref: { gvr: w.ref.gvr, namespace: w.ref.namespace, name: w.ref.name } });
+          openInContext({ kind: "why", ref: { gvr: w.ref.gvr, namespace: w.ref.namespace, name: w.ref.name } }, w.ref.context);
           return true;
         },
         stop: () => dismissWatch(w.id),

@@ -1,7 +1,7 @@
 // Opening shells and the port-forward dialog from a selection (eager, no xterm). The terminal chunk
 // loads with the view; this file only decides what to open and registers the session in ./state.
 import {
-  backend, CORE_PODS, currentContext, flash, focusedPane, getSelection, openView, paneIndex, paneView, replaceView,
+  backend, CORE_PODS, paneContext, flash, focusedPane, getSelection, openView, paneIndex, paneView, replaceView,
   showOverlay, toasts, toObjRef,
 } from "../../foundation";
 import type { BackendError, PodRef } from "../../ipc/types";
@@ -63,8 +63,7 @@ interface Resolved {
 }
 
 /** The pod behind a row and the container to use; null when cancelled or nothing can be opened. */
-async function resolvePod(target: Target, kind: "shell" | "attach"): Promise<Resolved | null> {
-  const context = currentContext();
+async function resolvePod(target: Target, kind: "shell" | "attach", context: string): Promise<Resolved | null> {
   let pods: PodRef[];
   try {
     pods = await backend.podsFor(toObjRef(target.ref, context));
@@ -96,9 +95,10 @@ function overLimit(): boolean {
 export async function openShell(kind: "shell" | "attach", target: Target, newPane: "right" | "down" | null): Promise<void> {
   if (overLimit()) return;
   const source = focusedPane();
-  const r = await resolvePod(target, kind);
+  // the source pane's context (§8.3), read before the picker: the shell pane opens beside it, in it
+  const context = paneContext(source ?? undefined);
+  const r = await resolvePod(target, kind, context);
   if (!r || overLimit()) return;
-  const context = currentContext();
   const id = newSessionId();
   const view: ShellView = { kind, target: { by: "object", ref: r.pod }, container: r.container, session: id };
   const pane = openView(view, { pane: source ?? undefined, newPane });
@@ -121,18 +121,20 @@ export async function reconnect(pane: PaneId | null = focusedPane()): Promise<vo
     return;
   }
   if (overLimit()) return;
-  const ref = view.target.by === "object" ? view.target.ref : getSelection(view.target.pane).focused;
+  // §8.3: never a cursor of a pane in another context
+  const ref = view.target.by === "object" ? view.target.ref : paneContext(view.target.pane) === paneContext(pane) ? getSelection(view.target.pane).focused : null;
   if (!ref) {
     if (view.target.by === "paneSelection") flash(`waiting for a selection in pane ${paneIndex(view.target.pane) || "?"}`);
     return;
   }
-  const r = await resolvePod({ ref, container: view.container }, view.kind);
+  const context = paneContext(pane);
+  const r = await resolvePod({ ref, container: view.container }, view.kind, context);
   // the pane may have moved on while the picker was open
   if (!r || paneView(pane) !== view || overLimit()) return;
   const id = newSessionId();
   replaceView(pane, (cur) => (cur === view ? { ...view, target: { by: "object", ref: r.pod }, container: r.container, session: id } : cur));
   if (paneView(pane) === view) return;
-  addSession({ id, kind: view.kind, context: currentContext(), namespace: r.pod.namespace ?? "", pod: r.pod.name, container: r.container });
+  addSession({ id, kind: view.kind, context, namespace: r.pod.namespace ?? "", pod: r.pod.name, container: r.container });
 }
 
 /**
@@ -144,7 +146,7 @@ export async function switchContainer(pane: PaneId | null = focusedPane()): Prom
   const view = pane ? paneView(pane) : undefined;
   if (!pane || !isShellView(view) || view.target.by !== "object") return;
   const ref = view.target.ref;
-  const context = currentContext();
+  const context = paneContext(pane);
   let pods: PodRef[];
   try {
     pods = await backend.podsFor(toObjRef(ref, context));

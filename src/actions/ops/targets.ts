@@ -2,7 +2,7 @@
 // Snapshot it before the first await or dialog: the selection can move while the user decides.
 import type { ApiResource, Gvr, ObjRef } from "../../ipc/types";
 import {
-  currentContext, focusedPane, getCluster, getSelection, isFluxGroup, kindOf, paneView, resourceFor, sameGvr, selectionTargets, toObjRef,
+  connOf, focusedContext, focusedPane, getCluster, getSelection, isFluxGroup, kindOf, paneView, resourceFor, sameGvr, selectionTargets, toObjRef,
 } from "../../foundation";
 import { contextFlags } from "../../store/settings";
 import type { FluxRef } from "./flux";
@@ -45,7 +45,8 @@ export function firstTarget(): { gvr: Gvr; namespace?: string } | null {
 
 export function currentTargets(): Targets | null {
   const pane = focusedPane();
-  const context = currentContext();
+  // the focused pane's context (§8.3): it decides the protected tier and where the write goes
+  const context = focusedContext();
   if (!pane || !context) return null;
   const refs = selectionTargets(pane);
   if (refs.length === 0) return null;
@@ -99,14 +100,20 @@ export const onScalable = (): boolean => {
 // ── discovery lookups ──
 
 /** The discovered resource of a kind, optionally in one API group. */
-export function resourceOfKind(kind: string, group?: string): ApiResource | undefined {
-  const all = getCluster().resources;
+/** Discovery of a context, the window's until that context's arrives. */
+const resourcesOf = (context: string): readonly ApiResource[] => {
+  const c = connOf(context);
+  return c.discovered ? c.resources : getCluster().resources;
+};
+
+export function resourceOfKind(kind: string, group?: string, context: string = focusedContext()): ApiResource | undefined {
+  const all = resourcesOf(context);
   return all.find((r) => r.kind === kind && (group === undefined || r.gvr.group === group));
 }
 
 /** A Flux object reference resolved through discovery; null when the kind is not served or the namespace is unknown. */
 export function resolveFlux(ref: FluxRef, context: string): ObjRef | null {
-  const res = getCluster().resources.find((r) => r.kind === ref.kind && (ref.group ? r.gvr.group === ref.group : isFluxGroup(r.gvr.group)));
+  const res = resourcesOf(context).find((r) => r.kind === ref.kind && (ref.group ? r.gvr.group === ref.group : isFluxGroup(r.gvr.group)));
   if (!res) return null;
   if (res.namespaced && !ref.namespace) return null;
   return { context, gvr: res.gvr, namespace: res.namespaced ? ref.namespace : undefined, name: ref.name };

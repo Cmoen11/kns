@@ -62,9 +62,13 @@ function PaletteField() {
 /** The titlebar's "more" menu. */
 
 export function Titlebar() {
-  const context = useCluster((s) => s.context);
-  const info = useCluster((s) => s.info);
-  const meta = useCluster((s) => s.contexts.find((c) => c.name === s.context));
+  // the focused pane's context (§8.3): the one keys act on, its flags and its protected line.
+  // When it is not the window's, the window's context follows in muted text.
+  const windowCtx = useCluster((s) => s.context);
+  const focusedCtx = useWorkspace((ws) => (ws ? (ws.panes[ws.focused]?.context ?? null) : null));
+  const context = focusedCtx ?? windowCtx;
+  const info = useCluster((s) => (context ? (s.conns[context]?.info ?? null) : s.info));
+  const meta = useCluster((s) => s.contexts.find((c) => c.name === context));
   const flags = useSettings((s) => (context ? s.contexts[context] : undefined));
   const namespace = useWorkspace((ws) => {
     const v = ws ? viewOf(ws, ws.focused) : undefined;
@@ -87,6 +91,11 @@ export function Titlebar() {
         <Trigger action="context.pick" className="titlebar-context t-crumb" title="Switch context">
           {context ?? "no context"}
         </Trigger>
+        {focusedCtx && focusedCtx !== windowCtx && (
+          <span className="titlebar-window t-ui" data-tauri-drag-region title="The focused pane is in another context than the window">
+            pane · window {windowCtx}
+          </span>
+        )}
         {cluster && (
           <span className="titlebar-cluster t-ui" data-tauri-drag-region>
             {cluster} / {user}

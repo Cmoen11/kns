@@ -1,6 +1,6 @@
 // `leader c` / `:pack` (docs/plan-features.md §3 G): a redacted context pack of what "this" is,
 // opened as a `text` preview. Small and eager; the pack itself is made in Rust when the view loads.
-import { currentContext, focusedPane, getSelection, openView, paneView, registerActions, type ActionContext } from "../foundation";
+import { focusedContext, focusedPane, getSelection, openView, paneView, registerActions, type ActionContext } from "../foundation";
 import { currentObject } from "../store/current";
 import type { ObjectRef } from "../types";
 import { MAX_PACK_REFS, packTitle } from "./model";
@@ -43,7 +43,7 @@ export function packTargets(): ObjectRef[] {
 }
 
 function enabled(): true | string {
-  if (!currentContext()) return "not connected";
+  if (!focusedContext()) return "not connected";
   const refs = packTargets();
   if (refs.length === 0) return "select a row first";
   if (refs.length > MAX_PACK_REFS) return `a pack takes at most ${MAX_PACK_REFS} objects (${refs.length} marked)`;

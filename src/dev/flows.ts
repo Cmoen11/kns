@@ -1,6 +1,6 @@
 // What the dev-set and env actions do (docs/plan-features.md §3 B-dev). Eager and small: dialogs
 // are lazy overlays, opened with a resolve callback.
-import { backend, confirm, contextFlags, currentContext, flash, getSettings, openView, recordAction, showOverlay, toast, toasts } from "../foundation";
+import { backend, confirm, contextFlags, focusedContext, flash, getSettings, openView, recordAction, showOverlay, toast, toasts } from "../foundation";
 import type { DevSet, DevSetDraft, EnvExportRequest, EnvExportResult, EnvFormat, EnvReport, EnvSpec, ObjRef, VolumesExportRequest } from "../ipc/types";
 import { getForwards, refreshForwards } from "../views/shell/forwards";
 import { approved, draftFromForwards, secretKeysOf } from "./model";
@@ -158,7 +158,7 @@ export async function saveDraft(draft: DevSetDraft): Promise<DevSet | null> {
 
 /** `:dev save [<name>]` and the devsets toolbar: the running forwards without a set become one. */
 export function saveRunning(name?: string): void {
-  const context = currentContext();
+  const context = focusedContext();
   const draft = draftFromForwards(name ?? "", context, getForwards());
   if (draft.forwards.length === 0) {
     flash("no running forward outside a dev set in this context", "warn");

@@ -112,7 +112,7 @@ function seed(context: string): void {
 export function observeMetrics(metrics: MetricsMap, nowMs = Date.now()): void {
   if (seen.has(metrics)) return;
   seen.add(metrics);
-  const context = contextOf();
+  const context = owner.get(metrics) ?? contextOf();
   if (!context) return;
   seed(context);
   for (const [mk, m] of metrics) {
@@ -121,9 +121,18 @@ export function observeMetrics(metrics: MetricsMap, nowMs = Date.now()): void {
   }
 }
 
-/** The samples of one pod (`metricKey` = `namespace/name`) in the current context. */
-export function samplesOf(metricKey: string): readonly PodSample[] {
-  const context = contextOf();
+/**
+ * The context a metrics map was read from (a table pane in another context, §8.3); maps without
+ * one belong to the current context.
+ */
+const owner = new WeakMap<object, string>();
+export function tagMetrics(metrics: MetricsMap, context: string): void {
+  owner.set(metrics, context);
+}
+
+/** The samples of one pod (`metricKey` = `namespace/name`) in the context of `metrics` (default: the current one). */
+export function samplesOf(metricKey: string, metrics?: MetricsMap | null): readonly PodSample[] {
+  const context = (metrics && owner.get(metrics)) ?? contextOf();
   return context ? (series.get(key(context, metricKey)) ?? NONE) : NONE;
 }
 const NONE: readonly PodSample[] = [];

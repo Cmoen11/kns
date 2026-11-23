@@ -3,7 +3,7 @@
 // pane's controller (session.ts), which the lazy DocView registers.
 import type { ActionContext } from "../../actions";
 import {
-  currentContext, flash, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions, replaceView,
+  focusedContext, flash, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions, replaceView,
   selectionTargets,
 } from "../../foundation";
 import { contextFlags, getSettings, setSettings } from "../../store/settings";
@@ -56,7 +56,7 @@ function toggleWrap(): void {
 }
 
 function canEdit(): true | string {
-  if (contextFlags(currentContext()).readOnly) return "read-only mode";
+  if (contextFlags(focusedContext()).readOnly) return "read-only mode";
   const v = doc();
   if (!v) return hasTarget();
   if (ui().canEdit === false) return `no permission to edit ${v.ref.gvr.resource}`;

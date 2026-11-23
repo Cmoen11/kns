@@ -9,6 +9,7 @@ export {
   focusedPane, useFocusedPane, paneView, usePaneView, paneState, paneOrder, paneIndex,
   getWorkspace, useWorkspace, setWorkspace,
   focusPane, splitPane, closePane, closeOtherPanes, reopenPane, toggleZoom, toggleFollow, liveSessions,
+  paneContext, focusedContext, openInContext, openPaneInContext, usePaneContext, focusedIsForeign, setPaneContext, useMixedContexts, workspaceContexts,
   type OpenOptions,
 } from "./store/layout";
 export { tableView, currentView, CORE_PODS, CORE_EVENTS, CORE_NAMESPACES } from "./store/workspace";
@@ -29,9 +30,9 @@ export {
 
 // cluster
 export {
-  useCluster, getCluster, currentContext, switchContext, reconnect, refreshContexts,
-  resolveResource, resourceFor, kindOf, useResource, useNamespaces, namespaceNames,
-  type ClusterState,
+  useCluster, getCluster, windowContext, switchContext, reconnect, refreshContexts, connOf, useConn, ensureConnected,
+  resolveResource, resourceFor, kindOf, useResource, useDiscovery, useNamespaces, namespaceNames,
+  type ClusterState, type ContextConn,
 } from "./store/cluster";
 export { gvrKey, sameGvr, isFluxGroup, type AliasMap } from "./store/aliases";
 

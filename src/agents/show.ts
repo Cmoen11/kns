@@ -2,7 +2,7 @@
 // opens beside the focused pane, labelled `AGENT · <client>` in its header, and focus stays where
 // it was. At most two agent panes exist; a third show reuses the older one. Agent panes are never
 // persisted (workspace.ts drops them on load), so a reload does not leave unlabelled ones behind.
-import { backend, closePane, currentContext, getWorkspace, openView, setWorkspace, toast } from "../foundation";
+import { backend, closePane, windowContext, getWorkspace, openView, setWorkspace, toast } from "../foundation";
 import type { AgentShowView, ObjRef } from "../ipc/types";
 import type { ObjectRef, PaneId, ViewState } from "../types";
 import { cleanUntrusted } from "../ui/untrusted";
@@ -44,8 +44,9 @@ export function showForAgent(client: string, show: AgentShowView): PaneId | null
   const view = viewFor(show);
   if (!ws || !view) return null;
   const context = show.ref?.context;
-  if (context && context !== currentContext()) {
-    toast({ kind: "info", text: `${cleanUntrusted(client, 40)} wanted to show ${show.view} of ${cleanUntrusted(show.ref?.name ?? "", 80)} in ${context}; kns is on ${currentContext()}` });
+  // agent panes open in the window's context only: an agent never puts a pane in another cluster (§8.3)
+  if (context && context !== windowContext()) {
+    toast({ kind: "info", text: `${cleanUntrusted(client, 40)} wanted to show ${show.view} of ${cleanUntrusted(show.ref?.name ?? "", 80)} in ${context}; kns is on ${windowContext()}` });
     return null;
   }
   const focused = ws.focused;
@@ -57,17 +58,17 @@ export function showForAgent(client: string, show: AgentShowView): PaneId | null
   if (order.length >= MAX_AGENT_PANES && !live) {
     // reuse the older agent pane in place (its own history, not the human's pane)
     pane = old;
-    openView(view, { pane });
+    openView(view, { pane, context: windowContext() });
     order = [...order.slice(1), pane];
   } else if (order.length >= MAX_AGENT_PANES) {
     // a live view would make openView split instead of replace: close it, then open in its place
     void closePane(old);
     order = order.slice(1);
-    pane = openView(view, { pane: order[order.length - 1] ?? focused, newPane: "down", follow: false });
+    pane = openView(view, { pane: order[order.length - 1] ?? focused, newPane: "down", follow: false, context: windowContext() });
     if (pane) order = [...order, pane];
   } else {
     const source = order[order.length - 1] ?? focused;
-    pane = openView(view, { pane: source, newPane: order.length ? "down" : "right", follow: false });
+    pane = openView(view, { pane: source, newPane: order.length ? "down" : "right", follow: false, context: windowContext() });
     if (pane) order = [...order, pane];
   }
   if (!pane) return null;

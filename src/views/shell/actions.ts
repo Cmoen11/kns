@@ -1,7 +1,7 @@
 // Action handlers of the shell feature (docs/ux.md §5.4): pod.shell/attach, terminal.*, COPY mode,
 // port-forwards. Eager and small; xterm is reached only through the runtime ./sessions registers.
 import {
-  CORE_PODS, currentContext, flash, focusedPane, openView, paneView, registerActions, registerViewActions, tableView, toasts,
+  CORE_PODS, openInContext, flash, focusedPane, openView, paneView, registerActions, registerViewActions, tableView, toasts,
   type ActionContext,
 } from "../../foundation";
 import { stopSession } from "./end";
@@ -210,12 +210,9 @@ registerViewActions(["portforwards"], {
     run: (ctx) => {
       const f = cursorRow();
       if (!f) return;
-      if (f.context !== currentContext()) {
-        flash(`the target is in context ${f.context}`, "warn");
-        return;
-      }
-      // the cursor lands on the pod only when its uid is known (forward started from a pod row here)
-      openView(tableView(CORE_PODS, f.namespace, { cursorUid: forwardMeta(f.id)?.pod?.uid }), { newPane: ctx.newPane });
+      // the cursor lands on the pod only when its uid is known (forward started from a pod row here);
+      // a forward of another context opens beside, in that context (§8.3)
+      openInContext(tableView(CORE_PODS, f.namespace, { cursorUid: forwardMeta(f.id)?.pod?.uid }), f.context, { newPane: ctx.newPane });
     },
   },
   "view.refresh": () => void refreshForwards(),

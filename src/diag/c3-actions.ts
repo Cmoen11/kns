@@ -2,7 +2,7 @@
 // before the lazy views load; handlers open views and the target dialog or call the focused pane's
 // controller (./c3-controller). No key is named here. `:` commands skip the scope check, so each
 // handler checks its own target.
-import { currentContext, engine, flash, focusedPane, getSelection, openView, paneView, registerActions, registerViewActions, showOverlay, type ActionContext } from "../foundation";
+import { focusedContext, engine, flash, focusedPane, getSelection, openView, paneView, registerActions, registerViewActions, showOverlay, type ActionContext } from "../foundation";
 import type { ObjectRef } from "../types";
 import { reachControllers, relationsControllers } from "./c3-controller";
 import { isPod, parseReachArgs } from "./reach-model";
@@ -32,7 +32,7 @@ const bare = (r: ObjectRef): ObjectRef => ({ gvr: r.gvr, namespace: r.namespace,
 
 function openReach(ctx: ActionContext): void {
   const from = c3Target();
-  const context = currentContext();
+  const context = focusedContext();
   if (!from || !isPod(from) || !context) return;
   if (!ctx.args?.length) {
     showOverlay(REACH_OVERLAY, { from: bare(from), context } satisfies ReachDialogProps);

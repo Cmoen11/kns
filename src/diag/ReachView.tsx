@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReachCheck } from "../ipc/types";
 import {
-  backend, confirm, contextFlags, currentContext, EmptyState, flash, Glyph, Icon, keepFocus, objectFacts, openView, PaneSlot, runAction, setSelection, tableView, tip, toObjRef, useCluster,
+  backend, confirm, contextFlags, paneContext, usePaneContext, EmptyState, flash, Glyph, Icon, keepFocus, objectFacts, openView, PaneSlot, runAction, setSelection, tableView, tip, toObjRef,
   type ViewProps,
 } from "../foundation";
 import { cleanUntrusted } from "../ui/untrusted";
@@ -26,7 +26,7 @@ const NETPOL = { group: "networking.k8s.io", version: "v1", resource: "networkpo
 const GLYPH = { true: "ok", false: "error", null: "warn" } as const;
 
 export default function ReachView({ pane, view, focused }: ViewProps<"reach">) {
-  const context = useCluster((s) => s.context);
+  const context = usePaneContext(pane);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [probe, setProbe] = useState<ProbeState>({ state: "idle" });
   const [canProbe, setCanProbe] = useState<true | string>(true);
@@ -68,7 +68,7 @@ export default function ReachView({ pane, view, focused }: ViewProps<"reach">) {
 
   const runProbe = useCallback(async () => {
     const c = state.current.check;
-    const ctx = currentContext();
+    const ctx = paneContext(pane);
     if (!c || !ctx || c.port === undefined || c.port === null) return;
     const port = c.port;
     const ok = await confirm({

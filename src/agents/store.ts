@@ -53,7 +53,11 @@ export function startAgentsStore(): void {
   // contexts the human connected in this session (agents may use only these, §5.4)
   const note = () => {
     const s = clusterStore.getState();
-    if (s.status === "connected" && s.context && !connected.get().includes(s.context)) connected.set([...connected.get(), s.context]);
+    // the window's context and every context a pane of the human's connected (§8.3)
+    const now = Object.entries(s.conns).filter(([, c]) => c.status === "connected").map(([name]) => name);
+    if (s.status === "connected" && s.context) now.push(s.context);
+    const add = now.filter((n, i) => now.indexOf(n) === i && !connected.get().includes(n));
+    if (add.length > 0) connected.set([...connected.get(), ...add]);
   };
   clusterStore.subscribe(note);
   note();

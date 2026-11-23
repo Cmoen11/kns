@@ -59,6 +59,57 @@ export function useWorkspace<T>(select: (ws: Workspace | null) => T): T {
 }
 
 export const focusedPane = (): PaneId | null => getWorkspace()?.focused ?? null;
+
+// ── kube context of a pane (§8.3) ──────────────────────────────────────────
+
+/**
+ * The kube context a pane shows (default: the focused pane): its own, else the window's. "" before
+ * the context is known. Action handlers act on the focused pane (a click focuses its pane first),
+ * so `paneContext()` is "the context this action is about". Read it once, before the first await.
+ */
+export function paneContext(pane?: PaneId): string {
+  const ws = getWorkspace();
+  return ws ? W.contextOfPane(ws, pane ?? ws.focused) : "";
+}
+/** The focused pane's kube context: what keys act on. */
+export const focusedContext = (): string => paneContext();
+/** A pane's kube context in React (re-renders when it changes). */
+export const usePaneContext = (pane: PaneId | null | undefined): string =>
+  useWorkspace((ws) => (ws ? W.contextOfPane(ws, pane ?? ws.focused) : ""));
+/** True when the focused pane is in another context than the window. */
+export const focusedIsForeign = (): boolean => {
+  const ws = getWorkspace();
+  return !!ws && W.contextOfPane(ws, ws.focused) !== ws.context;
+};
+/** Every context a pane of the workspace on screen shows, the window's first. */
+export function workspaceContexts(): string[] {
+  const ws = getWorkspace();
+  if (!ws) return [];
+  const out = new Set<string>([ws.context]);
+  for (const id of leafIds(ws.root)) out.add(W.contextOfPane(ws, id));
+  return [...out];
+}
+/** True while panes of more than one context are on screen: the pane headers then name their context. */
+export const useMixedContexts = (): boolean => useWorkspace((ws) => !!ws && W.isMixed(ws));
+
+/**
+ * Puts a pane in another context (§8.3): its history restarts at `view` (default: its current view
+ * re-read there). Linked panes stop following it.
+ */
+export function setPaneContext(context: string, opts: { pane?: PaneId; view?: ViewState } = {}): boolean {
+  const ws = getWorkspace();
+  const id = opts.pane ?? ws?.focused;
+  if (!ws || !id || !ws.panes[id]) return false;
+  const live = sessionOf(id);
+  if (live) {
+    flash(`the pane holds a ${live.label}: open the context beside it (Ctrl/⌘+Enter in the picker)`, "warn");
+    return false;
+  }
+  setSelection(id, null);
+  const done = apply((w) => W.setPaneContext(stamp(w, id), id, context, opts.view));
+  if (done) bump(id);
+  return done;
+}
 export const useFocusedPane = (): PaneId | null => useWorkspace((ws) => ws?.focused ?? null);
 
 /** The current view of a pane (default: the focused pane). */
@@ -213,6 +264,11 @@ export interface OpenOptions {
   newPane?: "right" | "down" | null;
   /** new panes only: overrides the default follow (describe and YAML follow, the rest is pinned) */
   follow?: boolean;
+  /**
+   * The kube context to show the view in (§8.3, `:pods @staging`). Default: the source pane's. In
+   * place, another context restarts the pane's history (setPaneContext); beside, the new pane gets it.
+   */
+  context?: string;
 }
 
 /**
@@ -227,10 +283,12 @@ export function openView(view: ViewState, opts: OpenOptions = {}): PaneId | null
   if (!ws.panes[source]) return null;
   let dir = opts.newPane ?? null;
   if (!dir && liveSession(source, W.viewOf(ws, source))) dir = "right";
+  const other = opts.context !== undefined && opts.context !== "" && opts.context !== W.contextOfPane(ws, source);
+  if (other && !dir) return setPaneContext(opts.context as string, { pane: source, view }) ? source : null;
   // "Open beside" setting: a detail view opened from a list lands in a pane next to it. The pane
   // this list opened last for the same kind is reused (unless it holds a live session), so
   // stepping through rows does not pile up panes. An explicit `+` always splits.
-  if (!dir && settingsStore.getState().openBeside) {
+  if (!dir && !other && settingsStore.getState().openBeside) {
     const from = W.viewOf(ws, source);
     const list = from?.kind === "table" || from?.kind === "containers";
     const detail = view.kind === "doc" || view.kind === "logs" || view.kind === "shell" || view.kind === "attach";
@@ -247,10 +305,34 @@ export function openView(view: ViewState, opts: OpenOptions = {}): PaneId | null
       dir = "right";
     }
   }
-  if (dir) return applyResult((w) => W.openBeside(stamp(w, source), source, view, dir, newId, { follow: opts.follow }));
+  if (dir) return applyResult((w) => W.openBeside(stamp(w, source), source, view, dir, newId, { follow: opts.follow, context: opts.context }));
   apply((w) => W.pushView(stamp(w, source), source, view));
   bump(source);
   return source;
+}
+
+/**
+ * Opens a copy of a pane's view in a new pane beside it, in `context` (context picker
+ * Ctrl/⌘+Enter / Alt+Enter, §8.3): "the same list, in staging".
+ */
+export function openPaneInContext(context: string, dir: "right" | "down", pane?: PaneId): PaneId | null {
+  const ws = getWorkspace();
+  const id = pane ?? ws?.focused;
+  const p = id ? ws?.panes[id] : undefined;
+  if (!ws || !id || !p) return null;
+  return applyResult((w) => W.openBeside(stamp(w, id), id, W.cloneView(p), dir, newId, { follow: false, context }));
+}
+
+/**
+ * Opens a view of an object that lives in `context` (an activity row, a forward, a finding): in
+ * the pane when it shows that context, else in a new pane beside it, in that context (§8.3).
+ */
+export function openInContext(view: ViewState, context: string, opts: OpenOptions = {}): PaneId | null {
+  const ws = getWorkspace();
+  if (!ws) return null;
+  const source = opts.pane ?? ws.focused;
+  if (!context || context === W.contextOfPane(ws, source)) return openView(view, opts);
+  return openView(view, { ...opts, context, newPane: opts.newPane ?? "right" });
 }
 
 /** Edits a pane's current entry without pushing history (namespace, filter, sort, wrap ...). */

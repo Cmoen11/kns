@@ -335,7 +335,7 @@ setSelection(pane, { marked: refs });                              // marks chan
 setSelection(pane, null);                                          // on unmount
 
 const targets = selectionTargets(focusedPane()!);   // marked rows, else the cursor row
-const ref = toObjRef(targets[0], currentContext()); // IPC ObjRef
+const ref = toObjRef(targets[0], focusedContext()); // IPC ObjRef: the pane's context (§8.3), never the window's
 const other = useSelection(sourcePane);             // live, any pane
 ```
 
@@ -344,12 +344,17 @@ Publish on cursor and mark changes only, never per data frame. Follow links (§4
 ## 13. Cluster and live tables
 
 ```ts
-const context = useCluster((s) => s.context);         // also status, info, contexts, resources, discovered
-currentContext();                                      // outside React
-resolveResource("deploy");                             // alias map: plural, singular, short names, kind, name.group
-resourceFor(gvr); kindOf(gvr); useResource(gvr);
-const { names, synced, forbidden } = useNamespaces();  // one shared watch
-await switchContext("staging");                        // window-global (§8.2), confirms live sessions
+// a pane's kube context (ux.md §8.3): what a view or an action is about
+const context = usePaneContext(pane);                  // in a view (re-renders when it changes)
+paneContext(pane); focusedContext();                   // outside React; read once, before the first await
+const hasMetrics = useConn(context, (c) => c.info?.hasMetrics ?? false);   // status, info, discovery of that context
+openView(view, { context: "staging" });                // in place: the pane restarts there; with newPane: a new pane there
+openInContext(view, ref.context, { pane, newPane });   // an object of maybe another context: in place or beside
+resolveResource("deploy", context);                    // alias map of a context (default: the focused pane's)
+resourceFor(gvr, context); kindOf(gvr, context); useResource(gvr, context);
+const { names, synced, forbidden } = useNamespaces(context);  // one shared watch per context
+windowContext(); useCluster((s) => s.contexts);         // the window's context: only the window chrome reads it
+await switchContext("staging");                        // the window (§8.2), confirms live sessions
 reconnect();
 ```
 
@@ -357,6 +362,8 @@ reconnect();
 const query = useMemo(() => ({ context, gvr: view.gvr, namespace: view.namespace === "*" ? undefined : view.namespace }), [...]);
 const snap = useTable(query, { live: visible, pane });   // { columns, rows, state, synced, stale, version }
 ```
+
+**Pane context rule.** Never read the window's context in a view or an action: `src/store/pane-context.test.ts` fails on `windowContext()`, `useCluster` selectors on `.context` and direct `clusterStore` reads outside its list of window files. A feature that cannot work in a pane of another context refuses there (`focusedIsForeign()`) instead of falling back to the window's.
 
 - One backend subscription per unique query, shared by every pane that shows it, kept 2s after the last user (back is instant) and paused 30s after the last *visible* user (`stale: true`, rows kept).
 - `snap` is the same object until a frame in which something changed; at most one update per animation frame, however many deltas arrived. `snap.rows` keeps a stable order (updates in place, new rows last) and unchanged rows keep their identity.

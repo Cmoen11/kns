@@ -2,9 +2,10 @@
 // keeps only plain data (store/actionlog-model.ts), so a jump re-resolves it: the object's table
 // row (cursor on it by name), its logs, the forward's row while it lives, the dev set, a namespace.
 // A jump opens in the focused pane like the other activity rows (history: Esc goes back); a pane
-// holding a live session is never navigated (openView opens beside it).
+// holding a live session is never navigated (openView opens beside it). The log is per context: an
+// object of a context the focused pane does not show opens beside it, in that context (§8.3).
 import { resourceFor } from "../store/cluster";
-import { focusPane, focusedPane, openView, paneOrder, paneView, setNamespace } from "../store/layout";
+import { focusPane, focusedContext, focusedPane, openInContext, openView, paneOrder, paneView, setNamespace } from "../store/layout";
 import { entryLine, type LogEntry, type LogTarget } from "../store/actionlog-model";
 import { flash } from "../store/status";
 import { tableView } from "../store/workspace";
@@ -16,16 +17,16 @@ import type { PanelRow } from "./model";
 const GLYPH: Record<LogEntry["state"], GlyphState> = { ok: "ok", info: "done", warn: "warn", error: "error" };
 
 /** Opens where the entry happened; false when there is nothing to go to (the panel keeps focus). */
-export function jumpTo(t: LogTarget | undefined): boolean {
+export function jumpTo(t: LogTarget | undefined, context: string = focusedContext()): boolean {
   if (!t) return false;
   switch (t.kind) {
     case "object": {
-      if (t.namespace === undefined && resourceFor(t.gvr)?.namespaced) return false;
-      openView(tableView(t.gvr, t.namespace ?? "*", { cursorName: t.name }));
+      if (t.namespace === undefined && resourceFor(t.gvr, context)?.namespaced) return false;
+      openInContext(tableView(t.gvr, t.namespace ?? "*", { cursorName: t.name }), context);
       return true;
     }
     case "logs":
-      openView({ kind: "logs", target: { by: "object", ref: { gvr: t.gvr, namespace: t.namespace, name: t.name } }, container: "*", since: "tail", previous: false, wrap: false, timestamps: false, filterLines: false });
+      openInContext({ kind: "logs", target: { by: "object", ref: { gvr: t.gvr, namespace: t.namespace, name: t.name } }, container: "*", since: "tail", previous: false, wrap: false, timestamps: false, filterLines: false }, context);
       return true;
     case "forward": {
       const index = getForwards().findIndex((f) => f.id === t.id);
@@ -42,8 +43,8 @@ export function jumpTo(t: LogTarget | undefined): boolean {
       return true;
     case "namespace": {
       const v = paneView();
-      if (v?.kind === "table" && resourceFor(v.gvr)?.namespaced !== false) setNamespace(t.namespace, focusedPane() ?? undefined);
-      else openView(tableView({ group: "", version: "v1", resource: "pods" }, t.namespace));
+      if (v?.kind === "table" && context === focusedContext() && resourceFor(v.gvr)?.namespaced !== false) setNamespace(t.namespace, focusedPane() ?? undefined);
+      else openInContext(tableView({ group: "", version: "v1", resource: "pods" }, t.namespace), context);
       return true;
     }
     case "view":
@@ -61,7 +62,7 @@ function copy(e: LogEntry): void {
 }
 
 /** The log (oldest first) as rows, newest first. */
-export function recentRows(entries: readonly LogEntry[]): PanelRow[] {
+export function recentRows(entries: readonly LogEntry[], context?: string): PanelRow[] {
   const out: PanelRow[] = [];
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
@@ -76,7 +77,7 @@ export function recentRows(entries: readonly LogEntry[]): PanelRow[] {
       tone: e.state === "error" ? "error" : e.state === "warn" ? "warn" : undefined,
       // nothing to go to: the panel keeps the focus and the bottom row reads the entry out
       stay: !e.target,
-      activate: () => (jumpTo(e.target) ? undefined : (flash(e.error ? `${e.text}: ${e.error}` : e.text), false)),
+      activate: () => (jumpTo(e.target, context) ? undefined : (flash(e.error ? `${e.text}: ${e.error}` : e.text), false)),
       copy: () => copy(e),
     });
   }

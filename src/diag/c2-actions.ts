@@ -1,7 +1,7 @@
 // Timeline, trap and journal actions (docs/plan-features.md §2.7, §3 C2). Small and eager: keys
 // work before the lazy views load; handlers open views and dialogs or call the focused pane's
 // controller (./c2-controller). No key is named here.
-import { backend, currentContext, engine, flash, focusedPane, getSelection, openView, paneView, registerActions, registerViewActions, showOverlay, toast, toasts, type ActionContext } from "../foundation";
+import { backend, focusedContext, engine, flash, focusedPane, getSelection, openView, paneView, registerActions, registerViewActions, showOverlay, toast, toasts, type ActionContext } from "../foundation";
 import type { ObjectRef } from "../types";
 import { cleanUntrusted } from "../ui/untrusted";
 import { errorText, journalOn, refreshJournal } from "./c2-store";
@@ -51,7 +51,7 @@ export interface TrapDialogProps {
 }
 
 async function toggleJournal(ctx: ActionContext): Promise<void> {
-  const context = currentContext();
+  const context = focusedContext();
   if (!context) {
     flash("connect to a context first", "warn");
     return;
@@ -85,7 +85,7 @@ registerActions({
     },
     run: () => {
       const ref = c2Target();
-      const context = currentContext();
+      const context = focusedContext();
       if (!ref || !context) return;
       showOverlay(TRAP_OVERLAY, { ref: { gvr: ref.gvr, namespace: ref.namespace, name: ref.name }, context } satisfies TrapDialogProps);
     },
@@ -93,7 +93,7 @@ registerActions({
   "trap.list": { run: (ctx) => void openView({ kind: "traps" }, ctx.newPane ? { newPane: ctx.newPane } : {}) },
   "trap.disarm": { enabled: () => tr()?.canDisarm() ?? "loading", run: () => tr()?.disarm() },
   "journal.toggle": {
-    enabled: () => (currentContext() ? true : "not connected"),
+    enabled: () => (focusedContext() ? true : "not connected"),
     run: (ctx) => toggleJournal(ctx),
   },
 });

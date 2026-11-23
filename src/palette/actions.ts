@@ -3,7 +3,7 @@
 // The `/` filter bar is the table's and the `?` overlay is src/views/tools': they own those ids.
 import { LAYERS } from "../actions";
 import {
-  currentContext, flash, focusedPane, isOverlayOpen, paneOrder, paneView, registerActions, resourceFor, setNamespace,
+  focusedContext, flash, getCluster, openPaneInContext, setPaneContext, focusedPane, isOverlayOpen, paneOrder, paneView, registerActions, resourceFor, setNamespace,
   setNamespaceAllPanes, switchContext, type ActionContext,
 } from "../foundation";
 import { contextFlags } from "../store/settings";
@@ -73,14 +73,26 @@ registerActions({
   // ── context (§8.2) ──
   "context.pick": async (ctx) => {
     const name = ctx.args[0];
-    if (name === undefined) return open("palette.picker", LAYERS.pickerContext, { kind: "ctx" });
+    if (name === undefined) return open("palette.picker", LAYERS.pickerContext, { kind: "ctx", pane: false });
     dismiss();
-    if (!(await switchContext(name)) && currentContext() !== name) flash(`no context "${name}"`, "warn");
+    if (!(await switchContext(name)) && focusedContext() !== name) flash(`no context "${name}"`, "warn");
+  },
+  // §8.3: the focused pane only; `:pane ctx staging` restarts the pane there
+  "context.pickPane": {
+    enabled: () => getCluster().contexts.length > 1 || "only one context in the kubeconfig",
+    run: (ctx) => {
+      const name = ctx.args[0];
+      if (name === undefined) return open("palette.picker", LAYERS.pickerContext, { kind: "ctx", pane: true });
+      dismiss();
+      if (!getCluster().contexts.some((c) => c.name === name)) return flash(`no context "${name}"`, "warn");
+      if (ctx.newPane) openPaneInContext(name, ctx.newPane);
+      else setPaneContext(name);
+    },
   },
   "context.protect": {
-    enabled: () => currentContext() !== "" || "no context is connected",
+    enabled: () => focusedContext() !== "" || "no context is connected",
     run: async (ctx) => {
-      const context = currentContext();
+      const context = focusedContext();
       const on = onOff(ctx, contextFlags(context).protected, ":protect on|off");
       if (on !== null) await setProtected(context, on);
     },

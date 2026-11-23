@@ -35,6 +35,8 @@
 .titlebar-right { justify-content: flex-end; gap: var(--k-luft-2); }
 .titlebar-centre { display: flex; justify-content: center; flex: 0 1 auto; min-width: 0; }
 .titlebar-context { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; }
+/* §8.3: the focused pane is in another context than the window; never hidden by width */
+.titlebar-window { color: var(--k-text-3); white-space: nowrap; flex: none; }
 .titlebar-cluster, .titlebar-version, .titlebar-namespace { color: var(--k-text-muted); overflow: hidden; text-overflow: ellipsis; }
 .titlebar-namespace { color: var(--k-text-3); }
 /* switchers (context, namespace): value + caret */

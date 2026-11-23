@@ -2,7 +2,7 @@
 // (keys and the pointer run the same handlers). Plain JSON-free runtime state: not persisted.
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { backend, currentContext, engine } from "../foundation";
+import { backend, engine, paneContext } from "../foundation";
 import type { Dependency, EnvReport, EnvRow } from "../ipc/types";
 import type { EnvView, PaneId } from "../types";
 import { initialIncluded } from "./model";
@@ -46,10 +46,11 @@ function patchEnv(pane: PaneId, patch: Partial<EnvPane>): void {
 
 /** Loads (or reloads) the env of a pane's view. */
 export async function loadEnv(pane: PaneId, view: EnvView, force = false): Promise<void> {
-  const key = viewKey(view);
+  // the key names the pane's context too: a pane put in another context (§8.3) never shows the old report
+  const context = paneContext(pane);
+  const key = `${context}\u0001${viewKey(view)}`;
   const cur = store.getState().env[pane];
   if (cur && cur.for === key && !force && cur.report) return;
-  const context = currentContext();
   store.setState((s) => ({
     env: { ...s.env, [pane]: { for: key, context, report: cur?.for === key ? cur.report : null, error: null, included: cur?.for === key ? cur.included : new Set(), cursor: cur?.for === key ? cur.cursor : 0, revealed: null } },
   }));

@@ -221,6 +221,7 @@ interface PaneState {
   index: number;                       // current entry; Esc , . move it
   last?: number;                       // target of `-`
   link?: { source: PaneId | null; follow: boolean };   // source null = source pane was closed
+  context?: string;                    // §8.3: the pane's kube context when it is not the window's; never the workspace's own
 }
 
 interface Workspace {
@@ -578,6 +579,7 @@ Consequences: close is leader `x`, palette is `Ctrl+Shift+P` or leader `p`, name
 | help.overlay | `?`, `F1` | same | global (`F1` in TERM and EDIT) | `?` |
 | menu.open | `Shift+F10`, `Menu` | `⇧F10` | global; the menu lists the same actions as the hints | none |
 | context.pick | `Ctrl+Shift+K` | `⌘⇧K` | global | `:ctx` |
+| context.pickPane | `leader C` | `leader C` | global | `:pane ctx` |
 | context.protect | `:protect on\|off`; `Ctrl+T` in the context picker | `:protect on\|off`; `⌘T` in the picker | command, context picker | none |
 | namespace.pick | `Ctrl+N`, leader `n` | `⌘N`, leader `n` | global (TERM on Windows: leader `n`) | `:ns` |
 | namespace.pickAllPanes | `Ctrl+Shift+N` | `⌘⇧N` | global | none |
@@ -881,8 +883,9 @@ All WebView2 rows depend on `AreBrowserAcceleratorKeysEnabled = false` (§18.24)
 | `:pod app=x` | Label selector |
 | `:pod /re` | With regex filter |
 | `:pod -f fz` | With fuzzy filter |
-| `:pod @ctx` | Switches the whole window to context `ctx` (§8.2), then opens pods in the focused pane there. Panes in two contexts at once are not supported (`@` typed with AltGr; only here) |
+| `:pod @ctx` | Pods of context `ctx` in the focused pane only (§8.3): the pane restarts its history there. With `+` / `Ctrl/⌘+Enter` they open in a new pane beside it. `:ctx` switches the whole window (`@` typed with AltGr; only here) |
 | `:ns [name]`, `:ctx [name]` | Switch, or open the picker |
+| `:pane ctx [name]` | The focused pane's context (§8.3), or the picker in pane mode (`leader C`) |
 | `:ev`, `:pf`, `:alias`, `:home`, `:errors` | Views |
 | `:flux`, `:flux!` | All Flux kinds in one table; `!` shows not-ready only |
 | `:reconcile [source]` | Flux reconcile of the cursor row, optionally with its source |
@@ -951,9 +954,10 @@ All WebView2 rows depend on `AreBrowserAcceleratorKeysEnabled = false` (§18.24)
 - `:ns x` works too. If listing namespaces is forbidden, the typed name is accepted.
 - Switching keeps the resource and filters, clears the cursor and marks, and does not push history.
 
-### 8.2 Context (window-global)
+### 8.2 Context (window)
 
-- `Ctrl/⌘+Shift+K` opens the picker; `:ctx x` switches directly. Rows show name, cluster, user, connection state and the `PROTECTED` and `READ ONLY` labels.
+- The window has a context: it decides which saved workspace is on screen and is the context of every pane that does not have its own (§8.3).
+- `Ctrl/⌘+Shift+K` opens the picker; `:ctx x` switches directly. Rows show name, cluster, user, connection state and the `PROTECTED` and `READ ONLY` labels. In the picker `Ctrl/⌘+Enter` / `Alt+Enter` do not switch the window: they open the focused pane's view beside it, in that context (§8.3).
 - A switch swaps the whole workspace to that context's saved one in the same frame; tables show `syncing`. The workspace left behind keeps its shells (§4.6).
 - With the single `default` context the picker still works and shows connection state.
 - **Protected context.** Set with `:protect on`, `Ctrl/⌘+T` in the picker, or the Contexts section of settings. Stored in `Settings.contexts`.
@@ -961,6 +965,20 @@ All WebView2 rows depend on `AreBrowserAcceleratorKeysEnabled = false` (§18.24)
   - Effect: every write becomes tier 2 (§14).
   - Turning it off is itself tier 2: type the context name.
 - **Read-only.** Set with `:ro on`, or in settings, per context. A `READ ONLY` label and the `RO` badge. Write keys are disabled and their hints removed.
+- With panes in several contexts (§8.3) the titlebar's context, its `PROTECTED` / `READ ONLY` labels and the protected line follow the **focused pane's** context; `:protect` and `:ro` apply to it.
+
+### 8.3 Context per pane
+
+Like the namespace (§8.1), a pane can show another context than the window: staging and prod side by side.
+
+- **Open one.** In the context picker `Ctrl/⌘+Enter` (right) or `Alt+Enter` (below) opens a copy of the focused pane's view in a new pane, in the picked context. `leader C` (`:pane ctx`) opens the picker for the focused pane only: Enter puts that pane in the context. `:pods @staging` opens pods of staging in the focused pane (`+` first: beside it).
+- **Inheritance.** Split, `+`, open beside and drills keep the source pane's context. A pane in another context than its source never follows it (a cursor names objects of one cluster).
+- **Changing a pane's context** restarts its history at the current view, re-read there: Esc never goes back to an object of the other cluster. A pane holding a live session (shell, attach, dirty edit) keeps its context; open the other one beside it. Panes following it stop following.
+- **Signals.** While panes of more than one context are on screen, every pane header starts with its context crumb (click: pick another context for that pane; a protected context shows the warn glyph). A protected context's pane draws the protected line under its header (`--k-text`, like the titlebar's). The titlebar shows the focused pane's context, and `pane · window <name>` when that is not the window's. The activity panel's health group has a connection row per extra context, and Recent is the log of the focused pane's context.
+- **Everything acts on the pane's context:** reads, `canI`, the write tiers (a protected context makes every write in its panes tier 2, whatever the window is), read-only, the action log, shells, port-forwards, env, `:why` and the other diagnosis views. An object of another context reached from an activity row, a finding or a forward opens beside, in its context.
+- **Connections.** A context a pane shows is connected when the pane appears and released (no retries, no namespace watch) when no pane shows it; its discovery stays cached.
+- **Persistence.** The context is saved with the pane and restored as it was, also when the kubeconfig no longer has it: the pane then says it is offline instead of showing another cluster. A saved layout remembers the panes that had their own context and recalls them in it; its other panes take the window's context. Favourite views do not carry a context.
+- **Agents** see the focused pane's context in `get_selection`, with the current object labelled with its own pane's context. Agent panes (`show_in_kns`) open only in the window's context.
 
 ## 9. Tokens
 

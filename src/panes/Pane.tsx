@@ -2,7 +2,9 @@
 // primitives, so resizing, focusing another pane or data in another pane never re-renders it.
 import { Component, Fragment, memo, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { useEngineValue } from "../keys";
-import { focusPane, navEpoch, usePaneView, useWorkspace } from "../store/layout";
+import { useConn } from "../store/cluster";
+import { focusPane, navEpoch, useMixedContexts, usePaneContext, usePaneView, useWorkspace } from "../store/layout";
+import { useSettings } from "../store/settings";
 import { leafIds } from "../store/layout-tree";
 import { faultsText, usePaneFaults, usePaneStatus, type PaneWatch } from "../store/pane-status";
 import type { PaneId, ViewState } from "../types";
@@ -71,6 +73,38 @@ class ViewBoundary extends Component<{ children: ReactNode }, { error: Error | n
   }
 }
 
+/**
+ * The pane's kube context, first crumb, while panes of more than one context are on screen
+ * (§8.3). A click picks another context for this pane (leader C). A protected context shows the
+ * warn glyph; the pane frame then also draws the protected line (panes.css).
+ */
+function ContextCrumb({ pane, context, protectedCtx }: { pane: PaneId; context: string; protectedCtx: boolean }) {
+  const status = useConn(context, (c) => c.status);
+  const state = useActionState("context.pickPane", { pane });
+  const label = (
+    <>
+      {protectedCtx && <Glyph state="warn" />}
+      <span className="pane-crumb-text">{context}</span>
+    </>
+  );
+  const why = status === "offline" ? "offline" : protectedCtx ? "protected context" : undefined;
+  if (!state.present) return <span className="pane-crumb pane-ctx">{label}</span>;
+  return (
+    <button
+      type="button"
+      className="pane-crumb pane-crumb-pick pane-ctx"
+      data-status={status}
+      tabIndex={-1}
+      {...actionTip("context.pickPane", undefined, why)}
+      onMouseDown={keepFocus}
+      onClick={() => runAction("context.pickPane", { pane })}
+    >
+      {label}
+      <Icon name="caret" />
+    </button>
+  );
+}
+
 function Missing({ view }: { view: ViewState }) {
   return <EmptyState compact>No view is registered for "{view.kind}".</EmptyState>;
 }
@@ -96,6 +130,9 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
   // a pane opened by an agent's show_in_kns, and an agent's draft in EDIT (plan-features §2.8, §2.10a)
   const agent = useWorkspace((ws) => ws?.panes[id]?.agent);
   const draft = useDraftLabel(id, view);
+  const mixed = useMixedContexts();
+  const context = usePaneContext(id);
+  const protectedCtx = useSettings((s) => s.contexts[context]?.protected ?? false);
   const crumbs = crumbsOf(view);
   const toolbar = toolbarOf(view);
   const open = (c: Crumb, e: MouseEvent) => {
@@ -119,6 +156,12 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
         <ActionButton action="history.forward" keep />
       </span>
       <nav className="pane-crumbs t-crumb" aria-label="Breadcrumbs">
+        {mixed && context && (
+          <>
+            <ContextCrumb pane={id} context={context} protectedCtx={protectedCtx} />
+            <span className="pane-crumb-sep" aria-hidden="true">/</span>
+          </>
+        )}
         {crumbs.map((c, i) => (
           <Fragment key={i}>
             {i > 0 && <span className="pane-crumb-sep" aria-hidden="true">/</span>}
@@ -203,6 +246,10 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
   const [count, setCount] = useState<HTMLElement | null>(null);
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const slots = useMemo<PaneSlots>(() => ({ chips, toolbar, labels, count }), [chips, toolbar, labels, count]);
+  // §8.3: with panes of several contexts on screen, a protected one draws its line on the pane
+  const mixed = useMixedContexts();
+  const context = usePaneContext(id);
+  const protectedCtx = useSettings((s) => s.contexts[context]?.protected ?? false);
 
   // DOM focus follows pane focus, unless a view, input or dialog already holds it. Child effects
   // run first, so a view that focuses its own element (terminal, editor) wins.
@@ -218,7 +265,7 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
 
   if (!view) return null;
   const View = viewComponent(view.kind);
-  const label = crumbsOf(view).map((c) => c.label).join(" / ");
+  const label = [mixed ? context : "", ...crumbsOf(view).map((c) => c.label)].filter(Boolean).join(" / ");
   return (
     <section
       ref={el}
@@ -227,6 +274,8 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
       aria-label={`Pane ${index}: ${label}`}
       tabIndex={-1}
       data-focused={focused || undefined}
+      data-protected={(mixed && protectedCtx) || undefined}
+      data-context={mixed ? context : undefined}
       onPointerDownCapture={focused ? undefined : () => focusPane(id)}
     >
       {/* PaneContext: every ActionButton below (also through the header portals) acts on this pane */}

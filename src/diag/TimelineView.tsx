@@ -5,7 +5,7 @@
 // `what` comes from Rust cleaned and redacted, and is rendered as text only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TimelineRow } from "../ipc/types";
-import { backend, currentContext, EmptyState, flash, Glyph, Icon, keepFocus, openView, PaneSlot, tip, toObjRef, useCluster, type ViewProps } from "../foundation";
+import { backend, openInContext, paneContext, usePaneContext, EmptyState, flash, Glyph, Icon, keepFocus, PaneSlot, tip, toObjRef, type ViewProps } from "../foundation";
 import { cleanUntrusted } from "../ui/untrusted";
 import { invalidateC2 } from "./c2-actions";
 import { timelineControllers, type NewPane, type TimelineController } from "./c2-controller";
@@ -20,7 +20,7 @@ const SEV_GLYPH = { error: "error", warn: "warn", info: null } as const;
 const clamp = (i: number, n: number) => (n === 0 ? 0 : Math.min(Math.max(0, i), n - 1));
 
 export default function TimelineView({ pane, view, focused }: ViewProps<"timeline">) {
-  const context = useCluster((s) => s.context);
+  const context = usePaneContext(pane);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [cursor, setCursorState] = useState(0);
   const [epoch, setEpoch] = useState(0);
@@ -59,10 +59,7 @@ export default function TimelineView({ pane, view, focused }: ViewProps<"timelin
   useEffect(() => {
     const open = (newPane: NewPane, target: ReturnType<typeof rowTarget>) => {
       if (!target) return flash("this row names no object", "warn");
-      if (state.current.rows[state.current.cur]?.ref?.context && state.current.rows[state.current.cur]?.ref?.context !== currentContext()) {
-        return flash("that object is in another context", "warn");
-      }
-      openView(target, { pane, newPane });
+      openInContext(target, state.current.rows[state.current.cur]?.ref?.context || paneContext(pane), { pane, newPane });
     };
     const c: TimelineController = {
       move: (d) => setCursor(state.current.cur + d),
