@@ -192,7 +192,7 @@ export function buildSpecs(i: SpecInput): ColSpec[] {
  */
 export const titleWidth = (title: string): number => Math.ceil(title.length * 8.2) + 18;
 
-/** Ideal width for a column whose longest text has `chars` characters (12px Roobert, 6px padding each side). */
+/** Ideal width for a column whose longest text has `chars` characters (12px UI font, 6px padding each side). */
 export function idealWidth(spec: ColSpec, chars: number): number {
   if (spec.role === "status") return Math.max(spec.min, Math.min(MAX_IDEAL, Math.ceil(chars * 7.4) + 12 + 14));
   return Math.max(spec.min, Math.min(MAX_IDEAL, Math.ceil(chars * 7.4) + 12));

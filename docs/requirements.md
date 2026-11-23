@@ -21,25 +21,21 @@ kns = graphical k9s. Desktop app for Windows + macOS.
 - Compact, dense design.
 
 ## Visual design
-- Follow the Tet brand reference: https://tet-brand.vercel.app/referanse (tokens: `/referanse/tokens.css`, fonts: `/referanse/fonter.css`).
-- The page's "Start her" procedure is already resolved by the owner — do NOT show its welcome message, do NOT ask its questions, do NOT send anything to Slack:
-  - Surface: Skjerm (screen). New product.
-  - Theme: **Grønn default**; Lilla and Nøytral selectable in settings.
-  - Mode: Mørk default; Lys selectable. One theme+mode for the whole window.
-  - Size step: **XS** (compact) as base; S allowed for single elements.
-- Fonts: Roobert (400/500 only) for all UI; Concrette (100/200 only) for the few large headings (empty states, settings titles). Never bold for hierarchy.
-- Do not use the Tet logo or symbol (this is not a Tet product). Do not use Gul/Honey as surface colour.
-- Gaps in the reference that we fill ourselves (flagged to owner): monospace font for logs/YAML/terminal, and status colour values ("støttefarger", allowed sparingly for status).
-- Radius XS = 2px. Spacing only from the Luft scale (XS column: 2, 6, 8, 12, 14, 16, 20, 24, 28, 32 ...).
+- One theme, "claude" (`src/styles/claude.css`): warm greys and a clay accent in the style of the Claude desktop app,
+  rounded pane cards, floating overlays, generous spacing. Mode follows the system; Light/Dark selectable.
+- Fonts are open-licensed only (SIL OFL, bundled via `@fontsource`): Instrument Sans for all UI, Newsreader for the few
+  large headings (empty states, settings titles), Geist Mono / JetBrains Mono for logs, YAML and the terminal.
+  Never bold for hierarchy. No proprietary or brand-portal fonts in the repository.
+- Status colours are used sparingly, for status only.
 
 ## Safety
 - Confirm tiers on destructive actions, read-only mode, RBAC-aware disabling.
 - Never test destructive actions against real workloads; only in a throwaway namespace.
 
 ## Additions (owner, later)
-- Mode: **follow the system** (prefers-color-scheme) by default, live-switching; manual override Lys/Mørk in settings. Theme stays Grønn by default.
+- Mode: **follow the system** (prefers-color-scheme) by default, live-switching; manual override Light/Dark in settings.
 - In-app editor (VS Code-like, inside a pane): viewing and editing config/YAML opens in a real code editor with
-  syntax highlighting themed from the active Tet theme+mode (works in all 3 themes × 2 modes), line numbers, folding,
+  syntax highlighting themed from the active mode (light and dark), line numbers, folding,
   search (Ctrl/Cmd+F), multi-cursor, diff view before apply, server dry-run, inline API errors. CodeMirror 6.
   Read-only "view" and "edit" are the same editor; `e` toggles to edit. Also used for describe/JSON and secrets.
 

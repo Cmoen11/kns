@@ -270,7 +270,7 @@ export interface Action {
   when?: string;
 }
 
-export type Theme = "claude" | "gronn" | "lilla" | "noytral";
+export type Theme = "claude";
 export type Mode = "system" | "lys" | "mork";
 export type Zoom = 85 | 100 | 110 | 125 | 150;
 
@@ -282,7 +282,7 @@ export interface ContextFlags {
 export interface Settings {
   theme: Theme;
   mode: Mode;
-  /** webview zoom; the Tet step is always XS */
+  /** webview zoom */
   zoom: Zoom;
   rowHeight: 20 | 28;
   hints: boolean;

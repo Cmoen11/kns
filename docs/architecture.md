@@ -104,7 +104,7 @@ Node allocatable from the core nodes list. If the API is absent return an empty 
 | Dir | Owns |
 |---|---|
 | `ipc/` | contract, tauri + mock backends |
-| `styles/` | Tet tokens/fonts (vendored), semantic tokens, base CSS |
+| `styles/` | semantic tokens, the theme palette (`claude.css`), base CSS; fonts come from `@fontsource` |
 | `keys/` | keymap registry, key matching (by produced character), scopes, dispatcher |
 | `store/` | zustand stores: cluster (contexts, discovery), layout (pane tree), favorites, settings |
 | `panes/` | pane tree, dividers, focus/resize/zoom, pane header |

@@ -4,16 +4,10 @@ import { registry, type ActionDef } from "../../actions";
 import { engine, isRebindable, keymap, platform } from "../../keys";
 import { ZOOM_STEPS, contextFlags, setContextFlags, setSettings } from "../../store/settings";
 import type { NameProxyStatus } from "../../ipc/types";
-import type { Mode, Settings, Theme } from "../../types";
+import type { Mode, Settings } from "../../types";
 import { confirm } from "../../ui";
 import type { ItemRow, ListRow } from "./list-model";
 
-const THEMES: readonly { value: Theme; label: string }[] = [
-  { value: "claude", label: "Claude" },
-  { value: "gronn", label: "Grønn" },
-  { value: "lilla", label: "Lilla" },
-  { value: "noytral", label: "Nøytral" },
-];
 const MODES: readonly { value: Mode; label: string }[] = [
   { value: "system", label: "System" },
   { value: "lys", label: "Light" },
@@ -109,7 +103,6 @@ function setNameProxy(on: boolean, port?: number): void {
 export function buildSettingsRows(s: Settings, contexts: readonly string[], names: NameProxyStatus | null = null): ListRow[] {
   const rows: ListRow[] = [
     { type: "group", key: "g:appearance", label: "Appearance" },
-    choice("theme", "Theme", "colours of the whole window", THEMES, s.theme, (theme) => setSettings({ theme })),
     choice("mode", "Mode", "System follows the OS, live", MODES, s.mode, (mode) => setSettings({ mode })),
     choice("zoom", "Zoom", "size of everything", ZOOM_STEPS.map((z) => ({ value: z, label: `${z}%` })), s.zoom, (zoom) => setSettings({ zoom })),
     choice("rows", "Row height", "table rows", ROWS, s.rowHeight, (rowHeight) => setSettings({ rowHeight })),

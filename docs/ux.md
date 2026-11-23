@@ -1,6 +1,6 @@
 # kns UX spec
 
-Status: final synthesis of the flow, layout and visual proposals, revised after critique. It supersedes `research.md` §6 for colours, typography, layout and default keys; the k9s key facts in §6.3 are kept. Tags: **[Tet]** from the reference, **[ours]** fills a gap, **[verify]** untested.
+Status: final synthesis of the flow, layout and visual proposals, revised after critique. It supersedes `research.md` §6 for colours, typography, layout and default keys; the k9s key facts in §6.3 are kept. Tags: **[ours]** a choice of our own, **[verify]** untested.
 
 Nothing here is tested on hardware. Contrast figures are WCAG ratios recomputed by script from the exact `tokens.css` values for all 3 themes × 2 modes.
 
@@ -15,7 +15,7 @@ Nothing here is tested on hardware. Contrast figures are WCAG ratios recomputed 
 7. **Nothing is lost silently.** No pane is replaced or auto-closed. Pinned panes are never reused. A live shell never ends and an unsaved edit is never dropped without a confirm (§4.6). Layout pressure folds panes to tabs; the tree is not changed.
 8. **Instant.** Key handling is synchronous, the frame swaps from cache in the same frame, and data streams in after. Row heights are fixed and the cursor row never moves on screen because of data (§12.3).
 9. **No state by colour step alone.** Every state has a second signal (bar, glyph, line, frame, word).
-10. **Tet tokens only.** Components read `--k-*` tokens, which map to Tet variables. The only hardcoded colours are two status hues.
+10. **Tokens only.** Components read `--k-*` tokens, which map to the theme palette. The only hardcoded colours are the status and syntax hues.
 11. **Dense.** XS step, 20px rows, 52px of fixed chrome.
 12. **No implied parity.** An action that is not built is absent from hints, `?`, the palette, the leader panel and menus, and its key does nothing (§5.4).
 
@@ -39,17 +39,17 @@ Nothing here is tested on hardware. Contrast figures are WCAG ratios recomputed 
 | Minimum pane | 240×120 (tables), 240×96 (others) | 360 allows too few columns on 1366 |
 | Tree | Flattened n-ary | Three columns equalize to thirds |
 | Sidebar | None; `home` pane view | Pixels go to tables |
-| Chrome | Titlebar 32, one bottom row 20, pane header 20, column header 20, rows 20 | Every row is a 16px line box plus a Luft inset (2+2 or 8+8) |
-| Focused pane | 2px `--aksent` top line + title colour | No frame, no layout shift, survives Nøytral |
+| Chrome | Titlebar 32, one bottom row 20, pane header 20, column header 20, rows 20 | Every row is a 16px line box plus an inset (2+2 or 8+8) |
+| Focused pane | A soft frame around the pane card + title colour | No layout shift |
 | Windows titlebar | Native caption buttons and snap layouts | Native feel; route is [verify] |
 | Namespace keys | `Ctrl/⌘+N` focused pane, `Ctrl/⌘+Shift+N` all panes | Namespace is per pane |
 | Palette prefixes | `:` `>` `'` `?` | `@` and `#` dropped (`@` needs AltGr) |
 | Glyphs | Filled only, unique shape per state, integer px, one node colour | "Fyll og omriss kan ikke stå sammen"; node colour cannot separate states (§9.5) |
 | Status hues | Two (warn, error), on glyphs and words only | "Sparsomt"; the rest comes from theme tokens |
-| Match highlight | Background step + underline | `--tekst-uthevet-1` is honey in Mørk |
-| Overlay surface | b2 + 1px `--forgrunn-1` frame + scrim | Frame ≥ 4.94:1 in all six combinations; muted text stays legible |
-| Key chip | Roobert UI XS, 16px high, 1px frame, case preserved | Never Etikett, because `g` and `G` differ |
-| Size zoom | Zoom 85/100/110/125/150% on top of a 1.2x base scale (100% = 12px UI text, 24px rows; 85% is about the raw XS step); Tet step stays XS | A global step S would swap the Luft column, which the brief forbids |
+| Match highlight | Background step + underline | Colour alone is not enough |
+| Overlay surface | b1, rounded, soft shadow + scrim | Floats like the Claude desktop app's menus |
+| Key chip | UI type, filled chip, case preserved | Never the uppercase label style, because `g` and `G` differ |
+| Size zoom | Zoom 85/100/110/125/150% on top of a 1.2x base scale (100% = 12px UI text, 24px rows; 85% is about the raw XS step) | One factor scales everything together |
 | Motion | None; delta is a static 1s state | Reference: "ikke bestemt ennå", so simplest |
 | Mono | Geist Mono 12/16 default; compare with JetBrains Mono in M1 | Both OFL 1.1 |
 | Pin | Dropped as a separate feature; "pinned" means follow is off | Nothing is replaced silently, so it duplicates the follow toggle |
@@ -87,7 +87,7 @@ Formulas: table rows = floor((H − 40) / 20); log lines = floor((H − 20) / 16
 +------------------------------------------------------------------------------------------------+
 ```
 
-Legend: `===` focus line (2px `--aksent`), `|` at row start is the cursor bar, `#` square and `o` circle are status glyphs in the STATUS cell, `#-o` is the nodelinje watch glyph.
+Legend: `===` focused pane, `|` at row start is the cursor bar, `#` square and `o` circle are status glyphs in the STATUS cell, `#-o` is the node line watch glyph.
 
 - Each column is 682px, so the pods table shows tiers 0–3 (§12.2).
 - The right column is 357px per pane: 15 table rows, 21 log lines.
@@ -133,21 +133,21 @@ Legend: `===` focus line (2px `--aksent`), `|` at row start is the cursor bar, `
 - **Windows:** native caption buttons and Win11 snap layouts, 138px reserved on the right. Tauri's overlay style is macOS-only, so the route is a plugin or native hit-testing [verify].
 - **Windows fallback:** if neither works, the standard OS title bar is used and the 32px row stays where it is as an ordinary app bar with no drag region and no reserved 138px. Nothing moves into the bottom row. The cost is the OS title bar height (about 31px), which is two table rows.
 - Everything non-interactive is a drag region. Padding-inline 8, group gap 12, item gap 6.
-- Left: context name (UI S 12px), then `cluster / user` and server version (UI XS, muted). Opens the context picker. `cluster / user` hides under 1280 wide; it is always in the context picker and the `home` view.
+- Left: context name (UI S 12px), then `cluster / user` and server version (UI type, muted). Opens the context picker. `cluster / user` hides under 1280 wide; it is always in the context picker and the `home` view.
 - Centre: palette trigger, a key chip plus the text "Search or run". It is not an input field.
-- Right: `READ ONLY` and `PROTECTED` labels (Etikett XS), then the active layout name with `edited` when it has diverged.
+- Right: `READ ONLY` and `PROTECTED` labels (label style), then the active layout name with `edited` when it has diverged.
 - No favourites strip, no logo. The app name appears only in the OS window title.
 
 ### 2.5 Bottom row (20px, `--k-bg-app`)
 
-`[mode badge] [hints for the focused pane's scope ...] ...flex... [errors N] [pf N] [flux a/b] [cpu% mem%] [connection nodelinje + word]`
+`[mode badge] [hints for the focused pane's scope ...] ...flex... [errors N] [pf N] [flux a/b] [cpu% mem%] [connection node line + word]`
 
-- Mode badge: Etikett XS. Values: `NORMAL`, `FILTER`, `COMMAND`, `NEW →`, `NEW ↓`, `PANE`, `RESIZE`, `MOVE`, `TERM`, `COPY`, `EDIT`, `REVIEW`. `RO` is a second badge.
-- Hints: key chip + label (UI XS, weight 500, `--k-text-3`), key-to-label gap 6, hint gap 12, padding-inline 8. They overflow to `+N`; `?` shows everything.
+- Mode badge: label style. Values: `NORMAL`, `FILTER`, `COMMAND`, `NEW →`, `NEW ↓`, `PANE`, `RESIZE`, `MOVE`, `TERM`, `COPY`, `EDIT`, `REVIEW`. `RO` is a second badge.
+- Hints: key chip + label (UI type, weight 500, `--k-text-3`), key-to-label gap 6, hint gap 12, padding-inline 8. They overflow to `+N`; `?` shows everything.
 - Hint order comes from the registry's `hint` number (0 first, `null` never shown). Order: actions specific to the focused kind, then view actions (`d` `y` `e` `l` `s`), then `+`, `/`, `?`. Only built, permitted actions appear.
 - `Ctrl/⌘+E` hides the hints; the badge and status stay.
 - `cpu% mem%` is absent when `metrics.k8s.io` is absent.
-- The connection segment is the nodelinje plus a word: `live`, `reconnecting 3s`, `offline`. `F5` or `:reconnect` retries at once and resets the backoff. The app never exits on connection loss.
+- The connection segment is the node line plus a word: `live`, `reconnecting 3s`, `offline`. `F5` or `:reconnect` retries at once and resets the backoff. The app never exits on connection loss.
 - Status segments drop right to left under width pressure (§15). The connection glyph never hides.
 
 ## 3. Pane system
@@ -264,9 +264,9 @@ interface Action {                     // the registry entry (code, not persiste
 }
 
 interface Settings {
-  theme: 'gronn' | 'lilla' | 'noytral';
+  theme: 'claude';
   mode: 'system' | 'lys' | 'mork';
-  zoom: 100 | 110 | 125 | 150;         // webview zoom; the Tet step is always XS
+  zoom: 100 | 110 | 125 | 150;         // webview zoom
   rowHeight: 20 | 28;
   hints: boolean; singleKeys: boolean; k9sMode: boolean;
   mono: 'geist' | 'jetbrains';
@@ -892,7 +892,7 @@ All WebView2 rows depend on `AreBrowserAcceleratorKeysEnabled = false` (§18.24)
 | `:split r\|d`, `:close`, `:only`, `:zoom`, `:equal` | Pane commands |
 | `:fav <name>`, `:fav save <name> [slot]` | Favourite views |
 | `:layout <name>`, `:layout save <name> [slot]` | Layouts |
-| `:theme gronn\|lilla\|noytral`, `:mode system\|lys\|mork`, `:ui 100\|110\|125\|150`, `:rows 20\|28` | Appearance |
+| `:theme claude`, `:mode system\|lys\|mork`, `:ui 100\|110\|125\|150`, `:rows 20\|28` | Appearance |
 | `:ro on\|off` | Read-only for the current context |
 | `:protect on\|off` | Protected flag for the current context. Turning it off is tier 2 (type the context name) |
 | `:kill on\|off` | Enables the kill action. Turning it on is tier 2 |
@@ -984,172 +984,41 @@ Like the namespace (§8.1), a pane can show another context than the window: sta
 
 ### 9.1 Root setup
 
-- `<html data-tema="gronn" data-modus="mork" data-flate="skjerm">`. A theme or mode change only changes these attributes.
-- Mode follows the system by default (owner addition). The Tet tokens are attribute-scoped, so this needs a listener, not a media query:
+- `<html data-tema="claude" data-modus="mork">`. A mode change only changes `data-modus`. There is one theme, "claude".
+- Mode follows the system by default (owner addition). The palette is attribute-scoped, so this needs a listener, not a media query (`src/store/appearance.ts`).
+- Until settings load, the HTML ships `data-modus="mork"`; `boot.ts` applies the last mode from localStorage before first paint.
+- Overlays float: a rounded surface with a soft shadow over the scrim, no hard frame.
 
-```ts
-const mq = matchMedia('(prefers-color-scheme: dark)');
-function applyMode(s: Settings) {
-  const modus = s.mode === 'system' ? (mq.matches ? 'mork' : 'lys') : s.mode;
-  document.documentElement.dataset.modus = modus;
-}
-mq.addEventListener('change', () => applyMode(settings));
-```
+### 9.2 Layers
 
-- Until settings load, the HTML ships `data-modus="mork"`. The Rust side injects the resolved mode before first paint to avoid a flash.
-- No shadows, gradients or blur. Elevation is a 1px frame plus the scrim.
+Three layers, each in one file:
 
-### 9.2 Semantic layer (copy-pasteable)
+1. **Palette** (`src/styles/claude.css`): raw colours per mode as `--c-*` (`--c-bg-1..6`, `--c-text-1..3`, `--c-fg-1`, `--c-fg-3`, `--c-accent`, `--c-emph`, `--c-node`). b1 is the content surface, b2 the chrome (darker than the content in dark mode, like the Claude desktop app), b3–b6 step away from b1.
+2. **Semantic tokens** (`src/styles/tokens.css`): the `--k-*` layer, mapped onto the palette, plus the fixed status and syntax hues, the type and spacing scales, sizes and fonts.
+3. **Theme overrides** (`src/styles/claude.css`, scoped to `[data-tema="claude"]`): where the look departs from the base sizes: larger UI type, taller chrome, rounded pane cards with a gap, pill-shaped list rows, floating overlays.
 
-```css
-:root {
-  /* surfaces */
-  --k-bg-app:        var(--bakgrunn-2);   /* titlebar, bottom row */
-  --k-bg-pane:       var(--bakgrunn-1);   /* pane body, tables, editor, logs */
-  --k-bg-header:     var(--bakgrunn-2);   /* pane header, column header, tab strip */
-  --k-bg-overlay:    var(--bakgrunn-2);   /* palette, dialog, menu, toast; always with --k-frame */
-  --k-bg-input:      var(--bakgrunn-1);
-  --k-bg-chip:       var(--bakgrunn-3);   /* filter chip */
-  --k-scrim:         color-mix(in srgb, var(--bakgrunn-1) 60%, transparent);
+Components reference only `--k-*` tokens. No component contains a hex value or a raw `--c-*` variable. Glyphs are SVG with `currentColor`.
 
-  /* rows */
-  --k-row-hover:      var(--bakgrunn-2);
-  --k-row-marked:     var(--bakgrunn-3);
-  --k-row-focus:      var(--bakgrunn-4);
-  --k-row-focus-idle: var(--bakgrunn-3);
-  --k-cell-delta:     var(--bakgrunn-5);
-  --k-match:          var(--bakgrunn-4);
-  --k-match-current:  var(--bakgrunn-5);
-
-  /* lines */
-  --k-line:     var(--bakgrunn-4);        /* hairlines, decorative */
-  --k-divider:  var(--bakgrunn-6);        /* pane divider */
-  --k-frame:    var(--forgrunn-1);        /* inputs, overlays, key chips, secondary button */
-
-  /* text */
-  --k-text:        var(--tekst-primaer);
-  --k-text-2:      var(--tekst-sekundaer);
-  --k-text-3:      var(--tekst-tertiaer);
-  --k-text-muted:  var(--forgrunn-1);     /* only on b1 and b2 */
-  --k-disabled:    color-mix(in srgb, var(--forgrunn-1) 50%, transparent);
-  --k-emph:        var(--tekst-uthevet-2); /* one italic word in a Concrette heading, nothing else */
-
-  /* accent and focus */
-  --k-accent:     var(--aksent);
-  --k-focus:      var(--aksent);
-  --k-btn-bg:     var(--aksent);
-  --k-btn-hover:  var(--forgrunn-3);
-  --k-btn-fg:     var(--bakgrunn-1);
-  --k-mark:       var(--aksent);          /* the checkbox square in the mark gutter */
-
-  /* nodes: one colour for every node that is not warn or error */
-  --k-node:        var(--node-kontrast);  /* status glyphs, watch glyph, empty state */
-
-  /* editor syntax: punctuation and comments from the theme, the hues are set per mode below */
-  --k-syn-punct:    var(--tekst-tertiaer);
-  --k-syn-comment:  var(--forgrunn-1);
-  --k-diff-add:     var(--bakgrunn-4);
-  --k-diff-del:     var(--bakgrunn-2);
-
-  /* type: the Tet tokens are step-suffixed, so the step is chosen here and only here */
-  --k-type-ui:       var(--tekst-ui-xs);            /* 10 */
-  --k-type-ui-s:     var(--tekst-ui-s);             /* 12, S exception */
-  --k-type-body:     var(--tekst-brodtekst-xs);     /* 12 */
-  --k-type-body-s:   var(--tekst-brodtekst-s);      /* 14, S exception */
-  --k-type-label:    var(--tekst-etikett-xs);       /* 8 */
-  --k-type-label-s:  var(--tekst-etikett-s);        /* 10, S exception */
-  --k-type-h4:       var(--tekst-overskrift-4-xs);  /* 14 */
-  --k-type-h2:       var(--tekst-overskrift-2-xs);  /* 28 */
-
-  /* spacing: Luft XS only */
-  --k-luft-05: var(--luft-0-5-xs);  /*  2 */
-  --k-luft-1:  var(--luft-1-xs);    /*  6 */
-  --k-luft-15: var(--luft-1-5-xs);  /*  8 */
-  --k-luft-2:  var(--luft-2-xs);    /* 12 */
-  --k-luft-25: var(--luft-2-5-xs);  /* 14 */
-  --k-luft-3:  var(--luft-3-xs);    /* 16 */
-  --k-luft-35: var(--luft-3-5-xs);  /* 20 */
-  --k-luft-4:  var(--luft-4-xs);    /* 24 */
-  --k-luft-5:  var(--luft-5-xs);    /* 28 */
-  --k-luft-6:  var(--luft-6-xs);    /* 32 */
-  --k-luft-7:  var(--luft-7-xs);    /* 40 */
-  --k-luft-8:  var(--luft-8-xs);    /* 44 */
-  --k-luft-9:  var(--luft-9-xs);    /* 48 */
-  --k-luft-10: var(--luft-10-xs);   /* 56 */
-  --k-luft-11: var(--luft-11-xs);   /* 64 */
-
-  /* sizes */
-  --k-radius:        var(--radius-xs);    /* 2px */
-  --k-h-titlebar:    32px;                /* 16 line box + 8 + 8 */
-  --k-h-bottom:      20px;                /* 16 + 2 + 2 */
-  --k-h-pane-header: 20px;                /* 16 + 2 + 2 */
-  --k-h-col-header:  20px;                /* 16 + 2 + 2 */
-  --k-h-row:         20px;                /* 16 + 2 + 2; 28px (16 + 6 + 6) with :rows 28 */
-  --k-h-line:        16px;                /* logs, YAML, terminal */
-  --k-h-tabstrip:    20px;
-  --k-h-chip:        16px;
-  --k-glyph:         var(--node-innhold-xs);   /* 8px */
-  --k-glyph-quiet:   var(--node-grid-xs);      /* 4px */
-
-  /* fonts */
-  --k-font-ui:    "Roobert", system-ui, sans-serif;
-  --k-font-head:  "Concrette", serif;
-  --k-font-mono:  "Geist Mono", ui-monospace, "SF Mono", Consolas, monospace;
-}
-
-/* Status hues: hardcoded, with the syntax hues below the only ones. Same for all themes. Glyphs and words only. */
-[data-modus="mork"] { --k-st-warn: #dfb162; --k-st-error: #ec8a80; }
-[data-modus="lys"]  { --k-st-warn: #734d00; --k-st-error: #a3342d; }
-
-/* Syntax hues [ours] (§13.1). Same for all themes; >= 4.5:1 on b1–b4, >= 3.8:1 on b5. Editor text only. */
-[data-modus="mork"] { --k-syn-key: #8cc2fe; --k-syn-string: #86d396; --k-syn-number: #c399ff; --k-syn-atom: #4dd4db; --k-syn-meta: #eea1d7; }
-[data-modus="lys"]  { --k-syn-key: #00447f; --k-syn-string: #005322; --k-syn-number: #5a0499; --k-syn-atom: #004e52; --k-syn-meta: #6f1a5d; }
-
-/* Row-state rule: status words lose their hue on marked and focused rows. */
-.row[data-marked] .status-word,
-.row[data-focus]  .status-word { color: var(--k-text); }
-.row[data-focus]  .muted,
-.row[data-marked] .muted       { color: var(--k-text-3); }
-
-/* b5 rule: no status hue at all on a changed cell or the current match. */
-.cell[data-delta] .status-word,
-.cell[data-delta] .glyph,
-.line[data-match-current] .level { color: var(--k-text); }
-
-@media (forced-colors: active) {
-  :root { --k-focus: Highlight; --k-frame: CanvasText; --k-accent: Highlight; }
-}
-```
-
-Components reference only `--k-*` tokens. No component contains a hex value, a raw Tet colour variable, a raw Tet type size or a raw Luft variable. Glyphs are SVG with `currentColor`.
-
-### 9.3 Contrast (worst case across all six theme and mode combinations)
+### 9.3 Contrast (worst case across light and dark)
 
 | Foreground | on b1 | on b2 | on b3 | on b4 | on b5 | on b6 |
 |---|---|---|---|---|---|---|
-| `--k-text` | 13.43 | 11.44 | 9.59 | 8.01 | 6.64 | 5.47 |
-| `--k-text-2` | 11.44 | 10.27 | 8.61 | 7.20 | 5.97 | 4.94 |
-| `--k-text-3`, `--k-btn-hover` | 8.01 | 7.20 | 6.40 | 5.56 | 4.61 | 3.80 |
-| `--k-text-muted`, `--k-frame`, `--k-node` | 5.47 | 4.94 | 4.40 | 3.80 | 3.27 | 2.77 |
-| `--k-accent` | 6.64 | 5.97 | 5.31 | 4.61 | 3.96 | 3.27 |
-| `--k-st-warn` | 6.23 | 5.32 | 4.47 | 3.72 | 3.08 | 2.54 |
-| `--k-st-error` | 5.63 | 4.81 | 4.04 | 3.36 | 2.78 | 2.29 |
-| `--k-st-ok` (§18 item 39) | 6.02 | 5.14 | 4.33 | 3.59 | 2.98 | — |
-| `--k-st-progress`, `--k-st-info` | 7.00 | 5.98 | 5.03 | 4.18 | 3.46 | — |
+| `--k-text` | 13.77 | 15.11 | 12.01 | 10.36 | 8.86 | 7.45 |
+| `--k-text-2` | 10.21 | 9.38 | 8.71 | 7.68 | 6.57 | 5.53 |
+| `--k-text-3` | 6.21 | 5.67 | 5.27 | 4.68 | 4.00 | 3.36 |
+| `--k-text-muted`, `--k-node` | 4.68 | 4.67 | 4.08 | 3.52 | — | — |
+| `--k-accent` | 3.85 | 3.49 | 3.24 | 2.95 | 2.62 | 2.29 |
+| `--k-st-warn` | 7.14 | 6.48 | 6.01 | 5.47 | 4.87 | 4.14 |
+| `--k-st-error` | 6.15 | 5.86 | 5.36 | 4.63 | 3.96 | 3.33 |
+| `--k-st-ok` | 6.91 | 6.26 | 5.82 | 5.29 | 4.71 | 4.12 |
+| `--k-st-progress`, `--k-st-info` | 7.63 | 7.29 | 6.65 | 5.74 | 4.91 | 4.13 |
 
-Every figure was recomputed from `tokens.css` with the WCAG 2 formula; the earlier table matched to two decimals.
-
-Background steps against b1: b2 1.07–1.19, b3 1.15–1.42, b4 1.23–1.70, b5 1.31–2.05, b6 1.40–2.48. Primary button text (b1 on `--aksent`) is at least 6.64; on hover (b1 on `--forgrunn-3`) at least 8.01.
-
-Two facts from the tokens shape the glyph design:
-- `--node-kontrast` and `--forgrunn-1` are the same value in all six blocks.
-- `--aksent` is `--forgrunn-2`, 1.07–1.21:1 from `--node-kontrast`. Accent against node colour cannot be told apart, so glyph states are separated by shape only.
+Computed with the WCAG 2 formula from `claude.css` and `tokens.css`. Hairlines, dividers and frames are translucent text colour and decorative. The accent is a glyph, bar and button colour (≥ 3:1 on b1–b3), never body text; white on the accent button is 3.12 (dark) and 4.05 (light).
 
 Rules that follow:
 - Targets: text 4.5:1; glyphs, focus ring and frames 3:1; hairlines and the divider are decorative.
 - Muted text is allowed only on b1 and b2. On marked and focused rows it steps up to `--k-text-3`.
-- Status hue as text is allowed only on b1 and b2. On b3 and b4 only the glyph keeps the hue (≥ 3.36). On b5 neither word nor glyph has a hue (the CSS rule above). Nothing with meaning sits on b6.
-- `--node-normal` and `--node-dimmet` are never used for anything that carries meaning.
+- Status hue as text is allowed only on b1 and b2. On b5 neither word nor glyph has a hue (the rule in `tokens.css`).
 
 ### 9.4 State signals
 
@@ -1165,7 +1034,7 @@ Rules that follow:
 | Overlay | b2 | 1px `--k-frame` and the scrim |
 | Changed cell | b5 for 1s | Static, then off; text and glyph in `--k-text` |
 | Stale or terminating row | none | Text in `--k-text-muted`; glyph changes |
-| Held row (left the filter under the cursor) | none | Text in `--k-text-muted`, Etikett `GONE` in the status cell |
+| Held row (left the filter under the cursor) | none | Text in `--k-text-muted`, label-style `GONE` in the status cell |
 | Search match / current match | b4 / b5 | Underline / underline plus 2px accent bar at the line's left edge |
 | Focus ring | none | 2px `--k-focus`, inset |
 
@@ -1201,10 +1070,10 @@ The glyph sits inside the STATUS cell, directly before the status word, in an 8�
 
 | Use | Form |
 |---|---|
-| Watch and connection glyph | Nodelinje at 4px: square 4×4, line 4×1, circle Ø4, with 8px gaps, 28px wide, all in `--k-node`. Live: all three. Reconnecting: the line is removed. Stale, paused or offline: only the circle remains. Always paired with a word (`live`, `reconnecting`, `stale`, `offline`). |
-| Mark | The Tet checkbox, "a square that fills": 8×8, `--k-mark`, in the 12px mark gutter. It is a form control, not a node, so it is a full 8px and not 7 |
-| Form controls | Checkbox is a square that fills; radio is a circle with a centred node [Tet] |
-| Empty states | One free-standing nodelinje (8px nodes: square 7×7, line 8×2, circle Ø8; 16px gaps) in `--k-node`, in its own block 28px above the text |
+| Watch and connection glyph | Node line at 4px: square 4×4, line 4×1, circle Ø4, with 8px gaps, 28px wide, all in `--k-node`. Live: all three. Reconnecting: the line is removed. Stale, paused or offline: only the circle remains. Always paired with a word (`live`, `reconnecting`, `stale`, `offline`). |
+| Mark | A checkbox, "a square that fills": 8×8, `--k-mark`, in the 12px mark gutter. It is a form control, not a node, so it is a full 8px and not 7 |
+| Form controls | Checkbox is a square that fills; radio is a circle with a centred node |
+| Empty states | One free-standing node line (8px nodes: square 7×7, line 8×2, circle Ø8; 16px gaps) in `--k-node`, in its own block 28px above the text |
 
 Sort direction is not a node. A sorted column header shows `↑` or `↓` as a character in the label's own type, plus `aria-sort`.
 
@@ -1212,49 +1081,45 @@ Not allowed: nodes as bullets, breadcrumb separators, sort indicators or punctua
 
 ## 10. Typography
 
-Base step is XS, for the whole surface, always. Weights are locked per style and never change for focus, selection or hierarchy. Roobert 400 and 500 only. Concrette 200 only; Concrette 100 is unused.
+Fonts are open-licensed (SIL OFL) and bundled from `@fontsource`; no proprietary font is in the repository.
 
-| Element | Tet style | Step | Size / line | Weight |
-|---|---|---|---|---|
-| Table cell | Brødtekst | XS | 12, single line in a 16px box, −0.01em, `tabular-nums` | 400 |
-| Column header | Etikett | **S** | 10, single line, uppercase, 0.16em | 500 |
-| Pane crumbs | UI | **S** | 12, single line | 500 |
-| Typed text in inputs (filter, command, dialog fields) | UI | **S** | 12, single line | 500 |
-| Palette input | Brødtekst | **S** | 14, single line in a 20px box | 400 |
-| Button label | Etikett | **S** | 10, single line, uppercase | 500 |
-| Palette, picker and menu rows | Brødtekst | XS | 12, single line | 400 |
-| Hint labels | UI | XS | 10, single line, `--k-text-3` | 500 |
-| Bottom-row status, counts, tab strip, key chips | UI | XS | 10, single line | 500 |
-| Mode badge, filter-chip mode, group labels, field labels, `ZOOM`, `FOLLOW`, `PROTECTED` | Etikett | XS | 8, single line, uppercase | 500 |
-| Dialog title | Overskrift 4 | XS | 14 / 18 (1.25 = 17.5) | 500 |
-| Dialog body, toast | Brødtekst | XS | 12 / 17 (1.4 = 16.8) | 400 |
-| Multi-line UI text (help reasons, error messages) | UI | XS | 10 / 15 (1.5) | 500 |
-| Empty-state and settings titles | Overskrift 2 (Concrette) | XS | 28 / 31 (1.12 = 31.4) | 200 |
-| Logs, YAML, describe, terminal, fact blocks | Mono | — | 12 / 16 | 400 |
+- **UI:** Instrument Sans 400 and 500. Weights are locked per style and never change for focus, selection or hierarchy. Never bold.
+- **Headings:** Newsreader 400 (and italic for the one emphasised word), only in empty states and settings titles.
+- **Mono:** Geist Mono 400 (JetBrains Mono selectable), 12px on a 16px line, ligatures off.
 
-- **Line heights.** Multi-line text uses the Tet ratio rounded to the nearest whole pixel. Single-line rows have no line-height of their own: the text sits in the row's line box (16px, or 20px for the palette input). Both are listed in §18.5.
-- **Hints.** Key chip and label are both UI XS at weight 500. The chip is set apart by its frame and by `--k-text-2` against the label's `--k-text-3`, never by weight.
-- The five S exceptions are the bold rows above, listed here and nowhere else. Each is one step from the base. They read `--k-type-*-s` tokens (§9.2).
-- Etikett is the only uppercase style. Resource names are never uppercased. Key chips are never Etikett.
+Base sizes (in CSS px, before the 1.2× base zoom; the "claude" theme raises UI and label sizes one step, see `claude.css`):
+
+| Element | Class | Size / line | Weight |
+|---|---|---|---|
+| Table cell, palette rows | `.t-cell`, `.t-row` | 12, single line in a 16px box, `tabular-nums` | 400 |
+| Column header, button label | `.t-colhead`, `.t-button` | 10, single line, sentence case | 500 |
+| Pane crumbs, typed input text | `.t-crumb`, `.t-input` | 12, single line | 500 |
+| Palette input | `.t-palette-input` | 14, single line in a 20px box | 400 |
+| Hints, bottom-row status, counts, key chips | `.t-ui`, `.t-hint` | 10, single line | 500 |
+| Mode badge, group and field labels | `.t-label` | 8, uppercase | 500 |
+| Dialog title | `.t-dialog-title` | 14 / 18 | 500 |
+| Dialog body, toast | `.t-body` | 12 / 17 | 400 |
+| Multi-line UI text | `.t-ui-multi` | 10 / 15 | 500 |
+| Empty-state and settings titles | `.t-title` | 28 / 31, serif | 400 |
+| Logs, YAML, describe, terminal | `.t-mono` | 12 / 16 | 400 |
+
+- Single-line rows have no line-height of their own: the text sits in the row's line box.
+- The label style is the only uppercase style. Resource names are never uppercased. Key chips keep their case, because `g` and `G` differ.
 - Long names get a middle ellipsis. Numeric columns are right-aligned.
-- **There is no global step S.** `Ctrl/⌘ +` and `-` change the webview zoom factor (100, 110, 125, 150%). Every CSS pixel scales together, so type, the Luft XS column, the 2px radius and the S exceptions keep their values and proportions. Budgets in §2 are for 100%.
-
-**Mono [ours].** Geist Mono 400, bundled as woff2, 12px on a 16px line, ligatures off (`font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0`). Emphasis is never by weight. JetBrains Mono (also OFL 1.1) is the runner-up; both are compared at 12px in WebView2 in M1, including æ/ø/å and box-drawing glyphs [verify].
-
-**Loading.** Roobert 400 and 500 and the mono are bundled, preloaded, `font-display: block`. Concrette 200 is lazy-loaded, since it appears only in empty states and settings.
+- `Ctrl/⌘ +` and `-` change the webview zoom factor; every CSS pixel scales together. Budgets in §2 are for 100%.
 
 ## 11. Components
 
-All spacing is from Luft XS: 2, 6, 8, 12, 14, 16, 20, 24, 28, 32, 40, 44, 48, 56, 64. There is no 4. Radius is 2px everywhere except circle nodes.
+Spacing comes from one scale (`--k-luft-*`): 2, 6, 8, 12, 14, 16, 20, 24, 28, 32, 40, 44, 48, 56, 64. Radius is `--k-radius` (6px in the "claude" theme, 10–14px for cards and overlays).
 
-Row heights are a line box plus a Luft inset on each side: 20 = 16 + 2 + 2, 28 = 16 + 6 + 6, 32 = 16 + 8 + 8, and the palette input is 32 = 20 + 6 + 6.
+Row heights are a line box plus an inset on each side: 20 = 16 + 2 + 2, 28 = 16 + 6 + 6, 32 = 16 + 8 + 8, and the palette input is 32 = 20 + 6 + 6.
 
 ### 11.1 Pane header (20px)
 
 `[N] [crumbs] [chips] ...flex... [<- N FOLLOW] [FAV n] [UNSORTED n] [count] [watch 28px]`
 
 - Background `--k-bg-header`, padding-inline 8, gap 6.
-- Pane index `N` (UI XS) shows only in PANE mode.
+- Pane index `N` (UI type) shows only in PANE mode.
 - Crumb separator is a plain ` / ` in `--k-text-muted`.
 - Count is `shown/total`; with marks, `3 marked`.
 - Focused: 2px accent line on the top edge (drawn inside the 20px, in the top inset), title in `--k-text`. Unfocused: title in `--k-text-3`.
@@ -1279,7 +1144,7 @@ Text: name in `--k-text`; other cells `--k-text-2`; age and counts `--k-text-mut
 
 ### 11.3 Column header (20px)
 
-- Background `--k-bg-header`, 1px `--k-line` below, Etikett S in `--k-text-3`, 16px line box with 2px above and below.
+- Background `--k-bg-header`, 1px `--k-line` below, label style in `--k-text-3`, 16px line box with 2px above and below.
 - Sorted: label in `--k-text` followed by `↑` or `↓`.
 - Selected column (`Shift+←/→`): 2px accent underline. `<` and `>` change its width by 8px.
 - Resize handle: 6px hit area; 1px `--k-frame` on hover.
@@ -1292,7 +1157,7 @@ Text: name in `--k-text`; other cells `--k-text-2`; age and counts `--k-text-mut
 | Height | 16 (2 above and below in a 20px row) | 16 |
 | Padding-inline | 6 | 6 |
 | Min width | 16 | — |
-| Type | UI XS 10px, weight 500, case preserved | Etikett XS mode + UI XS value, gap 6 |
+| Type | UI 10px, weight 500, case preserved | label style mode + UI type value, gap 6 |
 | Surface | No fill, 1px `--k-frame` | `--k-bg-chip`, no frame |
 | Text | `--k-text-2` | `--k-text-2` |
 | Focused | — | 2px focus ring |
@@ -1306,28 +1171,28 @@ Text: name in `--k-text`; other cells `--k-text-2`; age and counts `--k-text-mut
 | | Bar input (filter, search, command) | Dialog field |
 |---|---|---|
 | Height | 20 (fills the pane header) | 32 |
-| Label | Etikett XS to the left of the field, 6px gap: `FILTER`, `SEARCH`, `COMMAND`. Then the mode chip | Etikett XS above, 6px gap |
+| Label | label style to the left of the field, 6px gap: `FILTER`, `SEARCH`, `COMMAND`. Then the mode chip | label style above, 6px gap |
 | Surface | `--k-bg-input`, 1px `--k-frame` | `--k-bg-input`, 1px `--k-frame` |
 | Padding-inline | 8 | 8 |
 | Focus | Frame becomes 2px `--k-focus`, inset | Frame becomes 2px `--k-focus`, inset |
-| Error | Circle glyph and message in the header's right side (UI XS, error hue) | Circle glyph and message below (UI XS, error hue). The frame keeps its colour |
+| Error | Circle glyph and message in the header's right side (UI type, error hue) | Circle glyph and message below (UI type, error hue). The frame keeps its colour |
 | Disabled | 50% | 50% |
 
-- The bar input has a clear frame and a label, as Tet asks, but the label sits beside the field because the bar is one 20px row. That is a deviation (§18).
+- The bar input has a label beside the field because the bar is one row (§18).
 - The error hue is used on the glyph and the message only, never on a frame.
 
 ### 11.6 Palette and pickers
 
 - Width 560 (640 from 1920 wide; max 80vw), top offset 64, `--k-bg-overlay` with 1px `--k-frame`, scrim behind.
-- Input row 32, padding-inline 12, with its Etikett label (`SEARCH OR RUN`, or the picker's name) above the list edge at the left of the field. Result rows 20, padding-inline 12, key chips right-aligned. At most 14 rows visible, then scroll.
-- Group labels: Etikett XS, 20px high.
+- Input row 32, padding-inline 12, with its label-style label (`SEARCH OR RUN`, or the picker's name) above the list edge at the left of the field. Result rows 20, padding-inline 12, key chips right-aligned. At most 14 rows visible, then scroll.
+- Group labels: label style, 20px high.
 - Selected row: b4 plus the 2px accent bar. Matched characters are underlined, with no colour change.
 - Pickers (namespace, context, favourites, container) are the same component, 400 wide.
 
 ### 11.7 Dialog
 
 - Width 400, padding 16, gaps 12, `--k-bg-overlay` with frame and scrim.
-- Title: status glyph (tier 3 only) + Overskrift 4. Body: Brødtekst XS.
+- Title: status glyph (tier 3 only) + dialog title style. Body: body text.
 - Fact block: kind, name, namespace, context in mono on `--k-bg-input`, padding 8.
 - Footer right-aligned, 12px gap: tertiary Cancel, then the primary.
 - Propagation is a radio group; Force and dry run are checkboxes.
@@ -1337,7 +1202,7 @@ Text: name in `--k-text`; other cells `--k-text-2`; age and counts `--k-text-mut
 
 ### 11.8 Buttons [verify visuals]
 
-Used only in dialogs, settings and empty states. Height 32, side margin 24 [Tet]. One primary per surface. Each button shows its key chip after the label.
+Used only in dialogs, settings and empty states. Height 32, side margin 24. One primary per surface. Each button shows its key chip after the label.
 
 | Variant | Default | Hover | Focus | Disabled |
 |---|---|---|---|---|
@@ -1350,20 +1215,20 @@ The destructive confirm is the primary button, not a red one. Danger is carried 
 ### 11.9 Toast
 
 - Bottom-right, 12px inset, 6px above the bottom row. Width 280, padding 8 × 12, overlay surface with frame.
-- Content: status glyph, Brødtekst, optional tertiary action with key chip (`Ctrl/⌘+Z` undo).
+- Content: status glyph, body text, optional tertiary action with key chip (`Ctrl/⌘+Z` undo).
 - Lasts 4s, or 10s with undo. At most three are visible in total, stacked with a 6px gap.
 - **Undo.** Only the newest undo toast shows the `Ctrl/⌘+Z` chip, and that is the one the key undoes. When it is undone or expires, the next newest takes the chip. The key works in NORMAL only; while an input, EDIT or TERM has focus the chip is hidden and the timer keeps running. Every live undo is also in the palette under `>undo`.
 - **Errors.** An error toast stays until `Ctrl/⌘+Shift+X`, but it counts toward the three. When a fourth message arrives, the oldest error leaves the stack and is counted in the bottom row as `errors N`. `:errors` opens the full list (the `messages` view). No error is dropped.
 
 ### 11.10 Tab strip, divider, help, empty state
 
-- **Tab strip** (fold and zoom): 20px, `--k-bg-header`, items `index + last crumb` in UI XS with a 12px gap. Active item: `--k-text` plus a 2px accent underline. Others `--k-text-3`. Leader + index picks an item.
+- **Tab strip** (fold and zoom): 20px, `--k-bg-header`, items `index + last crumb` in UI type with a 12px gap. Active item: `--k-text` plus a 2px accent underline. Others `--k-text-3`. Leader + index picks an item.
 - **Divider:** §3.3.
 - **Help overlay (`?`):** 720 wide (max 90vw), max height 80vh, same surface as the palette. A search input, then actions grouped by scope in two columns, rows 20px. It shows remapped keys, the reason for disabled actions, and ends with the text list of k9s actions not built yet.
 - **Context menu (`Shift+F10`, Menu key, right-click):** the same list component, 240 wide, rows 20px. It holds the actions of the hint row with their key chips. A pointer menu (row menu, pane menu, a toolbar's overflow) lists its own actions in groups with a 1px `--k-line` rule between them (5px); it is as tall as the window allows and scrolls only on a short window. The pointer moves the selection (one highlight, no separate hover). A disabled row keeps its whole label; its reason is cut first and is in the row's tooltip.
 - **Tooltip:** one themed tooltip for the window (`--k-bg-overlay`, frame): the control's label, the key chip from the live keymap, and the reason on a second line when the control is disabled. Opens after 300ms, at once when the pointer comes from another control; closes on a key, a click, the wheel or a scroll, and stays closed until the pointer really moves again. Never takes focus. A cut-off name (table NAME cell, folded tab) shows its full text after 600ms, as written, only while it is cut. No native `title` anywhere.
-- **Empty state:** nodelinje block, 28px gap, Concrette 28px title, Brødtekst line with the one-key fix (`Esc clears the filter`). Shown in panes of at least 320×240; smaller panes show the text line only. While the first snapshot is pending, the text is `syncing`, never "no resources".
-- **Home view:** a list in sections (Favourites, Layouts, Recent, Workloads, Network, Config, Storage, Cluster, Flux, CRDs). Rows 20px, group labels Etikett XS. Keys: `j` `k`, `g` `G`, `/` filters, `Enter` opens, `+` or `Ctrl/⌘+Enter` opens beside. As a rail it is an ordinary pane 240 wide, which is also the pane minimum.
+- **Empty state:** node line block, 28px gap, serif 28px title, body text line with the one-key fix (`Esc clears the filter`). Shown in panes of at least 320×240; smaller panes show the text line only. While the first snapshot is pending, the text is `syncing`, never "no resources".
+- **Home view:** a list in sections (Favourites, Layouts, Recent, Workloads, Network, Config, Storage, Cluster, Flux, CRDs). Rows 20px, group labels label style. Keys: `j` `k`, `g` `G`, `/` filters, `Enter` opens, `+` or `Ctrl/⌘+Enter` opens beside. As a rail it is an ordinary pane 240 wide, which is also the pane minimum.
 - **Aliases view:** a table of alias, resource and group, with the same keys as home.
 - **Settings view:** a list of rows grouped by section (Appearance, Keys, Contexts, Safety, Logs). `j` `k` move, `Enter` or `Space` toggles or opens a field, `←` `→` cycle an option, `/` filters. The Contexts section holds the protected and read-only flags; Safety holds the kill switch.
 
@@ -1497,8 +1362,8 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 - **YAML** (`y`): managed fields hidden by default.
 - **JSON** (`Y`): view only. `e` from JSON switches to YAML for editing; there is no JSON edit.
 - **Secret** (`x`): keys listed with values masked (`••••`). `Enter` reveals the value on the cursor line; `x` toggles all. Revealed values re-mask when the pane loses focus.
-- **Syntax theme:** only `--k-syn-*` tokens, in YAML, JSON, secrets, EDIT, REVIEW and with vim keys alike. Five hues of our own, one set per mode and the same in every theme (owner request; Tet has too few hues): keys blue (`key`), string values green (`string`; quoted, plain and block scalars), numbers violet (`number`), `true` / `false` / `null` / `~` teal (`atom`), and `---`, directives, block scalar headers, anchors, aliases and tags pink (`meta`). Punctuation is tertiary text and comments are muted, both from the theme. Describe has no grammar: its `Key:` labels use `key`, the rest is secondary text. No italics.
-  - Contrast: every hue is at least 4.5:1 on b1–b4 (editor, cursor line, diff-add, match) and 3.8:1 on b5 in all six combinations; comments are at least 3.2:1. Hues stay clear of warn and error.
+- **Syntax theme:** only `--k-syn-*` tokens, in YAML, JSON, secrets, EDIT, REVIEW and with vim keys alike. Five hues of our own, one set per mode and the same in every theme (owner request): keys blue (`key`), string values green (`string`; quoted, plain and block scalars), numbers violet (`number`), `true` / `false` / `null` / `~` teal (`atom`), and `---`, directives, block scalar headers, anchors, aliases and tags pink (`meta`). Punctuation is tertiary text and comments are muted, both from the theme. Describe has no grammar: its `Key:` labels use `key`, the rest is secondary text. No italics.
+  - Contrast: every hue is at least 4.5:1 on b1–b4 (editor, cursor line, diff-add, match) and 3.8:1 on b5 in light and dark; comments are at least 3.2:1. Hues stay clear of warn and error.
   - A search match is primary text, whatever token it covers. Removed diff lines stay muted; added lines keep their syntax colours. On the selection (b5) a token that keeps its colour is at least 3.8:1.
   - Numbers and constants are marked from the syntax tree (plain scalars only), so a key, a comment, a quoted `"true"` or a block scalar line is never coloured as one.
 
@@ -1538,8 +1403,8 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 - Follow is on by default. Scrolling up pauses; the header shows `PAUSED +128`. `End` or `G` resumes. A paused viewport never moves. When every stream of the target has ended the header says `ENDED`.
 - The viewport is a whole number of lines with 2px above the first; the slack sits at the bottom, so a followed list never shows half a line under the header.
 - Search (`/`) highlights without hiding lines. `Tab` picks `RE`, `NOT` or `FUZZY`. `Shift+Enter` in the input, or `F` afterwards, turns the search into filter-lines; the header then shows `FILTER`.
-- Buffer: `logBufferLines` per pane, default 10 000. When it wraps, a muted Etikett row at the top says `older lines dropped`.
-- Mark (`m`): a 1px `--k-divider` rule with a timestamp. Gap marker after reattach: a muted Etikett row.
+- Buffer: `logBufferLines` per pane, default 10 000. When it wraps, a muted label-style row at the top says `older lines dropped`.
+- Mark (`m`): a 1px `--k-divider` rule with a timestamp. Gap marker after reattach: a muted label-style row.
 - Wrap is off by default. Long lines truncate; `Enter` on the cursor line expands it.
 - `v` starts a line selection; `c` copies it.
 - Workload logs (deploy, sts, ds, job, svc): one stream per matched pod, re-attached as pods come and go.
@@ -1645,34 +1510,24 @@ There is none. The reference says animation is "ikke bestemt ennå", so the simp
 - **Announcements:** one rate-limited `aria-live` region for mode changes, toasts and errors. Watch updates are not announced.
 - **Glyphs:** every status glyph has the status word beside it; the glyph itself is `aria-hidden`. Unknown has the word and no glyph.
 - **`forced-colors`:** tokens map to system colours (§9.2); glyphs use `currentColor`.
-- **Text size:** zoom raises all text, up to 150%. Text at 8px is limited to short Etikett labels that repeat information available elsewhere.
+- **Text size:** zoom raises all text, up to 150%. Text at 8px is limited to short label-style labels that repeat information available elsewhere.
 - **Mouse parity:** header click sorts, context menus mirror the hints, hints are clickable, dividers drag.
 
 ## 18. Deviations and gaps the owner must know about
 
-**Against the Tet reference**
+**Design system**
 
-1. **"Start her" was not followed.** No welcome message, no questions, nothing sent to Slack, by your decision in `requirements.md`.
-2. **Status hues [ours].** Two hardcoded colours per mode (warn `#dfb162` / `#734d00`, error `#ec8a80` / `#a3342d`). The warn amber sits near the banned Gul. It is used for glyphs and words only, never as a surface, line or frame. The protected line and the error underline now use theme tokens.
-3. **Mono font [ours].** Geist Mono; the reference has none.
-4. **S-step exceptions.** Column headers, pane crumbs, typed input text, the palette input and button labels are at step S. Button labels are my addition to the judges' minimal set, because an 8px label on a confirm button is a legibility risk.
-5. **Line heights.** Two departures from the Tet ratios.
-   - Multi-line text is rounded to whole pixels: UI 10/15 (exact), Brødtekst 12/17 (16.8), Overskrift 4 14/18 (17.5), Overskrift 2 28/31 (31.4).
-   - Single-line rows do not use the ratios at all. The text sits in a 16px line box (20px for the palette input), which covers table cells, headers, crumbs, chips, Etikett labels and hints. Mono is 12/16.
-6. **Glyph rounding.** Nearest whole pixel: the square is 7 at 8px (7.2) and 4 at 4px (3.6); lines are 2 (1.6) and 1 (0.8). The reference says not to round. At 4px the square and circle are therefore the same width, which breaks the 0.9 ratio; only the watch glyph and the done glyph use 4px.
-7. **Node semantics.** Circle as "a person must look" and line as "in transit" are my reading. The reference's "six shapes" are not enumerated in its text; I use the square at two sizes, the circle and three line directions [verify].
-8. **Nodes in a UI grid.** Glyphs sit inside the status cell, not in a Tet node grid with cell margins.
-9. **Button visuals [verify].** The reference's button examples could not be read from the page text. The fills and frames in §11.8 are a best guess.
-10. **Key chip + label** is not a Tet button. Confirm it does not count as an own variant.
-11. **No motion** except rearranging panes (§16), including no sliding marker on tabs, which the reference describes for Faner.
-12. **`--k-scrim` and `--k-disabled`** use `color-mix` at 60% and 50%. These are the only derived tints.
-13. **Nøytral is nearly flat.** The pane divider (`--bakgrunn-6`) is only 1.40–1.59:1 against b1 there. Pane edges are also carried by the header row and the focus line. Mapping `--k-divider` to `--forgrunn-1` is the fix if it is too faint.
-14. **Syntax highlighting** uses five hues that are not in the reference (`--k-syn-*`, §9.2, §13.1), by owner request: text levels and the accent alone could not tell keys, strings, numbers and constants apart.
-15. **UI copy is English** in this spec; the reference's tone rules are written for Norwegian.
+1. **One theme, "claude"** (owner request): warm greys and a clay accent in the style of the Claude desktop app, rounded pane cards, floating overlays, more room. The earlier brand theme, its palette and its fonts were removed from the repository because they were not ours to publish.
+2. **Status hues [ours].** Fixed per mode (§9.3); used for glyphs, words, small badges and a faint row tint, never as a surface.
+3. **Fonts** are SIL OFL only (§10).
+4. **No motion** except rearranging panes (§16).
+5. **`--k-scrim`, `--k-disabled`, the lines and frames** are derived with `color-mix` or alpha.
+6. **Syntax highlighting** uses five hues of its own (`--k-syn-*`, §13.1).
+7. **Glyph rounding.** Nearest whole pixel: the square is 7 at 8px and 4 at 4px; lines are 2 and 1.
 
 **Against the task brief and earlier research**
 
-16. **Mode follows the system by default** (your later addition), falling back to Mørk. The brief said Mørk default.
+16. **Mode follows the system by default** (your later addition), falling back to dark. The brief said dark by default.
 17. **One editor for describe, YAML, JSON and secrets** (your later addition) replaces the separate describe and YAML viewers of research §6.7.
 18. **`Ctrl/⌘+W` closes a pane**, not the window; `⌘N` is the namespace picker, not a new window; `Alt+arrows` is pane focus, not history.
 19. **`Ctrl+D` does nothing in tables** outside k9s-mode.
@@ -1688,30 +1543,26 @@ There is none. The reference says animation is "ikke bestemt ennå", so the simp
 
 **Added in this revision**
 
-26. **Bar input label.** The filter, search and command bar has a clear frame and an Etikett label, but the label is beside the field, not above it, because the bar is one 20px row. Tet says label above.
-27. **Node colours.** Tet gives nodes three colours. Every node here uses `--node-kontrast`, except warn and error glyphs, which use the two status hues. A status hue on a node is my extension of "støttefarger for status".
-28. **Glyph states by shape only.** `--node-kontrast` equals `--forgrunn-1` and sits 1.07–1.21:1 from `--aksent` in all six combinations, so colour cannot separate ok, progress, done and suspended. Unknown has no glyph, and terminating shares the progress shape with a muted row.
-29. **The mark is a Tet checkbox** (8×8, `--aksent`), not a node. The accent colour on it is my choice; the reference shows the control but its colour could not be read.
-30. **Sort direction is a text arrow** (`↑` `↓`) in the header label, since a node may not be used as an inline symbol.
-31. **Zoom is webview zoom, not a Tet step.** The surface is always XS. At 125% an XS value renders at 1.25× and matches no Tet step. If you would rather have no zoom at all, it is one setting to remove.
-32. **Row option is 28, not 24.** 24 would need 4px insets, which the Luft XS column does not have. The pane header and palette rows dropped from 24 to 20 for the same reason.
+26. **Bar input label.** The filter, search and command bar has a label beside the field, not above it, because the bar is one row.
+27. **Glyph states by shape.** ok, progress, done and suspended are told apart by shape first; colour is a second signal (item 39). Unknown has no glyph, and terminating shares the progress shape with a muted row.
+28. **Sort direction is a text arrow** (`↑` `↓`) in the header label, since a node may not be used as an inline symbol.
+29. **Zoom is webview zoom.** If you would rather have no zoom at all, it is one setting to remove.
+30. **Row option is 20 or 28.**
 33. **Parked workspaces keep shells alive**, up to four workspaces and eight shells. That costs memory against the "low memory" goal; the caps are the mitigation.
 34. **AltGr and the right Alt key.** Only the left Alt triggers `Alt+…` chords on a Norwegian layout. `getModifierState('AltGraph')` in WebView2 is [verify]; the exact-modifier rule is the backstop.
 35. **macOS Option is not Meta in shells.** Needed for `[ ] { } | \ @ $`. `Esc` is the Meta prefix.
 36. **Terminal copy mode, MOVE mode and the three-way rebase** are new designs with no k9s precedent. They exist so nothing needs the mouse.
 37. **`res.warp`, attach, set image, rollback, used-by, node actions, transfer, sanitize, Flux trace and save-to-file are not P0.** They are specified but hidden until built.
 38. **Menu accelerators on macOS** run before the webview. Live enable state for menu items from Tauri is [verify].
-39. **More status colour (owner, status-colors round).** Items 27 and §9.5 kept colour to warn and error. The owner asked for "a bit more colour": the palette now has `--k-st-ok` (green, h150) and `--k-st-progress` (blue, h245; `--k-st-info` shares it), each ≥ 4.5:1 on b1–b2 and ≥ 3:1 on b3–b4 in all six blocks (worst: ok in Lys, 5.14 on b2, 4.33 on b3), clear of the warn (78) and error (27) hues. Only the 8px glyph takes the ok / progress hue; their words stay `--k-text-2`, so a healthy table is calm. Setting "Status colours: Quiet" restores the old rule. New uses of the hues: READY / RESTARTS cells that explain a fault, a faint tint behind failing rows (setting "Row tint", 9% error / 6% warn mixed into the row; never on the cursor or marked rows), namespace badges, the titlebar health summary, pane watch and connection glyphs in trouble, a 2px edge on toasts and on failed Recent entries. Colour is still never alone: shape and word carry every state.
+39. **More status colour (owner, status-colors round).** Items 27 and §9.5 kept colour to warn and error. The owner asked for "a bit more colour": the palette now has `--k-st-ok` (green, h150) and `--k-st-progress` (blue, h245; `--k-st-info` shares it), each ≥ 4.5:1 on b1–b2 and ≥ 3:1 on b3–b4 in light and dark, clear of the warn (78) and error (27) hues. Only the 8px glyph takes the ok / progress hue; their words stay `--k-text-2`, so a healthy table is calm. Setting "Status colours: Quiet" restores the old rule. New uses of the hues: READY / RESTARTS cells that explain a fault, a faint tint behind failing rows (setting "Row tint", 9% error / 6% warn mixed into the row; never on the cursor or marked rows), namespace badges, the titlebar health summary, pane watch and connection glyphs in trouble, a 2px edge on toasts and on failed Recent entries. Colour is still never alone: shape and word carry every state.
 
 **Decisions I need from you**
 
 - Amber for warn: OK?
-- Geist Mono, JetBrains Mono, or does the Roobert licence cover Roobert Mono?
 - `Alt+1..9` for layouts on Windows, given the shell cost: OK?
 - Follow on by default for describe and YAML, with focus staying on the table: OK?
 - `⌘N` as namespace picker: any wish for multi-window later?
-- Button labels at 10px: OK?
-- Zoom as webview zoom (item 31): keep it, or no zoom?
+- Zoom as webview zoom (item 29): keep it, or no zoom?
 - Parked workspaces with live shells (item 33): keep four, or end shells on layout recall after a confirm?
 - Status glyph inside the STATUS cell after the name, instead of a leading column: OK?
 - Should the `default` context start protected?

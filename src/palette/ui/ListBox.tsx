@@ -11,13 +11,13 @@ import { segments } from "../fuzzy";
 import type { NewPane } from "../session";
 
 export const ROW_HEIGHT = 20;
-/** The row height the theme asks for (--k-h-list: 20px in the Tet themes, roomier in "claude"). */
+/** The row height the theme asks for (--k-h-list: 20px by default, roomier in "claude"). */
 export function listRowHeight(): number {
   if (typeof document === "undefined") return ROW_HEIGHT;
   const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--k-h-list"));
   return v > 0 ? v : ROW_HEIGHT;
 }
-/** a rule between two groups of a menu: 2px of air (Luft), the hairline, 2px of air */
+/** a rule between two groups of a menu: 2px of air, the hairline, 2px of air */
 export const SEPARATOR_HEIGHT = 5;
 
 export interface ListRow {

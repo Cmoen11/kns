@@ -6,7 +6,7 @@ Everything here is exported from `src/actions`, `src/keys`, `src/store/*`, `src/
 Rules that are enforced by this layer:
 
 - No component hardcodes a key or adds a `keydown` listener for shortcuts. There is one window listener (`installKeys`, called in `main.tsx`). A shortcut is an **action** in the registry.
-- Components use only `--k-*` tokens (`src/styles/tokens.css`). No hex, no raw Tet variables.
+- Components use only `--k-*` tokens (`src/styles/tokens.css`). No hex, no raw palette (`--c-*`) variables.
 - An action that has no handler is `built: false`: hidden from hints, palette, help and menus, and its key is unbound.
 - Cluster text is untrusted: render it as text, never as HTML.
 
@@ -147,11 +147,11 @@ await favStore.hydrated;                                             // first lo
 - Bad JSON, unknown schema or a throwing `sanitize` gives defaults and keeps the old value under `<key>.bak`.
 - `flushPersisted()` runs on `pagehide`. Keys: `settings`, `keymap`, `workspaces`, `favorites`, `columns` (`PERSIST_KEYS`).
 
-Settings: `useSettings((s) => s.rowHeight)`, `getSettings()`, `setSettings({ theme: "lilla" })`, `setContextFlags(ctx, { protected: true })`, `contextFlags(ctx)`, `stepZoom(1 | -1 | 0)`. Call `setActiveContext(name)` on connect / context switch so read-only mode follows the context.
+Settings: `useSettings((s) => s.rowHeight)`, `getSettings()`, `setSettings({ mode: "lys" })`, `setContextFlags(ctx, { protected: true })`, `contextFlags(ctx)`, `stepZoom(1 | -1 | 0)`. Call `setActiveContext(name)` on connect / context switch so read-only mode follows the context.
 
 ## 5. Tokens and styles
 
-- `<html data-tema data-modus data-flate="skjerm" data-mono data-rows>` is set by `src/store/appearance.ts` (before first paint via `src/boot.ts`). Mode `system` follows `prefers-color-scheme` live.
+- `<html data-tema data-modus data-mono data-rows>` is set by `src/store/appearance.ts` (before first paint via `src/boot.ts`). Mode `system` follows `prefers-color-scheme` live.
 - Colours, type sizes, spacing, sizes: `--k-*` only (`tokens.css` = ux.md §9.2 plus `--k-type-mono`, `--k-h-control`, `--k-ring`, `--k-hair`). Spacing is `--k-luft-*`.
 - Text styles are classes from `base.css` (ux.md §10): `t-cell t-row t-body t-palette-input t-ui t-hint t-ui-multi t-crumb t-input t-label t-colhead t-button t-dialog-title t-title t-mono`. Helpers: `truncate num sr-only selectable`.
 - Row-state contract (tokens.css): `.row[data-marked]`, `.row[data-focus]`, `.cell[data-delta]`, `.line[data-match-current]`, `.status-word`, `.muted`, `.glyph`, `.level`.

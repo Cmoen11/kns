@@ -116,7 +116,7 @@ describe("parseCommand: commands", () => {
     expect(p(":only")).toMatchObject({ id: "pane.closeOthers" });
     expect(p(":zoom")).toMatchObject({ id: "pane.zoom" });
     expect(p(":equal")).toMatchObject({ id: "pane.equalize" });
-    expect(p(":theme lilla")).toEqual({ type: "action", id: "app.theme", args: ["lilla"] });
+    expect(p(":theme claude")).toEqual({ type: "action", id: "app.theme", args: ["claude"] });
     expect(p(":mode mork")).toEqual({ type: "action", id: "app.mode", args: ["mork"] });
     expect(p(":ui 125")).toEqual({ type: "action", id: "ui.zoom", args: ["125"] });
     expect(p(":rows 28")).toEqual({ type: "action", id: "app.density", args: ["28"] });
@@ -177,7 +177,7 @@ describe("completion", () => {
     expect(complete(":fav s", env)).toBe("fav save");
     expect(complete(":layout tr", env)).toBe("layout triage");
     expect(complete(":keys r", env)).toBe("keys reset");
-    expect(complete(":theme l", env)).toBe("theme lilla");
+    expect(complete(":theme c", env)).toBe("theme claude");
     expect(complete(":ro o", env)).toBe("ro on");
     expect(complete(":ui 12", env)).toBe("ui 125");
   });

@@ -5,10 +5,10 @@ import type { Mode, Settings, Theme, Zoom } from "../types";
 export type Appearance = Pick<Settings, "theme" | "mode" | "zoom" | "mono" | "rowHeight">;
 
 const BOOT_KEY = "kns:boot";
-const THEMES: readonly Theme[] = ["claude", "gronn", "lilla", "noytral"];
+const THEMES: readonly Theme[] = ["claude"];
 const MODES: readonly Mode[] = ["system", "lys", "mork"];
 const ZOOMS: readonly Zoom[] = [85, 100, 110, 125, 150];
-/** 100% is 1.2x the Tet XS step: 12px UI text, 24px rows, 14px icons. 85% is close to the raw XS step. */
+/** 100% is 1.2x the base CSS sizes: 20px rows render at 24px. */
 export const BASE_SCALE = 1.2;
 
 export const DEFAULT_APPEARANCE: Appearance = { theme: "claude", mode: "system", zoom: 100, mono: "geist", rowHeight: 20 };
@@ -107,7 +107,6 @@ export function applyAppearance(a: Appearance, opts: { zoom?: boolean } = {}): v
   const el = document.documentElement;
   el.dataset.tema = a.theme;
   el.dataset.modus = resolveMode(a.mode);
-  el.dataset.flate = "skjerm";
   el.dataset.mono = a.mono;
   el.dataset.rows = String(a.rowHeight);
   el.style.colorScheme = el.dataset.modus === "lys" ? "light" : "dark";

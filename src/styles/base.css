@@ -27,7 +27,7 @@ body {
 
 h1, h2, h3, h4, h5, h6, p, ul, ol, dl, dd, figure, pre { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
-h1, h2, h3, h4, h5, h6, b, strong, th { font-weight: 500; }   /* Roobert 400/500 only, never bold */
+h1, h2, h3, h4, h5, h6, b, strong, th { font-weight: 500; }   /* 400/500 only, never bold */
 a { color: inherit; }
 svg { display: block; flex: none; }
 
@@ -111,8 +111,8 @@ input::placeholder, textarea::placeholder { color: var(--k-text-muted); opacity:
 .t-dialog-title {   /* Overskrift 4, 14/18 */
   font: 500 var(--k-type-h4) / 18px var(--k-font-ui);
 }
-.t-title {          /* empty-state and settings titles: Overskrift 2, Concrette 200, 28/31 */
-  font: 200 var(--k-type-h2) / 31px var(--k-font-head);
+.t-title {          /* empty-state and settings titles: serif 28/31 */
+  font: 400 var(--k-type-h2) / 31px var(--k-font-head);
 }
 .t-title em { font-style: italic; font-weight: inherit; color: var(--k-emph); }
 .t-mono {           /* logs, YAML, describe, terminal, fact blocks: 12/16 */

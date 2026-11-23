@@ -1,87 +1,87 @@
 /*
- * The semantic --k-* layer (docs/ux.md §9.2). Components read ONLY these tokens: no hex value,
- * no raw Tet colour variable, no raw Tet type size and no raw Luft variable anywhere else.
- * Theme and mode come from <html data-tema data-modus data-flate="skjerm"> (tet-tokens.css).
+ * The semantic --k-* layer (docs/ux.md §9.2). Components read ONLY these tokens: no hex value
+ * and no raw palette (--c-*) variable anywhere else. The palette comes from the theme
+ * (claude.css), selected by <html data-tema data-modus>.
  */
 :root {
   /* surfaces */
-  --k-bg-app:        var(--bakgrunn-2);   /* titlebar, bottom row */
-  --k-bg-pane:       var(--bakgrunn-1);   /* pane body, tables, editor, logs */
-  --k-bg-header:     var(--bakgrunn-2);   /* pane header, column header, tab strip */
-  --k-bg-overlay:    var(--bakgrunn-2);   /* palette, dialog, menu, toast; always with --k-frame */
-  --k-bg-input:      var(--bakgrunn-1);
-  --k-bg-chip:       var(--bakgrunn-3);   /* filter chip */
-  --k-scrim:         color-mix(in srgb, var(--bakgrunn-1) 60%, transparent);
+  --k-bg-app:        var(--c-bg-2);   /* titlebar, bottom row */
+  --k-bg-pane:       var(--c-bg-1);   /* pane body, tables, editor, logs */
+  --k-bg-header:     var(--c-bg-2);   /* pane header, column header, tab strip */
+  --k-bg-overlay:    var(--c-bg-2);   /* palette, dialog, menu, toast; always with --k-frame */
+  --k-bg-input:      var(--c-bg-1);
+  --k-bg-chip:       var(--c-bg-3);   /* filter chip */
+  --k-scrim:         color-mix(in srgb, var(--c-bg-1) 60%, transparent);
 
   /* rows */
-  --k-row-hover:      var(--bakgrunn-2);
-  --k-row-marked:     var(--bakgrunn-3);
-  --k-row-focus:      var(--bakgrunn-4);
-  --k-row-focus-idle: var(--bakgrunn-3);
-  --k-cell-delta:     var(--bakgrunn-5);
-  --k-match:          var(--bakgrunn-4);
-  --k-match-current:  var(--bakgrunn-5);
+  --k-row-hover:      var(--c-bg-2);
+  --k-row-marked:     var(--c-bg-3);
+  --k-row-focus:      var(--c-bg-4);
+  --k-row-focus-idle: var(--c-bg-3);
+  --k-cell-delta:     var(--c-bg-5);
+  --k-match:          var(--c-bg-4);
+  --k-match-current:  var(--c-bg-5);
 
   /* lines */
-  --k-line:     var(--bakgrunn-4);        /* hairlines, decorative */
-  --k-divider:  var(--bakgrunn-6);        /* pane divider */
-  --k-frame:    var(--forgrunn-1);        /* inputs, overlays, key chips, secondary button */
+  --k-line:     var(--c-bg-4);        /* hairlines, decorative */
+  --k-divider:  var(--c-bg-6);        /* pane divider */
+  --k-frame:    var(--c-fg-1);        /* inputs, overlays, key chips, secondary button */
 
   /* text */
-  --k-text:        var(--tekst-primaer);
-  --k-text-2:      var(--tekst-sekundaer);
-  --k-text-3:      var(--tekst-tertiaer);
-  --k-text-muted:  var(--forgrunn-1);     /* only on b1 and b2 */
-  --k-disabled:    color-mix(in srgb, var(--forgrunn-1) 50%, transparent);
-  --k-emph:        var(--tekst-uthevet-2); /* one italic word in a Concrette heading, nothing else */
+  --k-text:        var(--c-text-1);
+  --k-text-2:      var(--c-text-2);
+  --k-text-3:      var(--c-text-3);
+  --k-text-muted:  var(--c-fg-1);     /* only on b1 and b2 */
+  --k-disabled:    color-mix(in srgb, var(--c-fg-1) 50%, transparent);
+  --k-emph:        var(--c-emph); /* one italic word in a serif heading, nothing else */
 
   /* accent and focus */
-  --k-accent:     var(--aksent);
-  --k-focus:      var(--aksent);
-  --k-btn-bg:     var(--aksent);
-  --k-btn-hover:  var(--forgrunn-3);
-  --k-btn-fg:     var(--bakgrunn-1);
-  --k-mark:       var(--aksent);          /* the checkbox square in the mark gutter */
+  --k-accent:     var(--c-accent);
+  --k-focus:      var(--c-accent);
+  --k-btn-bg:     var(--c-accent);
+  --k-btn-hover:  var(--c-fg-3);
+  --k-btn-fg:     var(--c-bg-1);
+  --k-mark:       var(--c-accent);          /* the checkbox square in the mark gutter */
 
   /* nodes: one colour for every node that is not warn or error */
-  --k-node:        var(--node-kontrast);  /* status glyphs, watch glyph, empty state */
+  --k-node:        var(--c-node);  /* status glyphs, watch glyph, empty state */
 
   /* editor syntax: punctuation and comments from the theme, the hues are set per mode below */
-  --k-syn-punct:    var(--tekst-tertiaer);
-  --k-syn-comment:  var(--forgrunn-1);
-  --k-diff-add:     var(--bakgrunn-4);
-  --k-diff-del:     var(--bakgrunn-2);
+  --k-syn-punct:    var(--c-text-3);
+  --k-syn-comment:  var(--c-fg-1);
+  --k-diff-add:     var(--c-bg-4);
+  --k-diff-del:     var(--c-bg-2);
 
-  /* type: the Tet tokens are step-suffixed, so the step is chosen here and only here */
-  --k-type-ui:       var(--tekst-ui-xs);            /* 10 */
-  --k-type-ui-s:     var(--tekst-ui-s);             /* 12, S exception */
-  --k-type-body:     var(--tekst-brodtekst-xs);     /* 12 */
-  --k-type-body-s:   var(--tekst-brodtekst-s);      /* 14, S exception */
-  --k-type-label:    var(--tekst-etikett-xs);       /* 8 */
-  --k-type-label-s:  var(--tekst-etikett-s);        /* 10, S exception */
-  --k-type-h4:       var(--tekst-overskrift-4-xs);  /* 14 */
-  --k-type-h2:       var(--tekst-overskrift-2-xs);  /* 28 */
+  /* type */
+  --k-type-ui:       10px;            /* 10 */
+  --k-type-ui-s:     12px;             /* 12, S exception */
+  --k-type-body:     12px;     /* 12 */
+  --k-type-body-s:   14px;      /* 14, S exception */
+  --k-type-label:    8px;       /* 8 */
+  --k-type-label-s:  10px;        /* 10, S exception */
+  --k-type-h4:       14px;  /* 14 */
+  --k-type-h2:       28px;  /* 28 */
   --k-type-mono:     12px;                          /* [ours] the reference has no mono */
 
-  /* spacing: Luft XS only */
-  --k-luft-05: var(--luft-0-5-xs);  /*  2 */
-  --k-luft-1:  var(--luft-1-xs);    /*  6 */
-  --k-luft-15: var(--luft-1-5-xs);  /*  8 */
-  --k-luft-2:  var(--luft-2-xs);    /* 12 */
-  --k-luft-25: var(--luft-2-5-xs);  /* 14 */
-  --k-luft-3:  var(--luft-3-xs);    /* 16 */
-  --k-luft-35: var(--luft-3-5-xs);  /* 20 */
-  --k-luft-4:  var(--luft-4-xs);    /* 24 */
-  --k-luft-5:  var(--luft-5-xs);    /* 28 */
-  --k-luft-6:  var(--luft-6-xs);    /* 32 */
-  --k-luft-7:  var(--luft-7-xs);    /* 40 */
-  --k-luft-8:  var(--luft-8-xs);    /* 44 */
-  --k-luft-9:  var(--luft-9-xs);    /* 48 */
-  --k-luft-10: var(--luft-10-xs);   /* 56 */
-  --k-luft-11: var(--luft-11-xs);   /* 64 */
+  /* spacing scale */
+  --k-luft-05: 2px;  /*  2 */
+  --k-luft-1:  6px;    /*  6 */
+  --k-luft-15: 8px;  /*  8 */
+  --k-luft-2:  12px;    /* 12 */
+  --k-luft-25: 14px;  /* 14 */
+  --k-luft-3:  16px;    /* 16 */
+  --k-luft-35: 20px;  /* 20 */
+  --k-luft-4:  24px;    /* 24 */
+  --k-luft-5:  28px;    /* 28 */
+  --k-luft-6:  32px;    /* 32 */
+  --k-luft-7:  40px;    /* 40 */
+  --k-luft-8:  44px;    /* 44 */
+  --k-luft-9:  48px;    /* 48 */
+  --k-luft-10: 56px;   /* 56 */
+  --k-luft-11: 64px;   /* 64 */
 
   /* sizes */
-  --k-radius:        var(--radius-xs);    /* 2px */
+  --k-radius:        2px;    /* 2px */
   --k-h-titlebar:    32px;                /* 16 line box + 8 + 8 */
   --k-h-bottom:      20px;                /* 16 + 2 + 2 */
   --k-h-pane-header: 20px;                /* 16 + 2 + 2 */
@@ -92,14 +92,14 @@
   --k-h-chip:        16px;
   --k-h-control:     32px;                /* buttons, dialog fields, palette input row */
   --k-h-list:        20px;                /* palette, picker and menu rows (ListBox reads it) */
-  --k-glyph:         var(--node-innhold-xs);   /* 8px */
-  --k-glyph-quiet:   var(--node-grid-xs);      /* 4px */
+  --k-glyph:         8px;   /* 8px */
+  --k-glyph-quiet:   4px;      /* 4px */
   --k-ring:          2px;                 /* focus ring, cursor bar, focus line */
   --k-hair:          1px;                 /* frames and hairlines */
 
   /* fonts */
-  --k-font-ui:    "Roobert", system-ui, sans-serif;
-  --k-font-head:  "Concrette", serif;
+  --k-font-ui:    "Instrument Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;   /* SIL OFL, @fontsource */
+  --k-font-head:  "Newsreader", Georgia, serif;                                           /* SIL OFL, @fontsource */
   --k-font-mono:  "Geist Mono", ui-monospace, "SF Mono", Consolas, monospace;
 }
 
@@ -108,10 +108,10 @@
 [data-mono="jetbrains"] { --k-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace; }
 
 /*
- * Status hues ("støttefarger" for status, docs/ux.md §9.3 / §9.5): hardcoded, with the syntax hues
+ * Status hues (docs/ux.md §9.3 / §9.5): hardcoded, with the syntax hues
  * below the only ones. Same for all themes. Glyphs, words, small badges and a faint row tint only;
- * never a surface. Each is at least 4.5:1 on b1-b2 and 3:1 on b3-b4 in all six theme x mode blocks
- * (worst case: ok 5.14 / 4.33 on b2 / b3 in Lys). OKLCH: ok L0.80 C0.13 h150 (Lys L0.44 h148),
+ * never a surface. Each is at least 4.5:1 on b1-b4 in light and dark (docs/ux.md §9.3).
+ * OKLCH: ok L0.80 C0.13 h150 (Lys L0.44 h148),
  * progress L0.78 C0.10 h245 (Lys L0.42 h250). info shares the progress hue; unknown is muted text.
  * Colour never stands alone: the glyph shape and the word carry the state.
  */
@@ -128,11 +128,11 @@
 [data-status="quiet"] { --k-st-ok: var(--k-node); --k-st-progress: var(--k-node); }
 
 /*
- * Syntax hues [ours]: Tet has one hue per theme, too few to tell keys, strings, numbers and
+ * Syntax hues [ours]: a theme has one hue, too few to tell keys, strings, numbers and
  * constants apart. One OKLCH lightness per mode (0.80 Mørk, 0.385 Lys; number 0.76 with more
  * chroma to stand off the Lilla text), hues 252 / 150 / 302 / 200 / 338: clear of warn (78) and
  * error (27), the pink only on rare tokens. Same for all themes; each is at least 4.5:1 on b1–b4
- * and 3.8:1 on b5 in all six combinations. Editor text only.
+ * and 3.8:1 on b5 in light and dark. Editor text only.
  */
 [data-modus="mork"] {
   --k-syn-key:    #8cc2fe;   /* keys */

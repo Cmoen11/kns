@@ -1,5 +1,5 @@
 /* Side panels: the context sidebar (left) and the activity panel (right). Only --k-* tokens.
-   Metrics follow the pane chrome: 20px header, 20px rows (36px with a second line), Luft spacing. */
+   Metrics follow the pane chrome: 20px header, 20px rows (36px with a second line), the spacing scale. */
 
 .side-panel {
   position: relative;

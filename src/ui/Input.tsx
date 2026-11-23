@@ -82,7 +82,7 @@ export interface CheckboxProps extends Omit<NativeInput, "type"> {
   label: string;
 }
 
-/** The Tet checkbox: a square that fills. Space toggles it (dialog.toggle). */
+/** The checkbox: a square that fills. Space toggles it (dialog.toggle). */
 export function Checkbox({ label, ...rest }: CheckboxProps) {
   return (
     <label className="k-check t-body">

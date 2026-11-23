@@ -4,7 +4,7 @@
 > **Chosen stack: Tauri 2 + Rust backend (kube-rs) + React/TypeScript frontend.**
 > Authoritative docs: `docs/requirements.md`, `docs/architecture.md`, `docs/ux.md`.
 > §2 (k9s inventory), §3 (GUI lessons), the Kubernetes API semantics in §5 and the
-> keymap in §6.3 still apply. Visual tokens in §6.5/§6.6 are superseded by the Tet design reference.
+> keymap in §6.3 still apply. Visual tokens in §6.5/§6.6 are superseded by `docs/ux.md`.
 
 # k9s-style desktop GUI: research (2026-11-21)
 

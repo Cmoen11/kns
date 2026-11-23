@@ -1,7 +1,7 @@
 /*
- * Theme "claude" [ours]: the warm greys and clay accent of the Claude desktop app, with rounder
- * corners and more room around things. Not a Tet theme: it fills in the Tet variables (so anything
- * that reads them still works) and then overrides the --k-* layer where the Claude look differs:
+ * Theme "claude": warm greys and a clay accent in the style of the Claude desktop app, with rounder
+ * corners and more room around things. It defines the raw palette (--c-*), which tokens.css maps
+ * onto the --k-* layer, and then overrides that layer where this look differs from the base:
  * the chrome is darker than the content, panes are rounded cards on the chrome, overlays float
  * with a soft shadow instead of a hard frame, and labels are quieter.
  * Imported after tokens.css; everything is scoped to [data-tema="claude"].
@@ -9,80 +9,64 @@
 
 /* ── colours ── */
 [data-tema="claude"][data-modus="mork"] {
-  --bakgrunn-1: #262624;     /* content */
-  --bakgrunn-2: #1f1e1d;     /* chrome: sidebar, titlebar */
-  --bakgrunn-3: #30302e;
-  --bakgrunn-4: #3a3a37;
-  --bakgrunn-5: #45443f;
-  --bakgrunn-6: #504f4a;
-  --tekst-primaer: #f5f4ef;
-  --tekst-sekundaer: #d6d4cb;
-  --tekst-tertiaer: #a8a69d;
-  --tekst-uthevet-2: #d97757;
-  --tekst-uthevet-1: #d97757;
-  --aksent: #d97757;
-  --logo: #f5f4ef;
-  --node-normal: #504f4a;
-  --node-kontrast: #a8a69d;
-  --node-dimmet: #30302e;
-  --forgrunn-1: #8a8880;
-  --forgrunn-2: #9a988f;
-  --forgrunn-3: #e08a6d;     /* primary button hover */
-  --forgrunn-4: #c3c1b8;
-  --forgrunn-5: #d6d4cb;
-  --forgrunn-6: #f5f4ef;
+  --c-bg-1: #262624;     /* content */
+  --c-bg-2: #1f1e1d;     /* chrome: sidebar, titlebar */
+  --c-bg-3: #30302e;
+  --c-bg-4: #3a3a37;
+  --c-bg-5: #45443f;
+  --c-bg-6: #504f4a;
+  --c-text-1: #f5f4ef;
+  --c-text-2: #d6d4cb;
+  --c-text-3: #a8a69d;
+  --c-emph: #d97757;
+  --c-accent: #d97757;
+  --c-node: #a8a69d;
+  --c-fg-1: #918f87;
+  --c-fg-3: #e08a6d;     /* primary button hover */
 
   --k-shadow: 0 8px 28px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
 [data-tema="claude"][data-modus="lys"] {
-  --bakgrunn-1: #faf9f5;
-  --bakgrunn-2: #f0eee6;
-  --bakgrunn-3: #e8e6dc;
-  --bakgrunn-4: #dedcd1;
-  --bakgrunn-5: #d3d0c4;
-  --bakgrunn-6: #c6c3b6;
-  --tekst-primaer: #141413;
-  --tekst-sekundaer: #3d3d3a;
-  --tekst-tertiaer: #5e5d59;
-  --tekst-uthevet-2: #b4532f;
-  --tekst-uthevet-1: #b4532f;
-  --aksent: #c6613f;
-  --logo: #141413;
-  --node-normal: #c6c3b6;
-  --node-kontrast: #6b6a64;
-  --node-dimmet: #e8e6dc;
-  --forgrunn-1: #73726c;
-  --forgrunn-2: #5e5d59;
-  --forgrunn-3: #b4532f;
-  --forgrunn-4: #3d3d3a;
-  --forgrunn-5: #2a2a28;
-  --forgrunn-6: #141413;
+  --c-bg-1: #faf9f5;
+  --c-bg-2: #f0eee6;
+  --c-bg-3: #e8e6dc;
+  --c-bg-4: #dedcd1;
+  --c-bg-5: #d3d0c4;
+  --c-bg-6: #c6c3b6;
+  --c-text-1: #141413;
+  --c-text-2: #3d3d3a;
+  --c-text-3: #5e5d59;
+  --c-emph: #b4532f;
+  --c-accent: #c6613f;
+  --c-node: #6b6a64;
+  --c-fg-1: #6b6a64;
+  --c-fg-3: #b4532f;
 
   --k-shadow: 0 8px 28px rgb(20 20 19 / 0.14), 0 0 0 1px rgb(20 20 19 / 0.08);
 }
 
 [data-tema="claude"] {
   /* surfaces: the chrome (b2) sits under the content (b1); overlays are one step up */
-  --k-bg-app:     var(--bakgrunn-2);
-  --k-bg-pane:    var(--bakgrunn-1);
-  --k-bg-header:  var(--bakgrunn-1);
-  --k-bg-overlay: var(--bakgrunn-1);
-  --k-bg-input:   var(--bakgrunn-3);
-  --k-bg-chip:    var(--bakgrunn-4);
+  --k-bg-app:     var(--c-bg-2);
+  --k-bg-pane:    var(--c-bg-1);
+  --k-bg-header:  var(--c-bg-1);
+  --k-bg-overlay: var(--c-bg-1);
+  --k-bg-input:   var(--c-bg-3);
+  --k-bg-chip:    var(--c-bg-4);
   --k-scrim:      rgb(0 0 0 / 0.35);
 
-  --k-row-hover:      var(--bakgrunn-3);
-  --k-row-marked:     var(--bakgrunn-4);
-  --k-row-focus:      var(--bakgrunn-4);
-  --k-row-focus-idle: var(--bakgrunn-3);
+  --k-row-hover:      var(--c-bg-3);
+  --k-row-marked:     var(--c-bg-4);
+  --k-row-focus:      var(--c-bg-4);
+  --k-row-focus-idle: var(--c-bg-3);
 
-  --k-line:    color-mix(in srgb, var(--tekst-primaer) 8%, transparent);
-  --k-divider: color-mix(in srgb, var(--tekst-primaer) 10%, transparent);
-  --k-frame:   color-mix(in srgb, var(--tekst-primaer) 18%, transparent);
+  --k-line:    color-mix(in srgb, var(--c-text-1) 8%, transparent);
+  --k-divider: color-mix(in srgb, var(--c-text-1) 10%, transparent);
+  --k-frame:   color-mix(in srgb, var(--c-text-1) 18%, transparent);
 
   --k-btn-fg: #ffffff;
-  --k-mark:   var(--aksent);
+  --k-mark:   var(--c-accent);
 
   /* type: one step larger for UI and labels; Claude's labels are sentence case */
   --k-type-ui:      12px;
@@ -106,7 +90,6 @@
   --k-h-list:        28px;     /* palette, picker and menu rows (ListBox reads it) */
   --k-gap:           6px;      /* gap around pane cards */
 
-  --k-font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", sans-serif;
 }
 
 /* ── typography ── */
@@ -114,7 +97,6 @@
 [data-tema="claude"] .t-button { text-transform: none; letter-spacing: 0; }
 [data-tema="claude"] .t-label { letter-spacing: 0.06em; color: var(--k-text-3); }
 [data-tema="claude"] .t-button { font-weight: 500; }
-[data-tema="claude"] .t-title { font-family: var(--k-font-ui); font-weight: 400; letter-spacing: -0.01em; }
 [data-tema="claude"] .t-title em { color: var(--k-accent); }
 
 /* ── window chrome ── */
