@@ -256,3 +256,26 @@ jobs:
                "darwin-aarch64": {url: $mac_url, signature: ($mac_sig | rtrimstr("\n"))}}}' > dist/latest.json
           cat dist/latest.json
           gh release upload "$tag" dist/latest.json --repo "$GITHUB_REPOSITORY"
+      # Homebrew: point the cask in Cmoen11/homebrew-kns at the new .dmg (README, Install).
+      # HOMEBREW_TAP_TOKEN is a fine-grained PAT with Contents read/write on that repo only;
+      # without it the release still succeeds and the cask stays on the previous version.
+      - name: update Homebrew cask
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set: the Homebrew cask was not updated"
+            exit 0
+          fi
+          dmg=$(find dist -type f -name '*.dmg')
+          sha=$(sha256sum "$dmg" | cut -d' ' -f1)
+          git clone -q "https://x-access-token:${TAP_TOKEN}@github.com/Cmoen11/homebrew-kns.git" tap
+          cd tap
+          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 \".*\"/  sha256 \"$sha\"/" Casks/kns.rb
+          grep -q "version \"$VERSION\"" Casks/kns.rb && grep -q "sha256 \"$sha\"" Casks/kns.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "kns $VERSION" || { echo "cask already at $VERSION"; exit 0; }
+          git push -q origin HEAD:main

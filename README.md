@@ -81,6 +81,16 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `‚å
 
 CI (`.github/workflows/build.yml`) builds a Windows installer (NSIS `.exe`) and an Apple Silicon macOS `.dmg` on every push to `main`, and releases each push as the next patch version (a GitHub Release with a new `v*` tag; see `docs/auto-update.md`). The macOS app is signed with a Developer ID certificate and notarized, so Gatekeeper opens it without a warning. The Windows installer is not signed, so SmartScreen warns before the first start.
 
+On macOS you can also install it with Homebrew, which puts `kns-mcp` on your PATH as well:
+
+```sh
+brew tap cmoen11/kns
+brew trust cmoen11/kns
+brew install --cask kns
+```
+
+The cask lives in [Cmoen11/homebrew-kns](https://github.com/Cmoen11/homebrew-kns). The release job updates it on every release when the `HOMEBREW_TAP_TOKEN` secret is set (a fine-grained PAT with Contents read/write on that repo only).
+
 Installed apps update themselves from the latest GitHub Release. They download the new version in the background and install it when you click `update <version>` in the bottom row, or run `:update`. See `docs/auto-update.md`.
 
 Platforms: **Windows** is used and verified. **macOS** is built in CI but has never been run by hand. Linux is not a target.
