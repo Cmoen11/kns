@@ -10,7 +10,7 @@
 .os-bar { flex: none; display: flex; align-items: center; gap: var(--k-luft-2); min-height: var(--k-h-row); padding: 0 var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line); background: var(--k-bg-header); white-space: nowrap; overflow: hidden; }
 .os-engine { color: var(--k-text); }
 .os-where { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.os-mode { font: inherit; cursor: pointer; color: var(--k-text-2); background: transparent; border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); padding: 0 var(--k-luft-1); height: var(--k-h-line); }
+.os-mode { flex: none; font: inherit; cursor: pointer; color: var(--k-text-2); background: transparent; border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); padding: 0 var(--k-luft-1); height: var(--k-h-line); }
 .os-mode[data-on] { color: var(--k-st-warn); border-color: var(--k-st-warn); }
 .os-notes { flex: none; padding: var(--k-luft-05) var(--k-luft-15); color: var(--k-st-warn); border-bottom: var(--k-hair) solid var(--k-line); }
 

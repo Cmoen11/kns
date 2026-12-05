@@ -11,7 +11,8 @@
 //!   namespace (`crate::relay`, a cluster write: refused in a read-only context) or a connection
 //!   straight from this machine. One HTTP/1.1 connection is kept per session and reopened when the
 //!   server closes it.
-//! - **TLS.** To a remote host: verified with the platform's trust store against the real host
+//! - **TLS.** An AWS endpoint named with http is reached over https ([`upgrade_aws`]). To a
+//!   remote host: verified with the platform's trust store against the real host
 //!   name (SNI too), whatever the bytes travel through. Over a port-forward to a pod: not verified
 //!   (the stream runs inside the API server's authenticated tunnel and in-cluster certificates are
 //!   mostly self-signed); http or https is tried in turn when the env does not say.
@@ -21,8 +22,9 @@
 //!   ([`sigv4_authorization`]).
 //! - **Read-only by default.** GET and HEAD, and POST to the reading APIs ([`is_read_request`]:
 //!   `_search`, `_count`, `_msearch`, `_mget`, `_explain`, `_validate/query`, `_field_caps`,
-//!   `_sql`, ...). Anything else needs writes on: refused in a read-only context, and a protected
-//!   context needs the cluster name typed (checked here). Responses are capped, every request has
+//!   `_sql`, ...; an SQL statement must read: [`sql_reads`]). Anything else needs writes on:
+//!   refused in a read-only context, and a protected context needs the cluster name typed
+//!   (checked here). Responses are capped, every request has
 //!   a timeout, and server text is redacted before it reaches the window.
 use std::{
     collections::HashMap,
@@ -226,9 +228,10 @@ impl ApiPath {
         pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&")
     }
 
-    /// The segments from the first API segment (`_search`, `_cat`, ...) on, lowercase.
+    /// The segments from the first API segment (`_search`, `_cat`, ...) on, lowercase; `_all` is
+    /// an index expression (`/_all/_search`).
     fn api(&self) -> Vec<String> {
-        let i = self.segments.iter().position(|s| s.starts_with('_')).unwrap_or(self.segments.len());
+        let i = self.segments.iter().position(|s| s.starts_with('_') && s != "_all").unwrap_or(self.segments.len());
         self.segments[i..].iter().map(|s| s.to_ascii_lowercase()).collect()
     }
 }
@@ -271,6 +274,39 @@ pub fn is_read_request(method: &str, path: &ApiPath) -> bool {
         }
         _ => false,
     }
+}
+
+/// The SQL plugin's statement of a request is a reading one (`SELECT`, `SHOW`, `DESCRIBE`,
+/// `EXPLAIN`, `WITH`; one statement), or the request is no SQL one. OpenSearch runs `DELETE`
+/// through `_plugins/_sql` when `plugins.sql.delete.enabled` is on; a statement kns cannot find
+/// (not JSON, no `query`) does not count as reading, a cursor's next page does.
+pub fn sql_reads(path: &ApiPath, body: Option<&str>) -> bool {
+    let api = path.api();
+    let a: Vec<&str> = api.iter().map(String::as_str).collect();
+    if !matches!(a.as_slice(), ["_sql", ..] | ["_plugins", "_sql", ..] | ["_opendistro", "_sql", ..]) || a.last() == Some(&"_explain") || a == ["_sql", "translate"] {
+        return true;
+    }
+    let body: Option<Json> = match body.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => match serde_json::from_str(b) {
+            Ok(v) => Some(v),
+            Err(_) => return false,
+        },
+        None => None,
+    };
+    let from_query = path.query.iter().find(|(k, _)| k == "sql" || k == "query").and_then(|(_, v)| v.clone());
+    let statement = body.as_ref().and_then(|b| s(b, "query").map(str::to_string)).or(from_query);
+    match statement {
+        Some(q) => {
+            let q = q.trim().trim_end_matches(';');
+            !q.contains(';') && matches!(crate::database::first_keyword(q).as_str(), "select" | "show" | "describe" | "desc" | "explain" | "with")
+        }
+        None => body.as_ref().is_some_and(|b| s(b, "cursor").is_some()),
+    }
+}
+
+/// [`is_read_request`] and [`sql_reads`]: a request the read-only view sends.
+pub fn is_read(method: &str, path: &ApiPath, body: Option<&str>) -> bool {
+    is_read_request(method, path) && sql_reads(path, body)
 }
 
 /// `_msearch` and `_bulk` take newline-delimited JSON.
@@ -595,7 +631,7 @@ fn candidate_of(id: usize, container: &str, ep: &SearchEndpoint, profile: Option
     let route = route_of(&ep.provider);
     let in_vpc = endpoints::opensearch_in_vpc(&ep.host);
     let suggested_mode = (route == SearchRoute::Remote).then(|| if read_only || in_vpc == Some(false) { SearchMode::Direct } else { SearchMode::Relay });
-    SearchCandidate {
+    let mut c = SearchCandidate {
         id: id.to_string(),
         flavor: ep.flavor,
         url: ep.url(),
@@ -610,7 +646,9 @@ fn candidate_of(id: usize, container: &str, ep: &SearchEndpoint, profile: Option
         auth: auth_shown(ep.user.as_deref(), ep.password.as_ref().and(ep.password_from.clone()), ep.api_key.as_ref().and(ep.api_key_from.clone()), &ep.provider, ep.sigv4_service(), profile),
         keys: ep.keys.clone(),
         suggested_mode,
-    }
+    };
+    upgrade_aws(&mut c);
+    c
 }
 
 // ───────────────────────── detect ─────────────────────────
@@ -1156,6 +1194,20 @@ async fn service_pod(sess: &Session, home_ns: &str, host: &str, port: u16) -> Re
     Ok((ns, name, pick_port(pod)))
 }
 
+/// An AWS endpoint the env names with http is reached over https (port 80 becomes 443): a domain
+/// always serves https, and SigV4 headers (a session token) or a password do not go out in clear.
+fn upgrade_aws(c: &mut SearchCandidate) {
+    if c.provider.is_aws() && c.scheme != "https" {
+        c.scheme = "https".into();
+        c.scheme_guessed = false;
+        if c.port == 80 {
+            c.port = 443;
+        }
+        let path = endpoints::parse_url(&c.url).map(|u| u.path).unwrap_or_default();
+        c.url = format!("https://{}:{}{path}", endpoints::bracket(&c.host), c.port);
+    }
+}
+
 fn host_header(host: &str, port: u16, scheme: &str) -> String {
     let default = (scheme == "https" && port == 443) || (scheme == "http" && port == 80);
     if default { endpoints::bracket(host) } else { format!("{}:{port}", endpoints::bracket(host)) }
@@ -1323,7 +1375,8 @@ pub async fn request(state: &AppState, req: &SearchRawRequest) -> Result<SearchR
         return Err(BackendError::invalid("the method must be GET, HEAD, POST, PUT or DELETE"));
     }
     let path = ApiPath::parse(&req.path)?;
-    if !is_read_request(&method, &path) {
+    let body = req.body.as_deref().filter(|b| !b.trim().is_empty());
+    if !is_read(&method, &path, body) {
         if !req.write {
             return Err(BackendError::new(403, "SearchReadOnly", format!("{method} {} can change data: turn writes on to send it (the view is read-only)", cut(req.path.trim(), 120))));
         }
@@ -1335,7 +1388,6 @@ pub async fn request(state: &AppState, req: &SearchRawRequest) -> Result<SearchR
             return Err(BackendError::new(409, "ConfirmText", format!("{} is a protected context: type {} to write", c.context, c.confirm_name)));
         }
     }
-    let body = req.body.as_deref().filter(|b| !b.trim().is_empty());
     let started = Instant::now();
     let r = c.client.send(state, &method, &path, body).await?;
     let text = String::from_utf8_lossy(&r.body);
@@ -1521,6 +1573,48 @@ mod tests {
         }
         assert_eq!(content_type(&ApiPath::parse("/_msearch").unwrap()), "application/x-ndjson");
         assert_eq!(content_type(&ApiPath::parse("/x/_search").unwrap()), "application/json");
+    }
+
+    #[test]
+    fn sql_statements_and_all() {
+        let r = |m: &str, p: &str, b: Option<&str>| is_read(m, &ApiPath::parse(p).unwrap(), b);
+        assert!(r("POST", "/_all/_search", None));
+        assert!(!r("POST", "/_all/_bulk", None));
+        for (p, b) in [
+            ("/_plugins/_sql", r#"{"query": "SELECT * FROM orders LIMIT 5"}"#),
+            ("/_plugins/_sql?format=jdbc", r#"{"query": "  -- x\n show tables like %"}"#),
+            ("/_opendistro/_sql", r#"{"query": "describe tables like orders;"}"#),
+            ("/_sql?format=txt", r#"{"query": "select 1"}"#),
+            ("/_plugins/_sql", r#"{"cursor": "d:abc"}"#),
+            ("/_plugins/_sql/_explain", r#"{"query": "DELETE FROM orders"}"#),
+            ("/_sql/translate", r#"{"query": "select 1"}"#),
+            ("/_plugins/_ppl", r#"{"query": "source=orders | head 5"}"#),
+        ] {
+            assert!(r("POST", p, Some(b)), "{p} {b}");
+        }
+        for (m, p, b) in [
+            ("POST", "/_plugins/_sql", Some(r#"{"query": "DELETE FROM orders WHERE 1=1"}"#)),
+            ("POST", "/_opendistro/_sql", Some(r#"{"query": "/* x */ delete from orders"}"#)),
+            ("POST", "/_plugins/_sql", Some(r#"{"query": "SELECT 1; DELETE FROM orders"}"#)),
+            ("POST", "/_plugins/_sql", Some("DELETE FROM orders")),
+            ("POST", "/_plugins/_sql", Some("{}")),
+            ("POST", "/_plugins/_sql", None),
+            ("GET", "/_opendistro/_sql?sql=DELETE%20FROM%20orders", None),
+        ] {
+            assert!(!r(m, p, b), "{m} {p} {b:?}");
+        }
+        assert!(r("GET", "/_opendistro/_sql?sql=SELECT%20*%20FROM%20orders", None));
+    }
+
+    #[test]
+    fn aws_endpoints_go_over_https() {
+        let e = env(&[("OPENSEARCH_URL", "http://vpc-logs-abc123.eu-west-1.es.amazonaws.com/")]);
+        let ep = endpoints::search_endpoints(&e).remove(0);
+        let c = candidate_of(0, "app", &ep, Some("prod"), false);
+        assert_eq!((c.scheme.as_str(), c.port, c.url.as_str()), ("https", 443, "https://vpc-logs-abc123.eu-west-1.es.amazonaws.com:443"));
+        let e = env(&[("OPENSEARCH_URL", "http://search.internal:9200")]);
+        let c = candidate_of(0, "app", &endpoints::search_endpoints(&e).remove(0), None, false);
+        assert_eq!((c.scheme.as_str(), c.port), ("http", 9200));
     }
 
     #[test]

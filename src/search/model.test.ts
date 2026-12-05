@@ -75,10 +75,10 @@ describe("console", () => {
     expect(consoleTemplate("orders")).toMatch(/^POST \/orders\/_search\n/);
   });
   it("knows which requests only read (search.rs is_read_request)", () => {
-    for (const [m, p] of [["GET", "/x"], ["HEAD", "/x"], ["POST", "/orders/_search"], ["POST", "/_msearch"], ["POST", "/x/_count"], ["POST", "/_plugins/_sql?format=json"], ["POST", "/x/_explain/1"], ["post", "/_s%65arch"]]) {
+    for (const [m, p] of [["GET", "/x"], ["HEAD", "/x"], ["POST", "/orders/_search"], ["POST", "/_msearch"], ["POST", "/x/_count"], ["POST", "/_plugins/_sql?format=json"], ["POST", "/x/_explain/1"], ["post", "/_s%65arch"], ["POST", "/_all/_search"]]) {
       expect(isReadRequest(m, p), `${m} ${p}`).toBe(true);
     }
-    for (const [m, p] of [["PUT", "/x"], ["DELETE", "/x"], ["POST", "/x"], ["POST", "/x/_doc"], ["POST", "/_bulk"], ["POST", "/x/_update_by_query"], ["POST", "/x/_doc/_search"], ["PATCH", "/x/_search"]]) {
+    for (const [m, p] of [["PUT", "/x"], ["DELETE", "/x"], ["POST", "/x"], ["POST", "/x/_doc"], ["POST", "/_bulk"], ["POST", "/x/_update_by_query"], ["POST", "/x/_doc/_search"], ["PATCH", "/x/_search"], ["POST", "/_all/_bulk"]]) {
       expect(isReadRequest(m, p), `${m} ${p}`).toBe(false);
     }
   });

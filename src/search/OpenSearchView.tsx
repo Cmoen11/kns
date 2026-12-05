@@ -125,6 +125,8 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
   const [writes, setWrites] = useState(false);
   const [login, setLogin] = useState({ user: "", password: "" });
   const sessionRef = useRef<SearchSession | null>(null);
+  /** False once the view is gone: a connection that opens after that is closed at once (its relay pod with it). */
+  const mounted = useRef(true);
   const consoleEd = useRef<JsonEditorHandle | null>(null);
   const dslEd = useRef<JsonEditorHandle | null>(null);
   const draftKey = `${pane}/${refKey}`;
@@ -148,6 +150,7 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
       setPhase({ k: "connecting", label: m === "relay" ? `Starting a relay pod in ${t.namespace} to ${c.host}…` : `Connecting to ${c.url}…` });
       try {
         const s = await backend.searchConnect({ ref: toObjRef(view.ref, context), candidate: c.id, mode: m, user: typed?.user || undefined, password: typed ? typed.password : undefined });
+        if (!mounted.current) return void backend.searchClose(s.id);
         if (sessionRef.current) void backend.searchClose(sessionRef.current.id);
         sessionRef.current = s;
         setSession(s);
@@ -195,13 +198,14 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
   }, [refKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the connection (and its relay pod) goes with the view
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (sessionRef.current) void backend.searchClose(sessionRef.current.id);
       sessionRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ── indices ──
   useEffect(() => {

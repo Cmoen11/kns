@@ -338,7 +338,10 @@ pub fn run() {
         tauri::RunEvent::ExitRequested { code: None, api, .. } if background::keep_running(&event_state) => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => background::show_window(&event_state),
-        tauri::RunEvent::Exit => rpc::cleanup(),
+        tauri::RunEvent::Exit => {
+            rpc::cleanup();
+            relay::cleanup();
+        }
         _ => {
             let _ = handle;
         }

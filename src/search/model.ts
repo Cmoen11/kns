@@ -130,7 +130,7 @@ export function isReadRequest(method: string, path: string): boolean {
       return s;
     }
   });
-  const i = segs.findIndex((s) => s.startsWith("_"));
+  const i = segs.findIndex((s) => s.startsWith("_") && s !== "_all");
   return i >= 0 && READS.test(segs.slice(i).join("/"));
 }
 

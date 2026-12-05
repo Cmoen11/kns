@@ -6,8 +6,10 @@
 //!   kns opens one port-forward stream to it per connection. The pod is hardened (non-root, no
 //!   capabilities, read-only root, RuntimeDefault seccomp, no service account token, small
 //!   limits) and ends itself after [`RELAY_DEADLINE`] whatever happens to kns. It is deleted when
-//!   the tunnel closes (its token is cancelled or the [`Tunnel`] dropped); relays a previous run
-//!   of kns on this machine left behind are deleted when the next relay starts in that namespace.
+//!   the tunnel closes (its token is cancelled or the [`Tunnel`] dropped, also while it starts),
+//!   and the ones still running when kns quits are deleted on the way out ([`cleanup`]); relays a
+//!   previous run of kns on this machine left behind are deleted when the next relay starts in
+//!   that namespace.
 //!   Creating a pod is a cluster write: refused in a read-only context, and the UI asks the human
 //!   first (namespace and target).
 //! - **Direct.** A plain TCP connection from this machine (VPN, public endpoint); the choice for
@@ -19,9 +21,10 @@
 //! - **Target.** Only a host name or IP address and a port (1..=65535) reach the pod's args
 //!   ([`check_target`]): nothing can be read as another socat option or address.
 use std::{
+    collections::HashMap,
     net::SocketAddr,
     pin::Pin,
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     task::{Context, Poll},
     time::Duration,
 };
@@ -42,7 +45,7 @@ use crate::{
     ctxflags, endpoints,
     ipc::{BackendError, Json, Result},
     session::Session,
-    state::AppState,
+    state::{AppState, lock},
 };
 
 /// The relay's image: socat (its entrypoint), small and widely mirrored.
@@ -416,6 +419,24 @@ async fn delete_pod(pods: &Api<Pod>, name: &str) {
     let _ = timeout(DELETE_TIMEOUT, pods.delete(name, &params)).await;
 }
 
+/// The relays this run created and has not deleted yet, by `namespace/name`: deleted on quit.
+fn live() -> &'static Mutex<HashMap<String, Api<Pod>>> {
+    static LIVE: OnceLock<Mutex<HashMap<String, Api<Pod>>>> = OnceLock::new();
+    LIVE.get_or_init(Default::default)
+}
+
+/// Deletes the relays still running (kns quits); waits a few seconds at most.
+pub fn cleanup() {
+    let pods: Vec<(String, Api<Pod>)> = lock(live()).drain().collect();
+    if pods.is_empty() {
+        return;
+    }
+    tauri::async_runtime::block_on(async move {
+        let all = pods.iter().map(|(key, api)| delete_pod(api, key.rsplit('/').next().unwrap_or_default()));
+        let _ = timeout(Duration::from_secs(5), futures::future::join_all(all)).await;
+    });
+}
+
 /// Deletes the relays of this machine's user in `ns` that another run left or that ended; best effort.
 pub async fn sweep(sess: &Session, ns: &str) -> usize {
     let pods: Api<Pod> = Api::namespaced(sess.client.clone(), ns);
@@ -436,22 +457,31 @@ pub async fn sweep(sess: &Session, ns: &str) -> usize {
     n
 }
 
-/// Creates a relay to `host:port` in `ns`, waits until it runs and arranges its deletion on `cancel`.
+/// Creates a relay to `host:port` in `ns`, waits until it runs and arranges its deletion on
+/// `cancel` (also cancelled when this future is dropped before the relay runs).
 async fn start_relay(sess: &Arc<Session>, ns: &str, host: &str, port: u16, cancel: &CancellationToken) -> Result<String> {
     sweep(sess, ns).await;
     let pods: Api<Pod> = Api::namespaced(sess.client.clone(), ns);
     let name = format!("kns-relay-{}", suffix());
     let spec: Pod = serde_json::from_value(relay_pod(&name, ns, host, port, &owner_id(), &run_id()))?;
-    timeout(CONNECT_TIMEOUT, pods.create(&PostParams::default(), &spec)).await.map_err(|_| BackendError::new(0, "Network", "creating the relay pod timed out"))?.map_err(|e| {
+    // deleted when the tunnel closes, from here on (a create that timed out may still have happened)
+    let key = format!("{ns}/{name}");
+    lock(live()).insert(key.clone(), pods.clone());
+    let (pods2, name2, cancel2, key2) = (pods.clone(), name.clone(), cancel.clone(), key.clone());
+    tokio::spawn(async move {
+        cancel2.cancelled().await;
+        if lock(live()).remove(&key2).is_some() {
+            delete_pod(&pods2, &name2).await;
+        }
+    });
+    let starting = cancel.clone().drop_guard();
+    let created = timeout(CONNECT_TIMEOUT, pods.create(&PostParams::default(), &spec)).await.map_err(|_| BackendError::new(0, "Network", "creating the relay pod timed out"))?;
+    created.map_err(|e| {
+        // not created: nothing to delete (a name taken by another pod stays)
+        lock(live()).remove(&key);
         let e = BackendError::from(e);
         BackendError::new(e.code, e.reason, format!("kns could not create a relay pod in namespace {ns}: {}", e.message))
     })?;
-    // deleted when the tunnel closes, from here on
-    let (pods2, name2, cancel2) = (pods.clone(), name.clone(), cancel.clone());
-    tokio::spawn(async move {
-        cancel2.cancelled().await;
-        delete_pod(&pods2, &name2).await;
-    });
     let started = tokio::time::Instant::now();
     loop {
         if cancel.is_cancelled() {
@@ -463,16 +493,13 @@ async fn start_relay(sess: &Arc<Session>, ns: &str, host: &str, port: u16, cance
             Err(_) => Ok(false),
         };
         match state {
-            Ok(true) => return Ok(name),
+            Ok(true) => {
+                starting.disarm();
+                return Ok(name);
+            }
             Ok(false) if started.elapsed() < RELAY_START => sleep(Duration::from_millis(500)).await,
-            Ok(false) => {
-                cancel.cancel();
-                return Err(BackendError::new(0, "RelayStart", format!("the relay pod {name} in {ns} did not start within {} s", RELAY_START.as_secs())));
-            }
-            Err(why) => {
-                cancel.cancel();
-                return Err(BackendError::new(0, "RelayStart", crate::redact::clean_untrusted(&why, 500)));
-            }
+            Ok(false) => return Err(BackendError::new(0, "RelayStart", format!("the relay pod {name} in {ns} did not start within {} s", RELAY_START.as_secs()))),
+            Err(why) => return Err(BackendError::new(0, "RelayStart", crate::redact::clean_untrusted(&why, 500))),
         }
     }
 }

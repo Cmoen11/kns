@@ -24,7 +24,8 @@
 //!   UI), straight from this machine, a port-forward to a pod behind the Service, or to the app's
 //!   own pod. One relay serves every connection to its target and goes when the last one closes
 //!   (a failed login keeps it a minute for the next try). TLS names the real host (SNI); the
-//!   certificate is not checked (the RDS CA is not in the web roots): libpq's `sslmode=require`.
+//!   certificate is not checked (the RDS CA is not in the web roots): libpq's `sslmode=require`,
+//!   and to an AWS host TLS is a must ([`Route::tls_required`]).
 //!   The env's password is only used for the host the env names it for. IAM database
 //!   authentication tokens are not minted. MySQL runs without TLS.
 //! - **Read-only by default.** A query must be one statement (the server prepares it first) of a
@@ -40,6 +41,7 @@ use std::{
 use k8s_openapi::api::core::v1::Pod;
 use kube::api::Api;
 use tokio::{io::copy_bidirectional, net::TcpListener, time::timeout};
+use tokio_postgres::config::SslMode;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -495,6 +497,11 @@ impl Route {
             Route::Tunnel(tunnel) => tunnel.target().0.to_string(),
         }
     }
+    /// TLS is a must to AWS (RDS always offers it): a password does not go out in clear text
+    /// because something on the way said the server has no TLS.
+    fn tls_required(&self) -> bool {
+        matches!(self, Route::Tunnel(tunnel) if endpoints::classify(tunnel.target().0).is_aws())
+    }
     fn relay(&self) -> Option<DbRelay> {
         match self {
             Route::Tunnel(tunnel) => tunnel.relay().map(|(ns, pod)| DbRelay { namespace: ns.into(), pod: pod.into() }),
@@ -526,9 +533,10 @@ fn linger(route: Route) {
 /// (context, namespace, host, port)
 type TunnelKey = (String, String, String, u16);
 
-/// The relays in use: connections to one target share one.
+/// The relays in use: connections to one target share one. the second field serializes starting one, so
+/// two first connects to a target do not start two relay pods.
 #[derive(Default)]
-struct DbTunnels(Mutex<HashMap<TunnelKey, Weak<Tunnel>>>);
+struct DbTunnels(Mutex<HashMap<TunnelKey, Weak<Tunnel>>>, tokio::sync::Mutex<()>);
 
 struct DbConn {
     engine: DbEngine,
@@ -944,18 +952,19 @@ impl tokio::io::AsyncWrite for PgStream {
 
 async fn pg_connect(route: &Route, login: &Login<'_>, database: &str, cancel: CancellationToken) -> Result<tokio_postgres::Client> {
     let stream = PgStream(route.stream(cancel.clone()).await?);
-    pg_handshake(stream, login, database, cancel, &route.tls_name()).await
+    let mode = if route.tls_required() { SslMode::Require } else { SslMode::Prefer };
+    pg_handshake(stream, login, database, cancel, &route.tls_name(), mode).await
 }
 
-/// The Postgres startup over any stream: TLS when the server offers it (asking for `tls_name`),
-/// then authentication.
-async fn pg_handshake<S>(stream: S, login: &Login<'_>, database: &str, cancel: CancellationToken, tls_name: &str) -> Result<tokio_postgres::Client>
+/// The Postgres startup over any stream: TLS when the server offers it (asking for `tls_name`;
+/// a must with `Require`), then authentication.
+async fn pg_handshake<S>(stream: S, login: &Login<'_>, database: &str, cancel: CancellationToken, tls_name: &str, mode: SslMode) -> Result<tokio_postgres::Client>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     use tokio_postgres::tls::MakeTlsConnect;
     let mut cfg = tokio_postgres::Config::new();
-    cfg.user(login.user).dbname(database).application_name("kns").ssl_mode(tokio_postgres::config::SslMode::Prefer);
+    cfg.user(login.user).dbname(database).application_name("kns").ssl_mode(mode);
     if let Some(p) = login.password {
         cfg.password(p);
     }
@@ -1091,6 +1100,7 @@ async fn tunnel_route(state: &AppState, context: &str, ns: &str, host: &str, por
     }
     let key = (context.to_string(), ns.to_string(), host.clone(), port);
     let pool = state.ext::<DbTunnels>();
+    let _opening = pool.1.lock().await;
     let alive = lock(&pool.0).get(&key).and_then(Weak::upgrade).filter(|t| !t.is_closed());
     if let Some(tunnel) = alive {
         return Ok(Route::Tunnel(tunnel));
@@ -1894,6 +1904,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tls_is_a_must_to_aws() {
+        let state = AppState::default();
+        let route = |host: &'static str| {
+            let state = &state;
+            async move { Route::Tunnel(Arc::new(Tunnel::open(state, "any", relay::Mode::Direct, host, 5432, &CancellationToken::new()).await.unwrap())) }
+        };
+        assert!(route("orders.cluster-c9akciq32.eu-west-1.rds.amazonaws.com").await.tls_required());
+        assert!(route("app.proxy-c9akciq32.eu-west-1.rds.amazonaws.com").await.tls_required());
+        assert!(!route("db.example.com").await.tls_required());
+        // a server (or something on the way) that says it has no TLS gets no startup message
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 8];
+            s.read_exact(&mut req).await.unwrap();
+            s.write_all(b"N").await.unwrap();
+            let mut rest = Vec::new();
+            let _ = timeout(Duration::from_secs(2), s.read_to_end(&mut rest)).await;
+            (req, rest)
+        });
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let login = Login { user: "app", password: Some("secret") };
+        assert!(pg_handshake(tcp, &login, "shop", CancellationToken::new(), "db.example.com", SslMode::Require).await.is_err());
+        let (req, rest) = server.await.unwrap();
+        assert_eq!(req, [0, 0, 0, 8, 4, 210, 22, 47], "an SSLRequest first");
+        assert!(rest.is_empty(), "{rest:?}");
+    }
+
+    #[tokio::test]
     async fn live_postgres() {
         let Ok(cfg) = std::env::var("KNS_TEST_PG") else { return };
         let (client, connection) = tokio_postgres::connect(&cfg, tokio_postgres::NoTls).await.unwrap();
@@ -1912,11 +1953,11 @@ mod tests {
         // the handshake kns uses over the tunnel: TLS when offered (Ubuntu's server has a self-signed certificate)
         let tcp = tokio::net::TcpStream::connect(("127.0.0.1", 5432)).await.unwrap();
         let login = Login { user: "postgres", password: Some("pw") };
-        let c = pg_handshake(tcp, &login, "shop", CancellationToken::new(), "localhost").await.unwrap();
+        let c = pg_handshake(tcp, &login, "shop", CancellationToken::new(), "localhost", SslMode::Prefer).await.unwrap();
         let ssl: bool = c.query_one("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()", &[]).await.unwrap().get(0);
         assert!(ssl);
         let tcp = tokio::net::TcpStream::connect(("127.0.0.1", 5432)).await.unwrap();
-        let e = pg_handshake(tcp, &Login { password: Some("wrong"), ..login }, "shop", CancellationToken::new(), "localhost").await.unwrap_err();
+        let e = pg_handshake(tcp, &Login { password: Some("wrong"), ..login }, "shop", CancellationToken::new(), "localhost", SslMode::Prefer).await.unwrap_err();
         assert_eq!(e.reason, "DbAuth");
         let r = query(&state, &q("select id::int8, total from orders order by id limit 1", false)).await.unwrap();
         assert_eq!(r.columns[0].type_name.as_deref(), Some("int8"));

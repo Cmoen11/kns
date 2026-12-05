@@ -117,6 +117,8 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   const [cell, setCell] = useState<{ value: string | null; column: string } | null>(null);
   const [login, setLogin] = useState({ user: "", password: "", database: "" });
   const sessionRef = useRef<DbSession | null>(null);
+  /** False once the view is gone: a connection that opens after that is closed at once (its relay pod with it). */
+  const mounted = useRef(true);
   const editor = useRef<SqlEditorHandle | null>(null);
   const draftKey = `${pane}/${refKey}`;
 
@@ -153,6 +155,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
             ref, engine: t.engine, container: t.container, port: t.port, user: c.user, password: c.password, database: c.database || undefined,
             external: t.external && how ? { host: t.external.host, via: how } : undefined,
           });
+          if (!mounted.current) return void backend.dbClose(s.id);
           if (sessionRef.current) void backend.dbClose(sessionRef.current.id);
           sessionRef.current = s;
           setSession(s);
@@ -216,13 +219,14 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   }, [refKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the connection goes with the view
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       if (sessionRef.current) void backend.dbClose(sessionRef.current.id);
       sessionRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ── the tables ──
   useEffect(() => {
@@ -503,9 +507,10 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
         <span className="db-engine">{engineLabel(session)}</span>
         {target.external ? (
           <>
-            <span className="db-provider" data-provider={target.external.provider} title={target.external.region ? `${target.external.label} in ${target.external.region}` : target.external.label}>
+            {/* the database picker below already names the provider */}
+            {!(detected && allTargets(detected).length > 1) && <span className="db-provider" data-provider={target.external.provider} title={target.external.region ? `${target.external.label} in ${target.external.region}` : target.external.label}>
               {target.external.label}
-            </span>
+            </span>}
             <span
               className="db-muted db-where"
               title={`${hostPort(target.external.host, target.port)} · from the env of ${target.pod || target.external.service || ""}${target.external.keys.length ? ` (${target.external.keys.join(", ")})` : ""}`}
