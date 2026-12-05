@@ -1,0 +1,90 @@
+/* The data stores view (src/datastores/DataStoresView.tsx): one row per endpoint, sections by
+   kind, the users of the cursor row below. Only --k-* tokens. Every row is a grid on the same
+   columns. No animation. */
+
+.ds {
+  --ds-cols: 7ch minmax(9ch, 0.55fr) minmax(18ch, 2.2fr) minmax(8ch, 0.5fr) minmax(8ch, 0.6fr) minmax(14ch, 1.4fr);
+  display: flex; flex-direction: column; height: 100%; min-height: 0;
+  background: var(--k-bg-pane); color: var(--k-text-2);
+}
+.ds .muted { color: var(--k-text-muted); }
+
+.ds-head {
+  display: flex; align-items: center; gap: var(--k-luft-2); flex: none; min-width: 0;
+  height: var(--k-h-col-header); padding-inline: var(--k-luft-15);
+  background: var(--k-bg-header); color: var(--k-text-3); white-space: nowrap; overflow: hidden;
+}
+.ds-head-ref { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; }
+.ds-head-time { margin-inline-start: auto; }
+.ds-notes {
+  display: flex; flex-wrap: wrap; gap: var(--k-luft-05) var(--k-luft-2); flex: none;
+  padding: var(--k-luft-05) var(--k-luft-15); color: var(--k-text-muted); background: var(--k-tint-warn);
+}
+
+.ds-cols {
+  display: grid; grid-template-columns: var(--ds-cols); align-items: center; flex: none;
+  height: var(--k-h-col-header); padding-inline: var(--k-luft-15); color: var(--k-text-muted);
+  border-bottom: var(--k-hair) solid var(--k-line); text-transform: lowercase;
+}
+
+.ds-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--k-luft-2); outline: none; }
+
+.ds-group + .ds-group { margin-top: var(--k-luft-1); }
+.ds-section {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; align-items: center; gap: var(--k-luft-1); min-width: 0;
+  height: var(--k-h-row); padding-inline: var(--k-luft-15);
+  background: var(--k-bg-pane); color: var(--k-text-3); white-space: nowrap;
+  border-bottom: var(--k-hair) solid var(--k-line);
+}
+.ds-section-title { color: var(--k-text); }
+
+.ds-row {
+  display: grid; grid-template-columns: var(--ds-cols); align-items: center;
+  min-height: var(--k-h-row); padding-inline: var(--k-luft-15); cursor: default;
+}
+.ds-row:hover { background: var(--k-row-hover); }
+.ds-row[data-focus] { background: var(--k-row-focus-idle); color: var(--k-text); }
+.ds[data-active] .ds-row[data-focus] { background: var(--k-row-focus); }
+
+.ds-cell {
+  display: flex; align-items: center; gap: var(--k-luft-1); min-width: 0; height: 100%;
+  padding-inline: var(--k-luft-05); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ds-kind { color: var(--k-text-3); }
+.ds-engine { font-family: var(--k-font-mono); font-size: var(--k-type-mono); }
+
+.ds-badge {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  padding: 0 var(--k-luft-1); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius);
+  color: var(--k-text-2); font-size: var(--k-type-ui);
+}
+.ds-badge[data-managed] { border-color: var(--k-accent); color: var(--k-text); }
+.ds-badge[data-provider="sidecar"], .ds-badge[data-provider="external"] { border-style: dashed; }
+
+.ds-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--k-text); font-family: var(--k-font-mono); font-size: var(--k-type-mono); unicode-bidi: isolate; }
+.ds-endpoint .muted { font-family: var(--k-font-mono); font-size: var(--k-type-mono); }
+.ds-tag {
+  flex: none; padding-inline: var(--k-luft-05); border-radius: var(--k-radius);
+  background: var(--k-bg-chip); color: var(--k-text-3); font-size: var(--k-type-label-s);
+}
+.ds-dbs { color: var(--k-text-3); }
+.ds-count {
+  flex: none; min-width: 2.5ch; text-align: end; color: var(--k-text);
+}
+.ds-count[data-zero] { color: var(--k-text-muted); }
+.ds-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+
+/* the users of the cursor row */
+.ds-detail {
+  display: flex; flex-direction: column; gap: var(--k-luft-1); flex: none; max-height: 42%; overflow: auto;
+  padding: var(--k-luft-15); border-top: var(--k-hair) solid var(--k-divider); background: var(--k-bg-header);
+}
+.ds-dhead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--k-luft-15); }
+.ds-dline { color: var(--k-text-2); overflow-wrap: anywhere; }
+.ds-dline .t-label { color: var(--k-text-muted); text-transform: uppercase; margin-inline-end: var(--k-luft-1); }
+.ds-users-list { display: grid; grid-template-columns: minmax(14ch, max-content) minmax(16ch, 1fr) minmax(20ch, 1.6fr); gap: var(--k-luft-05) var(--k-luft-2); align-items: baseline; }
+.ds-user { display: contents; }
+.ds-uname { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.ds-ukeys { display: flex; flex-wrap: wrap; gap: var(--k-luft-05); align-items: center; }
+.ds-ucred { color: var(--k-text-3); overflow-wrap: anywhere; unicode-bidi: isolate; }

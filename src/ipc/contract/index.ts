@@ -2,6 +2,7 @@
 // Re-exported from ../types.ts, so `import type { DevSet } from "../ipc"` works everywhere.
 export * from "./agents";
 export * from "./catalog";
+export * from "./datastores";
 export * from "./db";
 export * from "./debug";
 export * from "./dev";
@@ -14,5 +15,6 @@ export * from "./health";
 export * from "./logs";
 export * from "./pack";
 export * from "./routes";
+export * from "./search";
 export * from "./traffic";
 export * from "./update";

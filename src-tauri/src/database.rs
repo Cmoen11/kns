@@ -15,30 +15,46 @@
 //!   connection. Postgres TLS is used when the server offers it, without certificate checks: the
 //!   stream already runs inside the API server's authenticated tunnel, and the certificate cannot
 //!   name 127.0.0.1 (libpq's `sslmode=require`).
+//! - **Outside the pod.** When the object has no database server, or next to one, the env of the
+//!   app's containers is read for databases it uses ([`endpoints::sql_endpoints`]: `DATABASE_URL`,
+//!   JDBC URLs, `SPRING_DATASOURCE_*`, `DB_HOST` / `PGHOST` / `MYSQL_HOST` and friends): Aurora,
+//!   RDS, RDS Proxy, another host, a Service in the cluster (an ExternalName Service is followed to
+//!   its host), a sidecar. Each is reached a way the UI picks ([`DbVia`]): a relay pod in the app's
+//!   namespace ([`relay::Tunnel`], a cluster write: refused in a read-only context, asked for by the
+//!   UI), straight from this machine, a port-forward to a pod behind the Service, or to the app's
+//!   own pod. One relay serves every connection to its target and goes when the last one closes
+//!   (a failed login keeps it a minute for the next try). TLS names the real host (SNI); the
+//!   certificate is not checked (the RDS CA is not in the web roots): libpq's `sslmode=require`,
+//!   and to an AWS host TLS is a must ([`Route::tls_required`]).
+//!   The env's password is only used for the host the env names it for. IAM database
+//!   authentication tokens are not minted. MySQL runs without TLS.
 //! - **Read-only by default.** A query must be one statement (the server prepares it first) of a
 //!   reading kind (SELECT, WITH, VALUES, TABLE, SHOW, EXPLAIN, DESCRIBE) and runs in a read-only
 //!   transaction that is rolled back. `write: true` runs it read-write and commits; refused in a
 //!   read-only context, and a protected context needs the database name typed (checked here).
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 
 use k8s_openapi::api::core::v1::Pod;
 use kube::api::Api;
 use tokio::{io::copy_bidirectional, net::TcpListener, time::timeout};
+use tokio_postgres::config::SslMode;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     contract::{
-        DbColumn, DbConnectRequest, DbCredential, DbEngine, DbIndex, DbQueryRequest, DbResult, DbResultColumn, DbRowsRequest, DbSchema, DbSchemaEntry, DbSession, DbTableEntry,
-        DbTableInfo, DbTableRequest, DbTarget,
+        DbColumn, DbConnectRequest, DbCredential, DbEngine, DbExternal, DbIndex, DbProvider, DbQueryRequest, DbRelay, DbResult, DbResultColumn, DbRowsRequest, DbSchema, DbSchemaEntry,
+        DbSession, DbTableEntry, DbTableInfo, DbTableRequest, DbTarget, DbVia,
     },
+    endpoints,
     env::{self, RawEnv},
     forward::pod_spec,
     ipc::{BackendError, Gvr, Json, ObjRef, Result},
     objects, redact,
+    relay::{self, BoxIo, Tunnel},
     session::{Session, api_path, with_query},
     state::{AppState, lock},
 };
@@ -51,6 +67,10 @@ const MAX_CELL: usize = 16 * 1024;
 const DEFAULT_LIMIT: u32 = 500;
 const MAX_LIMIT: u32 = 5000;
 const STATEMENT_TIMEOUT_MS: u32 = 60_000;
+/// A relay whose connection failed stays this long for the next try (another user or password).
+const RELAY_LINGER: Duration = Duration::from_secs(60);
+/// App containers whose env is read for databases outside the pod.
+const MAX_APP_CONTAINERS: usize = 4;
 
 // ───────────────────────── detection (pure) ─────────────────────────
 
@@ -245,6 +265,140 @@ pub fn is_primary(labels: &Json) -> bool {
         || l("app.kubernetes.io/component") == Some("primary")
 }
 
+// ───────────────────────── databases outside the pod (pure) ─────────────────────────
+
+fn engine_name(engine: DbEngine) -> &'static str {
+    match engine {
+        DbEngine::Postgres => "PostgreSQL",
+        DbEngine::Mysql => "MySQL",
+    }
+}
+
+/// What the UI is told about where an endpoint runs: (provider, label, ways to reach it, best first).
+pub fn provider_of(p: &endpoints::Provider, engine: DbEngine) -> (DbProvider, String, Vec<DbVia>) {
+    use endpoints::Provider as P;
+    let e = engine_name(engine);
+    let away = vec![DbVia::Relay, DbVia::Direct];
+    match p {
+        P::AwsAurora { .. } => (DbProvider::Aurora, format!("Amazon Aurora {e} (writer)"), away),
+        P::AwsAuroraReader { .. } => (DbProvider::AuroraReader, format!("Amazon Aurora {e} (reader)"), away),
+        P::AwsRdsProxy { .. } => (DbProvider::RdsProxy, format!("Amazon RDS Proxy ({e})"), away),
+        P::AwsRds { .. } => (DbProvider::Rds, format!("Amazon RDS for {e}"), away),
+        // a Service is looked up later (resolve_service): a selector adds `service`
+        P::InCluster => (DbProvider::Cluster, format!("{e} in the cluster"), vec![DbVia::Relay]),
+        P::Loopback => (DbProvider::Sidecar, format!("{e} sidecar (localhost)"), vec![DbVia::Pod]),
+        _ => (DbProvider::External, format!("{e} at another host"), away),
+    }
+}
+
+fn external_of(host: &str, keys: Vec<String>, ssl_mode: Option<String>, iam_auth: bool, engine: DbEngine) -> DbExternal {
+    let p = endpoints::classify(host);
+    let (provider, label, via) = provider_of(&p, engine);
+    DbExternal { host: host.to_string(), provider, label, region: p.region().map(str::to_string), keys, via, service: None, ssl_mode, iam_auth }
+}
+
+/// A target with its credentials (passwords included).
+type Found = (DbTarget, Vec<Cred>);
+
+/// The databases an app container's env names, as targets with their credentials; an Aurora
+/// reader after the rest.
+pub fn external_targets(ns: &str, pod: &str, container: &str, image: &str, env: &[RawEnv]) -> Vec<(DbTarget, Vec<Cred>)> {
+    let mut out: Vec<Found> = Vec::new();
+    for ep in endpoints::sql_endpoints(env) {
+        let mut notes = Vec::new();
+        let mut creds = Vec::new();
+        match &ep.user {
+            Some(user) => {
+                if let (Some(key), None) = (&ep.password_key, &ep.password) {
+                    notes.push(format!("the password in {key} could not be read: type it"));
+                }
+                creds.push(Cred { shown: DbCredential { user: user.clone(), database: ep.database.clone(), from: ep.password_from.clone() }, password: ep.password.clone() });
+            }
+            None => notes.push("the env names no user for this database: type one".into()),
+        }
+        if ep.iam_auth {
+            notes.push("the app signs in with an AWS IAM token (IAM database authentication): kns does not create those; log in as a user with a password".into());
+        }
+        let external = external_of(&ep.host, ep.keys.clone(), ep.ssl_mode.clone(), ep.iam_auth, ep.engine);
+        let t = DbTarget {
+            engine: ep.engine,
+            namespace: ns.to_string(),
+            pod: pod.to_string(),
+            container: container.to_string(),
+            image: image.to_string(),
+            port: ep.port,
+            credentials: creds.iter().map(|c: &Cred| c.shown.clone()).collect(),
+            notes,
+            external: Some(external),
+            others: vec![],
+        };
+        out.push((t, creds));
+    }
+    out.sort_by_key(|(t, _)| t.external.as_ref().is_some_and(|e| e.provider == DbProvider::AuroraReader));
+    out
+}
+
+/// The engine behind a Service, from its ports (number, name) and its name.
+pub fn engine_of_service(name: &str, ports: &[Json]) -> Option<DbEngine> {
+    let number = |p: &Json| p.get("port").and_then(Json::as_u64);
+    for p in ports {
+        match number(p) {
+            Some(5432) => return Some(DbEngine::Postgres),
+            Some(3306) => return Some(DbEngine::Mysql),
+            _ => {}
+        }
+        if let Some(e) = s(p, "name").and_then(engine_of_image) {
+            return Some(e);
+        }
+    }
+    engine_of_image(name)
+}
+
+/// An ExternalName Service whose target is a database (Aurora, RDS, ...): a target without a pod
+/// (no env, so no credentials).
+pub fn external_name_target(svc: &Json) -> Option<DbTarget> {
+    let host = s(svc.get("spec")?, "externalName")?.trim_end_matches('.').to_ascii_lowercase();
+    if !endpoints::valid_host(&host) {
+        return None;
+    }
+    let name = svc.pointer("/metadata/name").and_then(Json::as_str).unwrap_or_default();
+    let ns = svc.pointer("/metadata/namespace").and_then(Json::as_str).unwrap_or_default();
+    let ports = arr(svc.pointer("/spec/ports"));
+    let engine = engine_of_service(name, ports)?;
+    let port = ports.first().and_then(|p| p.get("port")).and_then(Json::as_u64).and_then(|n| u16::try_from(n).ok()).unwrap_or(default_port(engine));
+    let mut external = external_of(&host, vec![], None, false, engine);
+    external.service = Some(format!("{name}.{ns}"));
+    Some(DbTarget {
+        engine,
+        namespace: ns.to_string(),
+        pod: String::new(),
+        container: String::new(),
+        image: String::new(),
+        port,
+        credentials: vec![],
+        notes: vec!["an ExternalName Service has no env to read credentials from: open the app that uses it (its pod or Deployment) to log in as the app, or type a user and password".into()],
+        external: Some(external),
+        others: vec![],
+    })
+}
+
+/// The port a Service's `port` reaches in a pod: its `targetPort` (a number, or a name the pod's
+/// containers declare), else the same number.
+pub fn service_target_port(svc: &Json, port: u16, pod_spec: &Json) -> Option<u16> {
+    let ports = arr(svc.pointer("/spec/ports"));
+    let entry = ports.iter().find(|p| p.get("port").and_then(Json::as_u64) == Some(u64::from(port))).or_else(|| (ports.len() == 1).then(|| &ports[0]))?;
+    match entry.get("targetPort") {
+        Some(Json::Number(n)) => n.as_u64().and_then(|n| u16::try_from(n).ok()),
+        Some(Json::String(name)) => arr(pod_spec.get("containers"))
+            .iter()
+            .flat_map(|c| arr(c.get("ports")))
+            .find(|p| s(p, "name") == Some(name.as_str()))
+            .and_then(|p| p.get("containerPort").and_then(Json::as_u64))
+            .and_then(|n| u16::try_from(n).ok()),
+        _ => entry.get("port").and_then(Json::as_u64).and_then(|n| u16::try_from(n).ok()),
+    }
+}
+
 // ───────────────────────── SQL helpers (pure) ─────────────────────────
 
 /// The first keyword of a statement, lowercase, after whitespace, comments and opening parentheses.
@@ -315,11 +469,82 @@ enum Conn {
     Closed,
 }
 
+/// The way to the server a connection takes.
+#[derive(Clone)]
+enum Route {
+    /// a port-forward to a pod
+    Pod { sess: Arc<Session>, ns: String, pod: String, port: u16 },
+    /// a relay pod or a direct connection (shared by the connections to one target)
+    Tunnel(Arc<Tunnel>),
+}
+
+impl Route {
+    /// A new stream to the server; a port-forward lives until `cancel`, a tunnel's stream until it is dropped.
+    async fn stream(&self, cancel: CancellationToken) -> Result<BoxIo> {
+        match self {
+            Route::Pod { sess, ns, pod, port } => {
+                let stream = pod_stream(sess, ns, pod, *port, cancel).await?;
+                let boxed: BoxIo = Box::new(stream);
+                Ok(boxed)
+            }
+            Route::Tunnel(tunnel) => tunnel.stream().await,
+        }
+    }
+    /// The name TLS asks for: the real host through a tunnel (SNI); a port-forward's certificate cannot name 127.0.0.1.
+    fn tls_name(&self) -> String {
+        match self {
+            Route::Pod { .. } => "localhost".into(),
+            Route::Tunnel(tunnel) => tunnel.target().0.to_string(),
+        }
+    }
+    /// TLS is a must to AWS (RDS always offers it): a password does not go out in clear text
+    /// because something on the way said the server has no TLS.
+    fn tls_required(&self) -> bool {
+        matches!(self, Route::Tunnel(tunnel) if endpoints::classify(tunnel.target().0).is_aws())
+    }
+    fn relay(&self) -> Option<DbRelay> {
+        match self {
+            Route::Tunnel(tunnel) => tunnel.relay().map(|(ns, pod)| DbRelay { namespace: ns.into(), pod: pod.into() }),
+            Route::Pod { .. } => None,
+        }
+    }
+    /// A failed connection's error, with what the relay logged (socat says when the host refused or does not resolve).
+    async fn explain(&self, mut e: BackendError) -> BackendError {
+        let Route::Tunnel(tunnel) = self else { return e };
+        if e.reason == "DbConnect"
+            && let Some(log) = tunnel.relay_log().await
+        {
+            e.message.push_str(&format!(". The relay pod logged: {log}"));
+        }
+        e
+    }
+}
+
+/// Keeps a route (its relay) a while after a failed connection, for the next try.
+fn linger(route: Route) {
+    if matches!(route, Route::Tunnel(_)) {
+        tokio::spawn(async move {
+            tokio::time::sleep(RELAY_LINGER).await;
+            drop(route);
+        });
+    }
+}
+
+/// (context, namespace, host, port)
+type TunnelKey = (String, String, String, u16);
+
+/// The relays in use: connections to one target share one. the second field serializes starting one, so
+/// two first connects to a target do not start two relay pods.
+#[derive(Default)]
+struct DbTunnels(Mutex<HashMap<TunnelKey, Weak<Tunnel>>>, tokio::sync::Mutex<()>);
+
 struct DbConn {
     engine: DbEngine,
     context: String,
-    pod: ObjRef,
-    port: u16,
+    /// taken when the session closes (the last connection's relay goes with it)
+    route: Mutex<Option<Route>>,
+    via: Option<DbVia>,
+    relay: Option<DbRelay>,
     user: String,
     password: Option<String>,
     database: Mutex<String>,
@@ -337,6 +562,9 @@ impl DbConn {
     }
     fn close_tunnel(&self) {
         lock(&self.tunnel).cancel();
+    }
+    fn session(&self, id: &str, database: String, server_version: String, databases: Vec<String>) -> DbSession {
+        DbSession { id: id.to_string(), engine: self.engine, user: self.user.clone(), database, server_version, databases, via: self.via, relay: self.relay.clone() }
     }
 }
 
@@ -467,31 +695,12 @@ async fn operator_credentials(sess: &Session, ns: &str, labels: &Json, notes: &m
     out
 }
 
-/// What runs behind an object, with every credential kns can find (passwords included).
-async fn detect_full(state: &AppState, obj: &ObjRef) -> Result<(DbTarget, Vec<Cred>)> {
-    let (sess, pod) = pick_pod(state, obj).await?;
-    let ns = pod.pointer("/metadata/namespace").and_then(Json::as_str).unwrap_or_default().to_string();
-    let name = pod.pointer("/metadata/name").and_then(Json::as_str).unwrap_or_default().to_string();
-    let spec = pod_spec(&pod).ok_or_else(|| BackendError::invalid("the pod has no spec"))?;
-    let labels = pod.pointer("/metadata/labels").cloned().unwrap_or(Json::Null);
-    let cnpg = labels.get("cnpg.io/cluster").is_some();
-    let (container, image, engine, port) = match detect_container(spec) {
-        Some(d) => d,
-        None if cnpg => {
-            let c = arr(spec.get("containers")).first().ok_or_else(|| BackendError::invalid("the pod has no containers"))?;
-            (s(c, "name").unwrap_or_default().to_string(), s(c, "image").unwrap_or_default().to_string(), DbEngine::Postgres, 5432)
-        }
-        None => {
-            return Err(BackendError::new(
-                404,
-                "NoDatabase",
-                format!("no Postgres or MySQL/MariaDB server found in pod {name}: no container has a database image, the engine's env or port 5432 / 3306"),
-            ));
-        }
-    };
-    let pod_ref = ObjRef { context: obj.context.clone(), gvr: Gvr::new("", "v1", "pods"), namespace: Some(ns.clone()), name: name.clone() };
+/// The database server in a pod's container, with every credential kns can find (passwords included).
+async fn server_target(state: &AppState, sess: &Session, context: &str, pod_ref: &ObjRef, spec: &Json, labels: &Json, found: (String, String, DbEngine, u16)) -> Result<Found> {
+    let (container, image, engine, port) = found;
+    let ns = pod_ref.ns().unwrap_or_default().to_string();
     let mut notes = Vec::new();
-    let loaded = env::load(state, &obj.context, &pod_ref, Some(&container)).await?;
+    let loaded = env::load(state, context, pod_ref, Some(&container)).await?;
     notes.extend(loaded.warnings.iter().map(|w| redact::clean_untrusted(w, 300)));
     let mut raw = loaded.rows;
     // KEY_FILE pointing into a mounted Secret: read the key as KEY
@@ -500,7 +709,7 @@ async fn detect_full(state: &AppState, obj: &ObjRef) -> Result<(DbTarget, Vec<Cr
             if raw.iter().any(|e| e.key == key) {
                 continue;
             }
-            match read_secret(&sess, &ns, &secret).await {
+            match read_secret(sess, &ns, &secret).await {
                 Ok(d) => {
                     if let Some(v) = d.get(&skey) {
                         raw.push(RawEnv { key: key.clone(), source: crate::ipc::EnvSource::Secret, from: Some(format!("file from secret/{secret}:{skey}")), value: Some(v.trim_end_matches(['\n', '\r']).to_string()) });
@@ -512,7 +721,7 @@ async fn detect_full(state: &AppState, obj: &ObjRef) -> Result<(DbTarget, Vec<Cr
     }
     let mut creds = Vec::new();
     if engine == DbEngine::Postgres {
-        for c in operator_credentials(&sess, &ns, &labels, &mut notes).await {
+        for c in operator_credentials(sess, &ns, labels, &mut notes).await {
             push(&mut creds, c);
         }
     }
@@ -524,26 +733,145 @@ async fn detect_full(state: &AppState, obj: &ObjRef) -> Result<(DbTarget, Vec<Cr
         push(&mut creds, c);
     }
     let shown = creds.iter().map(|c| c.shown.clone()).collect();
-    Ok((DbTarget { engine, namespace: ns, pod: name, container, image, port, credentials: shown, notes }, creds))
+    let t = DbTarget { engine, namespace: ns, pod: pod_ref.name.clone(), container, image, port, credentials: shown, notes, external: None, others: vec![] };
+    Ok((t, creds))
+}
+
+/// A Service the env names, looked up: an ExternalName Service is followed to its host; one with
+/// a selector can be reached by a port-forward to its pod.
+async fn resolve_service(sess: &Session, home_ns: &str, (t, _): &mut Found) {
+    let Some(ext) = t.external.as_mut() else { return };
+    if ext.provider != DbProvider::Cluster {
+        return;
+    }
+    let Some(cn) = endpoints::cluster_name(&ext.host) else { return };
+    let ns = cn.namespace.clone().unwrap_or_else(|| home_ns.to_string());
+    ext.service = Some(format!("{}.{ns}", cn.service));
+    match sess.get(&api_path(&Gvr::new("", "v1", "services"), Some(&ns), Some(&cn.service))).await {
+        Ok(svc) => {
+            let target = svc.pointer("/spec/externalName").and_then(Json::as_str).map(|h| h.trim_end_matches('.').to_ascii_lowercase());
+            if svc.pointer("/spec/type").and_then(Json::as_str) == Some("ExternalName") {
+                if let Some(host) = target.filter(|h| endpoints::valid_host(h) && cn.pod.is_none()) {
+                    let p = endpoints::classify(&host);
+                    let (provider, label, via) = provider_of(&p, t.engine);
+                    ext.region = p.region().map(str::to_string);
+                    (ext.host, ext.provider, ext.label, ext.via) = (host, provider, label, via);
+                }
+            } else if cn.pod.is_some() || svc.pointer("/spec/selector").and_then(Json::as_object).is_some_and(|m| !m.is_empty()) {
+                ext.via = vec![DbVia::Service, DbVia::Relay];
+            }
+        }
+        Err(e) => t.notes.push(format!("Service {}.{ns} is not readable ({}): only a relay pod can reach it", cn.service, e.reason)),
+    }
+}
+
+/// Everything behind an object, the one to open first first: a database server in its pod, the
+/// databases its app containers' env names, or an ExternalName Service's host.
+async fn detect_all(state: &AppState, obj: &ObjRef) -> Result<Vec<Found>> {
+    if obj.gvr.group.is_empty() && obj.gvr.resource == "services" {
+        let sess = state.session(&obj.context).await?;
+        let svc = sess.get(&api_path(&obj.gvr, obj.ns(), Some(&obj.name))).await?;
+        if svc.pointer("/spec/type").and_then(Json::as_str) == Some("ExternalName") {
+            let host = svc.pointer("/spec/externalName").and_then(Json::as_str).unwrap_or_default();
+            return match external_name_target(&svc) {
+                Some(t) => Ok(vec![(t, vec![])]),
+                None => Err(BackendError::new(404, "NoDatabase", format!("Service {} points at {host} (ExternalName), and nothing says it is Postgres or MySQL: no port 5432 / 3306 and no such name", obj.name))),
+            };
+        }
+    }
+    let (sess, pod) = pick_pod(state, obj).await?;
+    let ns = pod.pointer("/metadata/namespace").and_then(Json::as_str).unwrap_or_default().to_string();
+    let name = pod.pointer("/metadata/name").and_then(Json::as_str).unwrap_or_default().to_string();
+    let spec = pod_spec(&pod).ok_or_else(|| BackendError::invalid("the pod has no spec"))?;
+    let labels = pod.pointer("/metadata/labels").cloned().unwrap_or(Json::Null);
+    let pod_ref = ObjRef { context: obj.context.clone(), gvr: Gvr::new("", "v1", "pods"), namespace: Some(ns.clone()), name: name.clone() };
+    let cs = arr(spec.get("containers"));
+    let server = match detect_container(spec) {
+        Some(d) => Some(d),
+        // CloudNativePG names its image freely
+        None if labels.get("cnpg.io/cluster").is_some() => cs.first().map(|c| (s(c, "name").unwrap_or_default().to_string(), s(c, "image").unwrap_or_default().to_string(), DbEngine::Postgres, 5432)),
+        None => None,
+    };
+    let mut found: Vec<Found> = Vec::new();
+    if let Some(d) = server.clone() {
+        found.push(server_target(state, &sess, &obj.context, &pod_ref, spec, &labels, d).await?);
+    }
+    // the app containers' env
+    let server_container = server.as_ref().map(|d| d.0.clone());
+    let mut externals: Vec<Found> = Vec::new();
+    let apps: Vec<(String, String)> = cs
+        .iter()
+        .filter_map(|c| Some((s(c, "name")?.to_string(), s(c, "image").unwrap_or_default().to_string())))
+        .filter(|(n, _)| Some(n) != server_container.as_ref())
+        .take(MAX_APP_CONTAINERS)
+        .collect();
+    for (cname, image) in &apps {
+        let Ok(loaded) = env::load(state, &obj.context, &pod_ref, Some(cname.as_str())).await else { continue };
+        let warnings: Vec<String> = loaded.warnings.iter().map(|w| redact::clean_untrusted(w, 300)).collect();
+        for (mut t, creds) in external_targets(&ns, &name, cname, image, &loaded.rows) {
+            let ext = t.external.as_ref().map(|e| (e.host.clone(), e.provider));
+            let same = |x: &Found| x.0.engine == t.engine && x.0.port == t.port && x.0.external.as_ref().map(|e| &e.host) == ext.as_ref().map(|e| &e.0);
+            if externals.iter().any(same) {
+                continue;
+            }
+            // localhost:5432 next to the server found above is that server
+            if server.as_ref().is_some_and(|d| d.3 == t.port) && ext.as_ref().is_some_and(|e| e.1 == DbProvider::Sidecar) {
+                continue;
+            }
+            t.notes.extend(warnings.iter().cloned());
+            externals.push((t, creds));
+        }
+    }
+    for e in &mut externals {
+        resolve_service(&sess, &ns, e).await;
+    }
+    found.extend(externals);
+    if found.is_empty() {
+        return Err(BackendError::new(
+            404,
+            "NoDatabase",
+            format!(
+                "no Postgres or MySQL/MariaDB server found in pod {name}: no container has a database image, the engine's env or port 5432 / 3306, and no env names a database (DATABASE_URL, a JDBC URL, SPRING_DATASOURCE_URL, DB_HOST, PGHOST, MYSQL_HOST, ...)"
+            ),
+        ));
+    }
+    Ok(found)
+}
+
+/// What the human picks from: the first target, the rest in `others`.
+fn shown(found: Vec<Found>) -> DbTarget {
+    let mut it = found.into_iter().map(|(t, _)| t);
+    let mut first = it.next().expect("detect_all returns at least one target");
+    first.others = it.collect();
+    first
 }
 
 pub async fn detect(state: &AppState, obj: &ObjRef) -> Result<DbTarget> {
-    Ok(detect_full(state, obj).await?.0)
+    Ok(shown(detect_all(state, obj).await?))
+}
+
+/// The detected target a connect request names: the same server, or the same host and port.
+fn is_requested(t: &DbTarget, req: &DbConnectRequest) -> bool {
+    if t.engine != req.engine || t.port != req.port {
+        return false;
+    }
+    match (&t.external, &req.external) {
+        (None, None) => t.container == req.container || req.container.is_empty(),
+        (Some(e), Some(r)) => e.host == r.host.trim().to_ascii_lowercase(),
+        _ => false,
+    }
 }
 
 // ───────────────────────── connect ─────────────────────────
 
-/// Where and as whom to log in.
+/// As whom to log in.
 struct Login<'a> {
-    ns: &'a str,
-    pod: &'a str,
-    port: u16,
     user: &'a str,
     password: Option<&'a str>,
 }
 
 /// A port-forward to the pod that lives until `cancel`; returns its data stream.
-async fn pod_stream(sess: &Session, ns: &str, pod: &str, port: u16, cancel: CancellationToken) -> Result<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> {
+async fn pod_stream(sess: &Session, ns: &str, pod: &str, port: u16, cancel: CancellationToken) -> Result<impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static + use<>> {
     let pods: Api<Pod> = Api::namespaced(sess.client.clone(), ns);
     let mut fwd = timeout(CONNECT_TIMEOUT, pods.portforward(pod, &[port])).await.map_err(|_| timed_out("the port-forward"))??;
     let stream = fwd.take_stream(port).ok_or_else(|| BackendError::internal("port-forward stream missing"))?;
@@ -601,25 +929,48 @@ fn pg_tls() -> Result<tokio_postgres_rustls::MakeRustlsConnect> {
     Ok(tokio_postgres_rustls::MakeRustlsConnect::new(config))
 }
 
-async fn pg_connect(sess: &Session, login: &Login<'_>, database: &str, cancel: CancellationToken) -> Result<tokio_postgres::Client> {
-    let stream = pod_stream(sess, login.ns, login.pod, login.port, cancel.clone()).await?;
-    pg_handshake(stream, login, database, cancel).await
+/// A route's stream as a named type: the TLS connector's future is not `Send` over `Box<dyn Io>`.
+struct PgStream(BoxIo);
+
+impl tokio::io::AsyncRead for PgStream {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
+    }
 }
 
-/// The Postgres startup over any stream: TLS when the server offers it, then authentication.
-async fn pg_handshake<S>(stream: S, login: &Login<'_>, database: &str, cancel: CancellationToken) -> Result<tokio_postgres::Client>
+impl tokio::io::AsyncWrite for PgStream {
+    fn poll_write(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.0).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+async fn pg_connect(route: &Route, login: &Login<'_>, database: &str, cancel: CancellationToken) -> Result<tokio_postgres::Client> {
+    let stream = PgStream(route.stream(cancel.clone()).await?);
+    let mode = if route.tls_required() { SslMode::Require } else { SslMode::Prefer };
+    pg_handshake(stream, login, database, cancel, &route.tls_name(), mode).await
+}
+
+/// The Postgres startup over any stream: TLS when the server offers it (asking for `tls_name`;
+/// a must with `Require`), then authentication.
+async fn pg_handshake<S>(stream: S, login: &Login<'_>, database: &str, cancel: CancellationToken, tls_name: &str, mode: SslMode) -> Result<tokio_postgres::Client>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     use tokio_postgres::tls::MakeTlsConnect;
     let mut cfg = tokio_postgres::Config::new();
-    cfg.user(login.user).dbname(database).application_name("kns").ssl_mode(tokio_postgres::config::SslMode::Prefer);
+    cfg.user(login.user).dbname(database).application_name("kns").ssl_mode(mode);
     if let Some(p) = login.password {
         cfg.password(p);
     }
     let mut make = pg_tls()?;
     // the error type is Infallible
-    let Ok(tls) = <tokio_postgres_rustls::MakeRustlsConnect as MakeTlsConnect<S>>::make_tls_connect(&mut make, "localhost");
+    let Ok(tls) = <tokio_postgres_rustls::MakeRustlsConnect as MakeTlsConnect<S>>::make_tls_connect(&mut make, tls_name);
     let connected = timeout(CONNECT_TIMEOUT, cfg.connect_raw(stream, tls)).await;
     let (client, connection) = match connected {
         Ok(r) => r.map_err(pg_err)?,
@@ -637,12 +988,11 @@ where
     Ok(client)
 }
 
-async fn my_connect(sess: Arc<Session>, login: &Login<'_>, database: Option<&str>, cancel: CancellationToken) -> Result<mysql_async::Conn> {
-    let (ns, pod, port) = (login.ns, login.pod, login.port);
-    // a loopback listener for exactly one connection, piped to a port-forward stream
+async fn my_connect(route: &Route, login: &Login<'_>, database: Option<&str>, cancel: CancellationToken) -> Result<mysql_async::Conn> {
+    // a loopback listener for exactly one connection, piped to a stream of the route
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| BackendError::internal(e.to_string()))?;
     let local = listener.local_addr().map_err(|e| BackendError::internal(e.to_string()))?.port();
-    let (ns2, pod2, cancel2) = (ns.to_string(), pod.to_string(), cancel.clone());
+    let (route2, cancel2) = (route.clone(), cancel.clone());
     tokio::spawn(async move {
         let accepted = tokio::select! {
             r = listener.accept() => r,
@@ -651,7 +1001,7 @@ async fn my_connect(sess: Arc<Session>, login: &Login<'_>, database: Option<&str
         };
         drop(listener);
         let Ok((mut tcp, _)) = accepted else { return };
-        let Ok(mut stream) = pod_stream(&sess, &ns2, &pod2, port, cancel2.clone()).await else { return };
+        let Ok(mut stream) = route2.stream(cancel2.clone()).await else { return };
         tokio::select! {
             _ = copy_bidirectional(&mut tcp, &mut stream) => {}
             _ = cancel2.cancelled() => {}
@@ -712,21 +1062,18 @@ async fn server_version(conn: &mut Conn) -> String {
     }
 }
 
-/// Opens a connection (a new tunnel) to `database`; a Postgres database that does not exist falls back to `postgres`.
-async fn open(state: &AppState, c: &DbConnectRequest, password: Option<&str>) -> Result<(Conn, String, CancellationToken)> {
-    let sess = state.session(&c.obj_ref.context).await?;
-    let ns = c.obj_ref.ns().ok_or_else(|| BackendError::invalid("the pod has no namespace"))?;
-    let login = Login { ns, pod: &c.obj_ref.name, port: c.port, user: &c.user, password };
-    match c.engine {
+/// Opens a connection (a new stream) to `database`; a Postgres database that does not exist falls back to `postgres`.
+async fn open(route: &Route, engine: DbEngine, login: &Login<'_>, database: Option<&str>) -> Result<(Conn, String, CancellationToken)> {
+    match engine {
         DbEngine::Postgres => {
-            let db = c.database.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| c.user.clone());
+            let db = database.filter(|d| !d.is_empty()).unwrap_or(login.user).to_string();
             let cancel = CancellationToken::new();
-            match pg_connect(&sess, &login, &db, cancel.clone()).await {
+            match pg_connect(route, login, &db, cancel.clone()).await {
                 Ok(client) => Ok((Conn::Pg(client), db, cancel)),
                 Err(e) if e.reason == "DbNoDatabase" && db != "postgres" => {
                     cancel.cancel();
                     let cancel = CancellationToken::new();
-                    let client = pg_connect(&sess, &login, "postgres", cancel.clone()).await?;
+                    let client = pg_connect(route, login, "postgres", cancel.clone()).await?;
                     Ok((Conn::Pg(client), "postgres".into(), cancel))
                 }
                 Err(e) => {
@@ -737,32 +1084,103 @@ async fn open(state: &AppState, c: &DbConnectRequest, password: Option<&str>) ->
         }
         DbEngine::Mysql => {
             let cancel = CancellationToken::new();
-            let db = c.database.clone().filter(|d| !d.is_empty());
-            let conn = my_connect(sess, &login, db.as_deref(), cancel.clone()).await?;
-            Ok((Conn::My(conn), db.unwrap_or_default(), cancel))
+            let db = database.filter(|d| !d.is_empty());
+            let conn = my_connect(route, login, db, cancel.clone()).await?;
+            Ok((Conn::My(conn), db.unwrap_or_default().to_string(), cancel))
         }
+    }
+}
+
+/// A tunnel to `host:port`: a relay shared with the other connections to it, or a direct one.
+async fn tunnel_route(state: &AppState, context: &str, ns: &str, host: &str, port: u16, via: DbVia) -> Result<Route> {
+    let host = relay::check_target(host, port)?;
+    if via == DbVia::Direct {
+        let tunnel = Tunnel::open(state, context, relay::Mode::Direct, &host, port, &CancellationToken::new()).await?;
+        return Ok(Route::Tunnel(Arc::new(tunnel)));
+    }
+    let key = (context.to_string(), ns.to_string(), host.clone(), port);
+    let pool = state.ext::<DbTunnels>();
+    let _opening = pool.1.lock().await;
+    let alive = lock(&pool.0).get(&key).and_then(Weak::upgrade).filter(|t| !t.is_closed());
+    if let Some(tunnel) = alive {
+        return Ok(Route::Tunnel(tunnel));
+    }
+    let tunnel = Arc::new(Tunnel::open(state, context, relay::Mode::Relay { namespace: ns.to_string() }, &host, port, &CancellationToken::new()).await?);
+    let mut map = lock(&pool.0);
+    map.retain(|_, w| w.strong_count() > 0);
+    map.insert(key, Arc::downgrade(&tunnel));
+    Ok(Route::Tunnel(tunnel))
+}
+
+/// A port-forward to a pod behind the in-cluster Service `host` names (or to the StatefulSet pod it names).
+async fn service_route(state: &AppState, context: &str, home_ns: &str, host: &str, port: u16) -> Result<Route> {
+    let cn = endpoints::cluster_name(host).ok_or_else(|| BackendError::invalid(format!("{host} is not a Service name of the cluster")))?;
+    let ns = cn.namespace.clone().unwrap_or_else(|| home_ns.to_string());
+    let sess = state.session(context).await?;
+    let pods_gvr = Gvr::new("", "v1", "pods");
+    if let Some(pod) = cn.pod {
+        return Ok(Route::Pod { sess, ns, pod, port });
+    }
+    let svc_ref = ObjRef { context: context.to_string(), gvr: Gvr::new("", "v1", "services"), namespace: Some(ns.clone()), name: cn.service.clone() };
+    let svc = sess.get(&api_path(&svc_ref.gvr, Some(&ns), Some(&cn.service))).await?;
+    let mut first = None;
+    let running: Vec<String> = objects::pods_for(state, &svc_ref).await?.into_iter().filter(|p| p.phase == "Running").take(12).map(|p| p.name).collect();
+    for name in running {
+        let Ok(pod) = sess.get(&api_path(&pods_gvr, Some(&ns), Some(&name))).await else { continue };
+        let primary = pod.pointer("/metadata/labels").is_some_and(is_primary);
+        let target = pod_spec(&pod).and_then(|spec| service_target_port(&svc, port, spec)).unwrap_or(port);
+        if primary {
+            first = Some((name, target));
+            break;
+        }
+        first.get_or_insert((name, target));
+    }
+    let (pod, port) = first.ok_or_else(|| BackendError::new(404, "NotFound", format!("no running pod behind Service {}.{ns}", cn.service)))?;
+    Ok(Route::Pod { sess, ns, pod, port })
+}
+
+/// The way to the server a connect request asks for.
+async fn route_for(state: &AppState, req: &DbConnectRequest) -> Result<Route> {
+    let ctx = &req.obj_ref.context;
+    let ns = req.obj_ref.ns().ok_or_else(|| BackendError::invalid("the object has no namespace"))?;
+    match &req.external {
+        Some(r) if r.via == DbVia::Service => service_route(state, ctx, ns, &r.host, req.port).await,
+        Some(r) if matches!(r.via, DbVia::Relay | DbVia::Direct) => tunnel_route(state, ctx, ns, &r.host, req.port, r.via).await,
+        // the server's pod, or a sidecar of the app's
+        _ => Ok(Route::Pod { sess: state.session(ctx).await?, ns: ns.to_string(), pod: req.obj_ref.name.clone(), port: req.port }),
     }
 }
 
 pub async fn connect(state: &AppState, req: DbConnectRequest) -> Result<DbSession> {
     sweep(state).await;
-    // a password the human did not type is read again from the credential's source
+    // a password the human did not type is read again from the credential's source, for the
+    // server or host it was found for only
     let password = match &req.password {
         Some(p) => Some(p.clone()),
         None => {
-            let (_, creds) = detect_full(state, &req.obj_ref).await?;
-            creds.into_iter().find(|c| c.shown.user == req.user).and_then(|c| c.password)
+            let found = detect_all(state, &req.obj_ref).await?;
+            found.into_iter().find(|(t, _)| is_requested(t, &req)).and_then(|(_, creds)| creds.into_iter().find(|c| c.shown.user == req.user)).and_then(|c| c.password)
         }
     };
-    let (mut conn, database, cancel) = open(state, &req, password.as_deref()).await?;
+    let route = route_for(state, &req).await?;
+    let login = Login { user: &req.user, password: password.as_deref() };
+    let (mut conn, database, cancel) = match open(&route, req.engine, &login, req.database.as_deref()).await {
+        Ok(x) => x,
+        Err(e) => {
+            let e = route.explain(e).await;
+            linger(route);
+            return Err(e);
+        }
+    };
     let version = server_version(&mut conn).await;
     let dbs = databases(&mut conn).await.unwrap_or_default();
     let id = state.next_id("db-");
     let dc = Arc::new(DbConn {
         engine: req.engine,
         context: req.obj_ref.context.clone(),
-        pod: req.obj_ref.clone(),
-        port: req.port,
+        via: req.external.as_ref().map(|r| r.via),
+        relay: route.relay(),
+        route: Mutex::new(Some(route)),
         user: req.user.clone(),
         password,
         database: Mutex::new(database.clone()),
@@ -770,26 +1188,20 @@ pub async fn connect(state: &AppState, req: DbConnectRequest) -> Result<DbSessio
         tunnel: Mutex::new(cancel),
         used: Mutex::new(Instant::now()),
     });
-    lock(&state.ext::<DbSessions>().0).insert(id.clone(), dc);
-    Ok(DbSession { id, engine: req.engine, user: req.user, database, server_version: redact::clean_untrusted(&version, 200), databases: dbs })
+    let session = dc.session(&id, database, redact::clean_untrusted(&version, 200), dbs);
+    lock(&state.ext::<DbSessions>().0).insert(id, dc);
+    Ok(session)
 }
 
-/// Switches the database: Postgres reconnects, MySQL changes the default schema.
+/// Switches the database: Postgres reconnects (the same way), MySQL changes the default schema.
 pub async fn use_database(state: &AppState, id: &str, database: &str) -> Result<DbSession> {
     let dc = session_of(state, id)?;
     let mut guard = dc.conn.lock().await;
     match dc.engine {
         DbEngine::Postgres => {
-            let req = DbConnectRequest {
-                obj_ref: dc.pod.clone(),
-                engine: dc.engine,
-                container: String::new(),
-                port: dc.port,
-                user: dc.user.clone(),
-                password: None,
-                database: Some(database.to_string()),
-            };
-            let (conn, db, cancel) = open(state, &req, dc.password.as_deref()).await?;
+            let route = lock(&dc.route).clone().ok_or_else(|| BackendError::new(404, "DbClosed", "the connection is closed"))?;
+            let login = Login { user: &dc.user, password: dc.password.as_deref() };
+            let (conn, db, cancel) = open(&route, dc.engine, &login, Some(database)).await?;
             if db != database {
                 cancel.cancel();
                 return Err(BackendError::new(404, "DbNoDatabase", format!("database {database} does not exist")));
@@ -807,7 +1219,7 @@ pub async fn use_database(state: &AppState, id: &str, database: &str) -> Result<
     *lock(&dc.database) = database.to_string();
     let version = server_version(&mut guard).await;
     let dbs = databases(&mut guard).await.unwrap_or_default();
-    Ok(DbSession { id: id.to_string(), engine: dc.engine, user: dc.user.clone(), database: database.to_string(), server_version: version, databases: dbs })
+    Ok(dc.session(id, database.to_string(), version, dbs))
 }
 
 async fn shut(dc: &DbConn) {
@@ -816,6 +1228,9 @@ async fn shut(dc: &DbConn) {
         let _ = timeout(Duration::from_secs(2), c.disconnect()).await;
     }
     dc.close_tunnel();
+    // the last connection through a relay deletes it
+    let route = lock(&dc.route).take();
+    drop(route);
 }
 
 pub async fn close(state: &AppState, id: &str) -> Result<()> {
@@ -1269,6 +1684,116 @@ mod tests {
     }
 
     #[test]
+    fn databases_an_app_env_names() {
+        let aurora = "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com";
+        let e = env(&[
+            ("DB_HOST", aurora, Some("configmap/api")),
+            ("DB_PORT", "5432", None),
+            ("DB_USER", "app", None),
+            ("DB_PASSWORD", "s3", Some("secret/api-db:password")),
+            ("DB_NAME", "payments", None),
+            ("READER_DATABASE_URL", "postgres://ro:pw2@payments.cluster-ro-c9xyz.eu-west-1.rds.amazonaws.com/payments", None),
+            ("LOG_LEVEL", "info", None),
+        ]);
+        let found = external_targets("payments", "api-0", "api", "acme/api:1", &e);
+        assert_eq!(found.len(), 2, "{found:?}");
+        let (t, creds) = &found[0];
+        let x = t.external.as_ref().unwrap();
+        assert_eq!((x.host.as_str(), x.provider, x.label.as_str(), x.region.as_deref()), (aurora, DbProvider::Aurora, "Amazon Aurora PostgreSQL (writer)", Some("eu-west-1")));
+        assert_eq!(x.via, vec![DbVia::Relay, DbVia::Direct]);
+        assert_eq!(x.keys.first().map(String::as_str), Some("DB_HOST"));
+        assert_eq!((t.engine, t.port, t.pod.as_str(), t.container.as_str()), (DbEngine::Postgres, 5432, "api-0", "api"));
+        assert_eq!(t.credentials, vec![DbCredential { user: "app".into(), database: Some("payments".into()), from: Some("env DB_PASSWORD (secret/api-db:password)".into()) }]);
+        assert_eq!(creds[0].password.as_deref(), Some("s3"));
+        // the reader endpoint comes after the writer
+        let (r, rc) = &found[1];
+        assert_eq!(r.external.as_ref().unwrap().provider, DbProvider::AuroraReader);
+        assert_eq!((rc[0].shown.user.as_str(), rc[0].password.as_deref()), ("ro", Some("pw2")));
+        // the serialized target carries no password
+        let json = serde_json::to_string(&found.iter().map(|f| f.0.clone()).collect::<Vec<_>>()).unwrap();
+        assert!(!json.contains("s3") && !json.contains("pw2"), "{json}");
+    }
+
+    #[test]
+    fn app_env_variants() {
+        // JDBC to RDS MySQL with Spring's user and password keys
+        let e = env(&[
+            ("SPRING_DATASOURCE_URL", "jdbc:mysql://orders.abcdefgh.us-east-1.rds.amazonaws.com:3306/orders?useSSL=true", None),
+            ("SPRING_DATASOURCE_USERNAME", "orders", None),
+            ("SPRING_DATASOURCE_PASSWORD", "pw", Some("secret/orders:pw")),
+        ]);
+        let f = external_targets("ns", "p", "c", "i", &e);
+        assert_eq!(f.len(), 1);
+        let x = f[0].0.external.as_ref().unwrap();
+        assert_eq!((f[0].0.engine, x.provider, x.label.as_str()), (DbEngine::Mysql, DbProvider::Rds, "Amazon RDS for MySQL"));
+        assert_eq!(f[0].1[0].password.as_deref(), Some("pw"));
+        // a Service in the cluster, a sidecar, an RDS Proxy with IAM auth and no user
+        let e = env(&[("DATABASE_URL", "postgres://u:p@orders-db.shop.svc.cluster.local:5432/orders", None)]);
+        let x = external_targets("ns", "p", "c", "i", &e).remove(0).0.external.unwrap();
+        assert_eq!((x.provider, x.via.clone()), (DbProvider::Cluster, vec![DbVia::Relay]));
+        let e = env(&[("PGHOST", "127.0.0.1"), ("PGUSER", "app")].map(|(k, v)| (k, v, None)));
+        let x = external_targets("ns", "p", "c", "i", &e).remove(0).0.external.unwrap();
+        assert_eq!((x.provider, x.via), (DbProvider::Sidecar, vec![DbVia::Pod]));
+        let e = env(&[("DB_HOST", "api.proxy-c9xyz.eu-west-1.rds.amazonaws.com", None), ("DB_PORT", "5432", None), ("DB_IAM_AUTH", "true", None)]);
+        let (t, creds) = external_targets("ns", "p", "c", "i", &e).remove(0);
+        assert_eq!(t.external.as_ref().map(|x| (x.provider, x.iam_auth)), Some((DbProvider::RdsProxy, true)));
+        assert!(creds.is_empty());
+        assert!(t.notes.iter().any(|n| n.contains("IAM")) && t.notes.iter().any(|n| n.contains("no user")), "{:?}", t.notes);
+        // nothing that names a database
+        assert!(external_targets("ns", "p", "c", "i", &env(&[("REDIS_URL", "redis://cache:6379", None), ("PORT", "8080", None)])).is_empty());
+    }
+
+    #[test]
+    fn external_name_services() {
+        let svc = json!({ "metadata": { "name": "orders-db", "namespace": "shop" }, "spec": { "type": "ExternalName", "externalName": "Orders.Cluster-Abc.eu-north-1.rds.amazonaws.com.", "ports": [{ "port": 5432 }] } });
+        let t = external_name_target(&svc).unwrap();
+        let x = t.external.as_ref().unwrap();
+        assert_eq!((t.engine, t.port, t.pod.as_str(), t.namespace.as_str()), (DbEngine::Postgres, 5432, "", "shop"));
+        assert_eq!((x.host.as_str(), x.provider, x.service.as_deref()), ("orders.cluster-abc.eu-north-1.rds.amazonaws.com", DbProvider::Aurora, Some("orders-db.shop")));
+        assert!(t.credentials.is_empty());
+        // no port: the engine from the name
+        let svc = json!({ "metadata": { "name": "legacy-mysql", "namespace": "x" }, "spec": { "type": "ExternalName", "externalName": "db.example.com" } });
+        assert_eq!(external_name_target(&svc).map(|t| (t.engine, t.port)), Some((DbEngine::Mysql, 3306)));
+        let svc = json!({ "metadata": { "name": "api", "namespace": "x" }, "spec": { "type": "ExternalName", "externalName": "api.example.com", "ports": [{ "port": 443 }] } });
+        assert_eq!(external_name_target(&svc), None);
+        let svc = json!({ "metadata": { "name": "pg", "namespace": "x" }, "spec": { "type": "ExternalName", "externalName": "bad host;x" } });
+        assert_eq!(external_name_target(&svc), None);
+    }
+
+    #[test]
+    fn service_ports() {
+        let svc = json!({ "spec": { "ports": [{ "name": "pg", "port": 5432, "targetPort": "postgresql" }, { "port": 9187, "targetPort": 9187 }] } });
+        let spec = json!({ "containers": [{ "name": "db", "ports": [{ "name": "postgresql", "containerPort": 5433 }] }] });
+        assert_eq!(service_target_port(&svc, 5432, &spec), Some(5433));
+        assert_eq!(service_target_port(&svc, 9187, &spec), Some(9187));
+        assert_eq!(service_target_port(&svc, 1, &spec), None);
+        let one = json!({ "spec": { "ports": [{ "port": 3306 }] } });
+        assert_eq!(service_target_port(&one, 3306, &spec), Some(3306));
+    }
+
+    #[test]
+    fn connect_requests_match_what_was_found() {
+        let e = env(&[("DATABASE_URL", "postgres://app:pw@db.example.com:5432/shop", None)]);
+        let (t, _) = external_targets("ns", "api-0", "api", "i", &e).remove(0);
+        let pod = ObjRef { context: "c".into(), gvr: Gvr::new("", "v1", "pods"), namespace: Some("ns".into()), name: "api-0".into() };
+        let req = |host: Option<&str>, port: u16| DbConnectRequest {
+            obj_ref: pod.clone(),
+            engine: DbEngine::Postgres,
+            container: "api".into(),
+            port,
+            user: "app".into(),
+            password: None,
+            database: None,
+            external: host.map(|h| crate::contract::DbRoute { host: h.into(), via: DbVia::Direct }),
+        };
+        assert!(is_requested(&t, &req(Some("DB.example.com"), 5432)));
+        // the env's password goes to no other host or port, and not to the pod
+        assert!(!is_requested(&t, &req(Some("evil.example.com"), 5432)));
+        assert!(!is_requested(&t, &req(Some("db.example.com"), 5433)));
+        assert!(!is_requested(&t, &req(None, 5432)));
+    }
+
+    #[test]
     fn primaries() {
         assert!(is_primary(&json!({ "cnpg.io/instanceRole": "primary" })));
         assert!(is_primary(&json!({ "spilo-role": "master" })));
@@ -1316,8 +1841,9 @@ mod tests {
         let dc = DbConn {
             engine,
             context: "test".into(),
-            pod: ObjRef { context: "test".into(), gvr: Gvr::new("", "v1", "pods"), namespace: Some("ns".into()), name: "db-0".into() },
-            port: 0,
+            route: Mutex::new(None),
+            via: None,
+            relay: None,
             user: "u".into(),
             password: None,
             database: Mutex::new(database.into()),
@@ -1378,6 +1904,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tls_is_a_must_to_aws() {
+        let state = AppState::default();
+        let route = |host: &'static str| {
+            let state = &state;
+            async move { Route::Tunnel(Arc::new(Tunnel::open(state, "any", relay::Mode::Direct, host, 5432, &CancellationToken::new()).await.unwrap())) }
+        };
+        assert!(route("orders.cluster-c9akciq32.eu-west-1.rds.amazonaws.com").await.tls_required());
+        assert!(route("app.proxy-c9akciq32.eu-west-1.rds.amazonaws.com").await.tls_required());
+        assert!(!route("db.example.com").await.tls_required());
+        // a server (or something on the way) that says it has no TLS gets no startup message
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut req = [0u8; 8];
+            s.read_exact(&mut req).await.unwrap();
+            s.write_all(b"N").await.unwrap();
+            let mut rest = Vec::new();
+            let _ = timeout(Duration::from_secs(2), s.read_to_end(&mut rest)).await;
+            (req, rest)
+        });
+        let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let login = Login { user: "app", password: Some("secret") };
+        assert!(pg_handshake(tcp, &login, "shop", CancellationToken::new(), "db.example.com", SslMode::Require).await.is_err());
+        let (req, rest) = server.await.unwrap();
+        assert_eq!(req, [0, 0, 0, 8, 4, 210, 22, 47], "an SSLRequest first");
+        assert!(rest.is_empty(), "{rest:?}");
+    }
+
+    #[tokio::test]
     async fn live_postgres() {
         let Ok(cfg) = std::env::var("KNS_TEST_PG") else { return };
         let (client, connection) = tokio_postgres::connect(&cfg, tokio_postgres::NoTls).await.unwrap();
@@ -1395,12 +1952,12 @@ mod tests {
         assert!(!r.rows.is_empty());
         // the handshake kns uses over the tunnel: TLS when offered (Ubuntu's server has a self-signed certificate)
         let tcp = tokio::net::TcpStream::connect(("127.0.0.1", 5432)).await.unwrap();
-        let login = Login { ns: "", pod: "", port: 5432, user: "postgres", password: Some("pw") };
-        let c = pg_handshake(tcp, &login, "shop", CancellationToken::new()).await.unwrap();
+        let login = Login { user: "postgres", password: Some("pw") };
+        let c = pg_handshake(tcp, &login, "shop", CancellationToken::new(), "localhost", SslMode::Prefer).await.unwrap();
         let ssl: bool = c.query_one("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()", &[]).await.unwrap().get(0);
         assert!(ssl);
         let tcp = tokio::net::TcpStream::connect(("127.0.0.1", 5432)).await.unwrap();
-        let e = pg_handshake(tcp, &Login { password: Some("wrong"), ..login }, "shop", CancellationToken::new()).await.unwrap_err();
+        let e = pg_handshake(tcp, &Login { password: Some("wrong"), ..login }, "shop", CancellationToken::new(), "localhost", SslMode::Prefer).await.unwrap_err();
         assert_eq!(e.reason, "DbAuth");
         let r = query(&state, &q("select id::int8, total from orders order by id limit 1", false)).await.unwrap();
         assert_eq!(r.columns[0].type_name.as_deref(), Some("int8"));

@@ -43,8 +43,22 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 ![Database view: a Postgres pod opened from the pod list, its tables, rows and a JSON value](docs/img/database.png)
 
 - Right-click a Postgres or MySQL/MariaDB pod (or its StatefulSet, Deployment, Service, CloudNativePG cluster) → **open database**, or `:db` on any row. kns finds the server from the pod spec, reads the user and password from the pod's env and Secrets (also CloudNativePG, Zalando and Crunchy secrets) and connects over a private port-forward; the password never reaches the window.
+- Managed databases too: an app whose env points at Amazon Aurora, RDS, RDS Proxy or another host (`DATABASE_URL`, JDBC, `SPRING_DATASOURCE_*`, `DB_HOST`, ...) opens with the app's credentials, through a short-lived relay pod in the app's namespace (asked first, never in a read-only context) or directly from your machine.
 - Tables by schema, rows page by page with sorting, columns and indexes, a cell viewer (JSON pretty-printed), and a SQL editor with completion (`Mod+Enter` runs the statement under the cursor).
 - Read-only by default (one statement in a read-only transaction that is rolled back); **writes on** asks first, is refused in a read-only context and asks for the database name in a protected one.
+
+### OpenSearch
+
+![OpenSearch view: a search pod opened from the pod list, its indices, a query and a document's JSON](docs/img/opensearch.png)
+
+- Right-click an OpenSearch or Elasticsearch pod, or an app whose env points at one (Amazon OpenSearch Service, OpenSearch Serverless, a Service, another host: `OPENSEARCH_URL`, `ELASTICSEARCH_HOSTS`, `SPRING_ELASTICSEARCH_URIS`, `ES_HOST`, ...) → **open OpenSearch**, or `:search` / `:os`. Over a port-forward, a relay pod (asked first) or directly; AWS domains are signed with SigV4 using the context's AWS profile, TLS is checked against the real host name.
+- Indices with health, documents and size (hide system indices), documents with a query box or JSON DSL, paging, sorting and each document's JSON, the mapping, and a request console (`GET /_cat/indices?v`). Read-only by default: GET and POST to the reading APIs; **writes on** works as in the database view.
+
+### Data stores
+
+![:datastores all: every database and search cluster the apps use, by provider, with the users of the selected endpoint below](docs/img/datastores.png)
+
+- `:datastores` lists every database and OpenSearch / Elasticsearch endpoint the apps of a namespace (or all) use, from their env: Aurora writer and reader, RDS, RDS Proxy, OpenSearch Service (VPC or public), servers in the cluster, other hosts; who uses each, with the env keys and where the credentials come from; `Enter` opens it in the database or OpenSearch view with that endpoint picked.
 
 ### Local development
 

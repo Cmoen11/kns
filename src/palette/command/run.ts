@@ -23,6 +23,10 @@ const EXTRA: readonly (readonly [string, ActionId, string?])[] = [
   ["fav save", "fav.saveView"],
   // the keymap editor is a section of the settings view
   ["keys", "settings.open", "keys"],
+  // the search view (`:search`)
+  ["os", "res.opensearch"],
+  // `:datastores`
+  ["stores", "res.datastores"],
 ];
 const extraArg = new Map(EXTRA.filter((e) => e[2]).map((e) => [e[0], e[2] as string]));
 

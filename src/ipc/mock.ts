@@ -6,6 +6,7 @@ import { agentsMock } from "./mock/agents";
 import { appState, argoManaged, mockApplication, NO_ARGO_CONTEXT, trackingAnnotation } from "./mock/argo";
 import { TEAM_CONTEXT, TEAM_NAMESPACES, catalogMock, mockForbidden } from "./mock/catalog";
 import { dbMock } from "./mock/db";
+import { searchMock } from "./mock/search";
 import { debugMock } from "./mock/debug";
 import { devMock } from "./mock/dev";
 import { installKnsMock } from "./mock/devtools";
@@ -18,6 +19,7 @@ import { logsMock } from "./mock/logs";
 import { packMock } from "./mock/pack";
 import { trafficMock } from "./mock/traffic";
 import { routesMock } from "./mock/routes";
+import { datastoresMock } from "./mock/datastores";
 import { updateMock } from "./mock/update";
 import { MOCK_CONTEXT_FLAGS, delay, mockState as state } from "./mock/shared";
 import { deriveStatus, isFault } from "../table/status";
@@ -615,7 +617,9 @@ export const mockBackend: Backend = {
   ...githubMock,
   ...trafficMock,
   ...routesMock,
+  ...datastoresMock,
   ...dbMock,
+  ...searchMock,
 
   // namespace health: a first `syncing`, then the counts every 3s when they changed (the real
   // backend sends at most one per second, only on change)

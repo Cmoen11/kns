@@ -6,6 +6,7 @@ import { agentsTauri } from "./tauri/agents";
 import { catalogTauri } from "./tauri/catalog";
 import { call, toError } from "./tauri/call";
 import { dbTauri } from "./tauri/db";
+import { searchTauri } from "./tauri/search";
 import { debugTauri } from "./tauri/debug";
 import { devTauri } from "./tauri/dev";
 import { diagTauri } from "./tauri/diag";
@@ -18,6 +19,7 @@ import { logsTauri } from "./tauri/logs";
 import { packTauri } from "./tauri/pack";
 import { trafficTauri } from "./tauri/traffic";
 import { routesTauri } from "./tauri/routes";
+import { datastoresTauri } from "./tauri/datastores";
 import { updateTauri } from "./tauri/update";
 import type { Backend, ExecEvent, ExecSession, TableEvent, Unsubscribe } from "./types";
 
@@ -108,6 +110,8 @@ export const tauriBackend: Backend = {
   ...githubTauri,
   ...trafficTauri,
   ...routesTauri,
+  ...datastoresTauri,
   ...dbTauri,
+  ...searchTauri,
   ...updateTauri,
 };

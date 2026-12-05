@@ -19,7 +19,13 @@ pub mod catalog;
 pub mod github;
 pub mod traffic;
 pub mod routes;
+pub mod datastores;
 pub mod database;
+// managed services an app uses (endpoints.rs) and tunnels to them from the cluster (relay.rs)
+pub mod endpoints;
+pub mod relay;
+// search view: OpenSearch / Elasticsearch in a pod or behind an app's env
+pub mod search;
 
 // feature foundation (A1, docs/plan-features.md §2.1)
 pub mod clip;
@@ -288,6 +294,7 @@ pub fn run() {
             github::cmd::github_compare,
             traffic::cmd::traffic_sample,
             routes::cmd::route_map,
+            datastores::cmd::data_stores,
             database::cmd::db_detect,
             database::cmd::db_connect,
             database::cmd::db_use,
@@ -296,6 +303,13 @@ pub fn run() {
             database::cmd::db_table,
             database::cmd::db_rows,
             database::cmd::db_query,
+            search::cmd::search_detect,
+            search::cmd::search_connect,
+            search::cmd::search_close,
+            search::cmd::search_indices,
+            search::cmd::search_index,
+            search::cmd::search_docs,
+            search::cmd::search_request,
             // background
             background::cmd::background_status,
             background::cmd::background_set,
@@ -326,7 +340,10 @@ pub fn run() {
         tauri::RunEvent::ExitRequested { code: None, api, .. } if background::keep_running(&event_state) => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => background::show_window(&event_state),
-        tauri::RunEvent::Exit => rpc::cleanup(),
+        tauri::RunEvent::Exit => {
+            rpc::cleanup();
+            relay::cleanup();
+        }
         _ => {
             let _ = handle;
         }

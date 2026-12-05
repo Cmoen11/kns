@@ -9,8 +9,8 @@
 .db-bar { flex: none; display: flex; align-items: center; gap: var(--k-luft-2); min-height: var(--k-h-row); padding: 0 var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line); background: var(--k-bg-header); white-space: nowrap; overflow: hidden; }
 .db-engine { color: var(--k-text); }
 .db-where { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.db-select { font: inherit; color: var(--k-text-2); background: var(--k-bg-input); border: var(--k-hair) solid var(--k-line); border-radius: var(--k-radius); height: var(--k-h-line); max-width: 28ch; }
-.db-mode { font: inherit; cursor: pointer; color: var(--k-text-2); background: transparent; border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); padding: 0 var(--k-luft-1); height: var(--k-h-line); }
+.db-select { flex: 0 1 auto; min-width: 10ch; font: inherit; color: var(--k-text-2); background: var(--k-bg-input); border: var(--k-hair) solid var(--k-line); border-radius: var(--k-radius); height: var(--k-h-line); max-width: 28ch; }
+.db-mode { flex: none; font: inherit; cursor: pointer; color: var(--k-text-2); background: transparent; border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); padding: 0 var(--k-luft-1); height: var(--k-h-line); }
 .db-mode[data-on] { color: var(--k-st-warn); border-color: var(--k-st-warn); }
 .db-notes { flex: none; padding: var(--k-luft-05) var(--k-luft-15); color: var(--k-st-warn); border-bottom: var(--k-hair) solid var(--k-line); }
 
@@ -67,3 +67,12 @@
 .db-field input { height: var(--k-h-control); padding: 0 var(--k-luft-15); color: var(--k-text); background: var(--k-bg-input); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); }
 .db-field input:focus { outline: none; border-color: var(--k-focus); }
 .db-login-actions { display: flex; justify-content: flex-end; }
+
+.db-choose { max-width: 520px; }
+.db-radio { display: flex; align-items: flex-start; gap: var(--k-luft-1); cursor: pointer; line-height: 1.4; }
+.db-radio input { margin-top: 0.2em; }
+.db-radio[data-disabled] { cursor: default; opacity: 0.7; }
+.db-host { margin: 0; overflow-wrap: anywhere; }
+.db-warn { color: var(--k-st-warn); }
+.db-provider { flex: none; padding: 0 var(--k-luft-1); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); color: var(--k-text); }
+.db-provider[data-provider^="aurora"], .db-provider[data-provider^="rds"] { border-color: var(--k-accent); }
