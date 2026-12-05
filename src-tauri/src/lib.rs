@@ -20,6 +20,9 @@ pub mod github;
 pub mod traffic;
 pub mod routes;
 pub mod database;
+// managed services an app uses (endpoints.rs) and tunnels to them from the cluster (relay.rs)
+pub mod endpoints;
+pub mod relay;
 
 // feature foundation (A1, docs/plan-features.md §2.1)
 pub mod clip;
