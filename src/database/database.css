@@ -67,3 +67,12 @@
 .db-field input { height: var(--k-h-control); padding: 0 var(--k-luft-15); color: var(--k-text); background: var(--k-bg-input); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); }
 .db-field input:focus { outline: none; border-color: var(--k-focus); }
 .db-login-actions { display: flex; justify-content: flex-end; }
+
+.db-choose { max-width: 520px; }
+.db-radio { display: flex; align-items: flex-start; gap: var(--k-luft-1); cursor: pointer; line-height: 1.4; }
+.db-radio input { margin-top: 0.2em; }
+.db-radio[data-disabled] { cursor: default; opacity: 0.7; }
+.db-host { margin: 0; overflow-wrap: anywhere; }
+.db-warn { color: var(--k-st-warn); }
+.db-provider { flex: none; padding: 0 var(--k-luft-1); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); color: var(--k-text); }
+.db-provider[data-provider^="aurora"], .db-provider[data-provider^="rds"] { border-color: var(--k-accent); }

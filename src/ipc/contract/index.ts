@@ -14,5 +14,6 @@ export * from "./health";
 export * from "./logs";
 export * from "./pack";
 export * from "./routes";
+export * from "./search";
 export * from "./traffic";
 export * from "./update";

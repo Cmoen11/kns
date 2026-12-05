@@ -63,6 +63,11 @@ tokio-postgres = "0.7.18"
 tokio-postgres-rustls = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
+# search view (search.rs): HTTP/1.1 over a port-forward, relay or direct stream; TLS checked with the system's roots
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-platform-verifier = "0.7"
 
 # Dependencies (rustls, hyper, serde_json) are optimised in dev builds too: unoptimised TLS and
 # JSON are many times slower and make `tauri dev` misleading about speed.

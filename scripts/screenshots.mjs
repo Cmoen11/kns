@@ -168,6 +168,22 @@ const scenes = {
     await d.wait(300);
   },
 
+  // OpenSearch view: a search pod opened from the pod list; indices, a query and a document's JSON
+  search: async (d) => {
+    await d.cmd("pods shop");
+    await d.row("search");
+    await d.cmd("search");
+    await d.until("orders-2026.12", 15000);
+    await d.page.locator(".os-index", { hasText: "orders-2026.12" }).first().click();
+    await d.wait(400);
+    await d.page.locator(".os-query input").first().fill("status:paid AND total:>500");
+    await d.key("Enter", 800);
+    await d.page.locator(".os-grid tbody tr").nth(1).click();
+    await d.wait(600);
+    await d.park();
+    await d.wait(300);
+  },
+
   // :routes: every HTTP and gRPC way in, host and path → Ingress or HTTPRoute → Service → pods
   routes: async (d) => {
     await d.cmd("pods shop");

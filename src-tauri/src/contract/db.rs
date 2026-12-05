@@ -1,7 +1,8 @@
 //! Database view: mirror of `src/ipc/contract/db.ts`. A Postgres or MySQL/MariaDB server in a pod,
-//! found from the pod spec (image, ports, env), opened over a private tunnel with credentials read
-//! from the pod's env and Secrets. Passwords stay in Rust: the UI sees where one comes from, never
-//! the value. Produced by `crate::database`.
+//! found from the pod spec (image, ports, env), or a database an app's env points at (Aurora, RDS,
+//! RDS Proxy, another host, a Service), opened over a private tunnel with credentials read from the
+//! pod's env and Secrets. Passwords stay in Rust: the UI sees where one comes from, never the
+//! value. Produced by `crate::database`.
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::ObjRef;
@@ -35,13 +36,76 @@ pub struct DbDetectRequest {
     pub obj_ref: ObjRef,
 }
 
+/// Where a database outside the pod runs, from its host name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DbProvider {
+    /// Aurora cluster (writer) or custom endpoint
+    Aurora,
+    /// Aurora `cluster-ro-` (reader) endpoint
+    AuroraReader,
+    RdsProxy,
+    /// an RDS (or Aurora) instance endpoint
+    Rds,
+    /// a Service name the cluster's DNS resolves
+    Cluster,
+    /// localhost: a sidecar in the app's pod
+    Sidecar,
+    /// any other host
+    External,
+}
+
+/// How kns reaches a database outside the pod.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DbVia {
+    /// a short-lived relay pod in the app's namespace forwards to the host (a cluster write)
+    Relay,
+    /// straight from this machine (VPN, public endpoint)
+    Direct,
+    /// a port-forward to a pod behind the in-cluster Service the host names
+    Service,
+    /// a port-forward to the app's own pod (a sidecar on localhost)
+    Pod,
+}
+
+/// A database the app's env points at, outside the database server's pod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbExternal {
+    /// lowercase, no brackets; an ExternalName Service's target when the env names such a Service
+    pub host: String,
+    pub provider: DbProvider,
+    /// `Amazon Aurora PostgreSQL (writer)`, `PostgreSQL in the cluster`
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// the env keys it was read from, the host's first
+    pub keys: Vec<String>,
+    /// the ways to reach it, best first
+    pub via: Vec<DbVia>,
+    /// the in-cluster Service the env names (`orders-db.payments`), when the host came from it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// `sslmode` and the like, as written
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssl_mode: Option<String>,
+    /// the app signs in with an AWS IAM token; kns does not mint those
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub iam_auth: bool,
+}
+
 /// The database server kns found behind an object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DbTarget {
     pub engine: DbEngine,
+    /// the pod (a database server's, or the app's whose env names the database); an ExternalName
+    /// Service's namespace when there is no pod
     pub namespace: String,
+    /// empty for an ExternalName Service
     pub pod: String,
+    /// the server's container, or the app container whose env was read
     pub container: String,
     pub image: String,
     pub port: u16,
@@ -50,12 +114,35 @@ pub struct DbTarget {
     /// why something was guessed or could not be read
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// set when the database runs outside the pod: Aurora, RDS, another host, a Service
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external: Option<DbExternal>,
+    /// other databases behind the object, to choose from (each with `external`)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<DbTarget>,
+}
+
+/// The way to a database outside the pod a connection takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRoute {
+    /// from DbExternal
+    pub host: String,
+    pub via: DbVia,
+}
+
+/// The relay pod a connection runs through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRelay {
+    pub namespace: String,
+    pub pod: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DbConnectRequest {
-    /// the pod (from DbTarget)
+    /// the pod (from DbTarget); the opened object when the target has no pod
     #[serde(rename = "ref")]
     pub obj_ref: ObjRef,
     pub engine: DbEngine,
@@ -67,6 +154,10 @@ pub struct DbConnectRequest {
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<String>,
+    /// a database outside the pod (DbTarget.external): `port` is its port. Relay is refused in a
+    /// read-only context; the env's password is only sent to a host the env names
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external: Option<DbRoute>,
 }
 
 /// An open connection.
@@ -81,6 +172,11 @@ pub struct DbSession {
     pub server_version: String,
     /// Postgres: the databases to switch to; MySQL: the schemas
     pub databases: Vec<String>,
+    /// how a database outside the pod is reached
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<DbVia>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay: Option<DbRelay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,20 +321,90 @@ mod tests {
                     DbCredential { user: "postgres".into(), database: None, from: None },
                 ],
                 notes: vec!["secret pg-admin is not readable (Forbidden)".into()],
+                external: None,
+                others: vec![],
             },
         );
+        let aurora = DbTarget {
+            engine: DbEngine::Postgres,
+            namespace: "payments".into(),
+            pod: "api-7f9c-abcde".into(),
+            container: "api".into(),
+            image: "acme/api:1.4".into(),
+            port: 5432,
+            credentials: vec![DbCredential { user: "app".into(), database: Some("payments".into()), from: Some("env DB_PASSWORD (secret/api-db:password)".into()) }],
+            notes: vec![],
+            external: Some(DbExternal {
+                host: "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com".into(),
+                provider: DbProvider::Aurora,
+                label: "Amazon Aurora PostgreSQL (writer)".into(),
+                region: Some("eu-west-1".into()),
+                keys: vec!["DB_HOST".into(), "DB_PORT".into(), "DB_USER".into(), "DB_PASSWORD".into(), "DB_NAME".into()],
+                via: vec![DbVia::Relay, DbVia::Direct],
+                service: None,
+                ssl_mode: Some("require".into()),
+                iam_auth: false,
+            }),
+            others: vec![DbTarget {
+                engine: DbEngine::Postgres,
+                namespace: "payments".into(),
+                pod: "api-7f9c-abcde".into(),
+                container: "api".into(),
+                image: "acme/api:1.4".into(),
+                port: 5432,
+                credentials: vec![],
+                notes: vec!["the app signs in with an AWS IAM token: kns does not create those; type a password".into()],
+                external: Some(DbExternal {
+                    host: "reports-db".into(),
+                    provider: DbProvider::Cluster,
+                    label: "PostgreSQL in the cluster".into(),
+                    region: None,
+                    keys: vec!["REPORTS_DATABASE_URL".into()],
+                    via: vec![DbVia::Service, DbVia::Relay],
+                    service: Some("reports-db.payments".into()),
+                    ssl_mode: None,
+                    iam_auth: true,
+                }),
+                others: vec![],
+            }],
+        };
+        f.add("aurora", "DbTarget", &aurora);
         f.add(
             "connects",
             "DbConnectRequest[]",
             &vec![
-                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Postgres, container: "postgres".into(), port: 5432, user: "app".into(), password: None, database: Some("payments".into()) },
-                DbConnectRequest { obj_ref: pod, engine: DbEngine::Mysql, container: "mysql".into(), port: 3306, user: "root".into(), password: Some("typed".into()), database: None },
+                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Postgres, container: "postgres".into(), port: 5432, user: "app".into(), password: None, database: Some("payments".into()), external: None },
+                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Mysql, container: "mysql".into(), port: 3306, user: "root".into(), password: Some("typed".into()), database: None, external: None },
+                DbConnectRequest {
+                    obj_ref: ObjRef { name: "api-7f9c-abcde".into(), ..pod },
+                    engine: DbEngine::Postgres,
+                    container: "api".into(),
+                    port: 5432,
+                    user: "app".into(),
+                    password: None,
+                    database: Some("payments".into()),
+                    external: Some(DbRoute { host: "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com".into(), via: DbVia::Relay }),
+                },
             ],
         );
         f.add(
             "session",
             "DbSession",
-            &DbSession { id: "db-1".into(), engine: DbEngine::Postgres, user: "app".into(), database: "payments".into(), server_version: "17.2".into(), databases: vec!["payments".into(), "postgres".into()] },
+            &DbSession { id: "db-1".into(), engine: DbEngine::Postgres, user: "app".into(), database: "payments".into(), server_version: "17.2".into(), databases: vec!["payments".into(), "postgres".into()], via: None, relay: None },
+        );
+        f.add(
+            "relayed",
+            "DbSession",
+            &DbSession {
+                id: "db-2".into(),
+                engine: DbEngine::Postgres,
+                user: "app".into(),
+                database: "payments".into(),
+                server_version: "16.6".into(),
+                databases: vec!["payments".into()],
+                via: Some(DbVia::Relay),
+                relay: Some(DbRelay { namespace: "payments".into(), pod: "kns-relay-x7k2p".into() }),
+            },
         );
         f.add(
             "schema",

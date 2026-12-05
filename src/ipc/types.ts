@@ -21,6 +21,7 @@ import type {
   PackBackend,
   TrafficBackend,
   RoutesBackend,
+  SearchBackend,
   UpdateBackend,
 } from "./contract";
 
@@ -405,4 +406,5 @@ export type Backend = BaseBackend &
   GithubBackend &
   TrafficBackend &
   RoutesBackend &
-  DbBackend;
+  DbBackend &
+  SearchBackend;

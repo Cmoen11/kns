@@ -37,6 +37,68 @@ export const target = {
   "port": 5432
 } satisfies T.DbTarget;
 
+export const aurora = {
+  "container": "api",
+  "credentials": [
+    {
+      "database": "payments",
+      "from": "env DB_PASSWORD (secret/api-db:password)",
+      "user": "app"
+    }
+  ],
+  "engine": "postgres",
+  "external": {
+    "host": "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com",
+    "keys": [
+      "DB_HOST",
+      "DB_PORT",
+      "DB_USER",
+      "DB_PASSWORD",
+      "DB_NAME"
+    ],
+    "label": "Amazon Aurora PostgreSQL (writer)",
+    "provider": "aurora",
+    "region": "eu-west-1",
+    "sslMode": "require",
+    "via": [
+      "relay",
+      "direct"
+    ]
+  },
+  "image": "acme/api:1.4",
+  "namespace": "payments",
+  "others": [
+    {
+      "container": "api",
+      "credentials": [],
+      "engine": "postgres",
+      "external": {
+        "host": "reports-db",
+        "iamAuth": true,
+        "keys": [
+          "REPORTS_DATABASE_URL"
+        ],
+        "label": "PostgreSQL in the cluster",
+        "provider": "cluster",
+        "service": "reports-db.payments",
+        "via": [
+          "service",
+          "relay"
+        ]
+      },
+      "image": "acme/api:1.4",
+      "namespace": "payments",
+      "notes": [
+        "the app signs in with an AWS IAM token: kns does not create those; type a password"
+      ],
+      "pod": "api-7f9c-abcde",
+      "port": 5432
+    }
+  ],
+  "pod": "api-7f9c-abcde",
+  "port": 5432
+} satisfies T.DbTarget;
+
 export const connects = [
   {
     "container": "postgres",
@@ -71,6 +133,27 @@ export const connects = [
       "namespace": "payments"
     },
     "user": "root"
+  },
+  {
+    "container": "api",
+    "database": "payments",
+    "engine": "postgres",
+    "external": {
+      "host": "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com",
+      "via": "relay"
+    },
+    "port": 5432,
+    "ref": {
+      "context": "default",
+      "gvr": {
+        "group": "",
+        "resource": "pods",
+        "version": "v1"
+      },
+      "name": "api-7f9c-abcde",
+      "namespace": "payments"
+    },
+    "user": "app"
   }
 ] satisfies T.DbConnectRequest[];
 
@@ -84,6 +167,22 @@ export const session = {
   "id": "db-1",
   "serverVersion": "17.2",
   "user": "app"
+} satisfies T.DbSession;
+
+export const relayed = {
+  "database": "payments",
+  "databases": [
+    "payments"
+  ],
+  "engine": "postgres",
+  "id": "db-2",
+  "relay": {
+    "namespace": "payments",
+    "pod": "kns-relay-x7k2p"
+  },
+  "serverVersion": "16.6",
+  "user": "app",
+  "via": "relay"
 } satisfies T.DbSession;
 
 export const schema = {

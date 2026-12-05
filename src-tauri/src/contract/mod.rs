@@ -14,6 +14,7 @@ pub mod health;
 pub mod logs;
 pub mod pack;
 pub mod routes;
+pub mod search;
 pub mod traffic;
 pub mod update;
 
@@ -30,6 +31,7 @@ pub use health::*;
 pub use logs::*;
 pub use pack::*;
 pub use routes::*;
+pub use search::*;
 pub use traffic::*;
 pub use update::*;
 

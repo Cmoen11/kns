@@ -323,16 +323,29 @@ const entries: ToolEntry[] = [
   }),
   tool({
     id: "database", title: "Database", group: "Debug",
-    summary: "Browse the Postgres or MySQL/MariaDB database in a pod: tables, rows, SQL",
+    summary: "Browse a Postgres or MySQL database in a pod, or the app's Aurora / RDS",
     help: {
-      answers: "Finds the database server in the pod (image, env, port), reads its user and password from the pod's env and Secrets (also CloudNativePG, Zalando and Crunchy secrets) and opens it over a private tunnel. Tables by schema, rows page by page, columns and indexes, and a SQL editor.",
-      safety: "Read-only by default: one statement at a time in a read-only transaction that is rolled back. Writes are turned on per view, never in a read-only context, and a protected context asks for the database name. Passwords never reach the window.",
+      answers: "Finds the database server in the pod (image, env, port), reads its user and password from the pod's env and Secrets (also CloudNativePG, Zalando and Crunchy secrets) and opens it over a private tunnel. An app whose env points at Amazon Aurora, RDS, RDS Proxy or another host opens that database with the app's credentials, through a short-lived relay pod in its namespace or directly. Tables by schema, rows page by page, columns and indexes, and a SQL editor.",
+      safety: "Read-only by default: one statement at a time in a read-only transaction that is rolled back. Writes are turned on per view, never in a read-only context, and a protected context asks for the database name. A relay pod is asked for first and never started in a read-only context. Passwords never reach the window.",
       example: "Right-click a postgres pod → open database",
     },
     actions: ["res.database"],
     commands: [":db"],
     try: { action: "res.database", needs: "row" },
     kinds: ["database"],
+  }),
+  tool({
+    id: "opensearch", title: "OpenSearch", group: "Debug",
+    summary: "Browse OpenSearch or Elasticsearch: in a pod, or the one an app uses (AWS too)",
+    help: {
+      answers: "Finds the cluster from a search pod (image, port 9200) or from an app's env (OPENSEARCH_URL, ELASTICSEARCH_HOSTS, ES_HOST, a *.es.amazonaws.com URL) and opens it over a port-forward, a short-lived relay pod in the app's namespace or straight from this machine. Indices with health, docs and size; documents with a query box and paging; the mapping; and a request console.",
+      safety: "Read-only by default: GET, and POST only to reading APIs (_search, _count, _msearch, _mget, _sql, ...). A relay pod is a cluster write: kns asks first and never starts one in a read-only context. Writes are turned on per view, never in a read-only context, and a protected context asks for the cluster name. Passwords, API keys and AWS credentials never reach the window; AWS domains are signed with SigV4 using the context's AWS profile.",
+      example: "Right-click the orders-api Deployment → open OpenSearch (or :search, :os)",
+    },
+    actions: ["res.opensearch"],
+    commands: [":search"],
+    try: { action: "res.opensearch", needs: "row" },
+    kinds: ["opensearch"],
   }),
   tool({
     id: "relations", title: "Relations", group: "Debug",
@@ -618,7 +631,7 @@ export const toolStatusHook = (id: ToolId): ToolStatusHook | undefined => status
 /** Tools with nothing to report: they act once on what you point at. */
 export const STATUSLESS: ReadonlySet<ToolId> = new Set<ToolId>([
   "palette", "panes", "describe-edit", "favourites", "filter", "status-colors",
-  "why", "crash", "timeline", "sparklines", "reach", "relations", "traffic", "database", "routes",
+  "why", "crash", "timeline", "sparklines", "reach", "relations", "traffic", "database", "routes", "opensearch",
   "logs-merged", "logs-structured", "logs-patterns", "snippets", "kubectl",
   "env", "conn-string", "mirrord", "pack",
 ]);

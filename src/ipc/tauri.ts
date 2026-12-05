@@ -6,6 +6,7 @@ import { agentsTauri } from "./tauri/agents";
 import { catalogTauri } from "./tauri/catalog";
 import { call, toError } from "./tauri/call";
 import { dbTauri } from "./tauri/db";
+import { searchTauri } from "./tauri/search";
 import { debugTauri } from "./tauri/debug";
 import { devTauri } from "./tauri/dev";
 import { diagTauri } from "./tauri/diag";
@@ -109,5 +110,6 @@ export const tauriBackend: Backend = {
   ...trafficTauri,
   ...routesTauri,
   ...dbTauri,
+  ...searchTauri,
   ...updateTauri,
 };

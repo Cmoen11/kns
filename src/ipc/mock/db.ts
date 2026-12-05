@@ -1,8 +1,11 @@
 // Mock of DbBackend (contract/db.ts): pods whose name says postgres run PostgreSQL 17 with a
 // small shop (public.customers, public.orders, public.order_items, audit.events); names with
-// mysql/mariadb run MariaDB with the same tables in `shop`. Any other pod has no database. The
-// `staging` context's postgres asks for a password (`app` / `secret`).
-import type { DbBackend, DbEngine, DbResult, DbSchema, DbTableInfo } from "../types";
+// mysql/mariadb run MariaDB with the same tables in `shop`. App pods and workloads named api* or
+// orders* use Amazon Aurora PostgreSQL (writer, and a reader endpoint as the other choice) from
+// their env, checkout* uses RDS for MySQL: reached through a relay pod (refused in a read-only
+// context) or directly. Any other pod has no database. The `staging` context's postgres asks for
+// a password (`app` / `secret`).
+import type { DbBackend, DbEngine, DbExternal, DbResult, DbSchema, DbSession, DbTableInfo, DbTarget } from "../types";
 import { delay, fail, mockContextFlags, mockId } from "./shared";
 
 type Table = { columns: { name: string; type: string; pk?: boolean; nullable?: boolean; default?: string }[]; rows: (string | null)[][]; kind?: string };
@@ -39,8 +42,33 @@ interface MockSession {
   database: string;
   context: string;
   tables: Record<string, Record<string, Table>>;
+  route?: Pick<DbSession, "via" | "relay">;
 }
 const sessions = new Map<string, MockSession>();
+
+/** An app pod (or its workload) whose env names a managed database. */
+function managedTarget(name: string, namespace: string, resource: string): DbTarget | null {
+  const app = /^(api|orders|checkout)/.exec(name)?.[1];
+  if (!app) return null;
+  const pod = resource === "pods" ? name : `${name}-7f9c4d6b8-x2kqp`;
+  const base = { namespace, pod, container: app, image: `ghcr.io/example/${app}:1.8.2` };
+  if (app === "checkout") {
+    const external: DbExternal = {
+      host: "checkout.c4r9xk2m1abc.eu-north-1.rds.amazonaws.com", provider: "rds", label: "Amazon RDS for MySQL", region: "eu-north-1",
+      keys: ["SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD"], via: ["relay", "direct"], sslMode: "true",
+    };
+    return { ...base, engine: "mysql", port: 3306, credentials: [{ user: "checkout", database: "shop", from: "env SPRING_DATASOURCE_PASSWORD (secret/checkout-db:password)" }], external };
+  }
+  const writer: DbExternal = {
+    host: `${app}.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com`, provider: "aurora", label: "Amazon Aurora PostgreSQL (writer)", region: "eu-north-1",
+    keys: ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"], via: ["relay", "direct"], sslMode: "require",
+  };
+  const reader: DbExternal = {
+    ...writer, host: `${app}.cluster-ro-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com`, provider: "auroraReader", label: "Amazon Aurora PostgreSQL (reader)", keys: ["DB_READER_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"],
+  };
+  const credentials = [{ user: "app", database: "shop", from: `env DB_PASSWORD (secret/${app}-db:password)` }];
+  return { ...base, engine: "postgres", port: 5432, credentials, external: writer, others: [{ ...base, engine: "postgres", port: 5432, credentials, external: reader }] };
+}
 
 const engineOf = (name: string): DbEngine | null => (/mysql|maria/i.test(name) ? "mysql" : /postgres|pg|cnpg/i.test(name) ? "postgres" : null);
 const schemaKey = (s: MockSession, schema: string) => (s.engine === "mysql" && schema === "shop" ? "public" : schema);
@@ -54,6 +82,8 @@ const isRead = (sql: string) => /^\s*(\(|--[^\n]*\n|\/\*[\s\S]*?\*\/|\s)*\s*(sel
 
 export const dbMock: DbBackend = {
   dbDetect: (req) => {
+    const managed = managedTarget(req.ref.name, req.ref.namespace ?? "default", req.ref.gvr.resource);
+    if (managed) return delay(managed, 300);
     const engine = engineOf(req.ref.name);
     if (!engine) return fail("NoDatabase", `no Postgres or MySQL/MariaDB server found in pod ${req.ref.name}: no container has a database image, the engine's env or port 5432 / 3306`, 404);
     const pod = req.ref.gvr.resource === "pods" ? req.ref.name : `${req.ref.name}-0`;
@@ -70,13 +100,22 @@ export const dbMock: DbBackend = {
     );
   },
   dbConnect: (req) => {
-    if (req.ref.context === "staging" && req.password !== "secret") return fail("DbAuth", `password authentication failed for user "${req.user}"`);
+    const ext = req.external;
+    if (ext?.via === "relay" && mockContextFlags(req.ref.context).readOnly) {
+      return fail("ReadOnly", `context "${req.ref.context}" is read-only in kns settings: kns does not start a relay pod there; connect directly instead`, 403);
+    }
+    if (ext?.via === "direct" && /\.rds\.amazonaws\.com$/.test(ext.host)) {
+      return fail("DbConnect", `error connecting to server: ${ext.host}:${req.port}: connecting timed out (the endpoint is in the cluster's VPC: use a relay pod or a VPN)`);
+    }
+    if (!ext && req.ref.context === "staging" && req.password !== "secret") return fail("DbAuth", `password authentication failed for user "${req.user}"`);
     const id = mockId("db-");
     const database = req.database ?? (req.engine === "postgres" ? "postgres" : "");
-    sessions.set(id, { engine: req.engine, database, context: req.ref.context, tables: makeTables() });
+    const relay = ext?.via === "relay" ? { namespace: req.ref.namespace ?? "default", pod: `kns-relay-${mockId("").slice(-5).padStart(5, "x")}` } : undefined;
+    sessions.set(id, { engine: req.engine, database, context: req.ref.context, tables: makeTables(), route: { via: ext?.via, relay } });
+    const serverVersion = ext ? (req.engine === "postgres" ? "16.6" : "8.0.39") : req.engine === "postgres" ? "17.2 (Debian 17.2-1.pgdg120+1)" : "11.4.4-MariaDB-ubu2404";
     return delay(
-      { id, engine: req.engine, user: req.user, database, serverVersion: req.engine === "postgres" ? "17.2 (Debian 17.2-1.pgdg120+1)" : "11.4.4-MariaDB-ubu2404", databases: req.engine === "postgres" ? ["postgres", "shop"] : ["information_schema", "shop"] },
-      300,
+      { id, engine: req.engine, user: req.user, database, serverVersion, databases: req.engine === "postgres" ? ["postgres", "shop"] : ["information_schema", "shop"], via: ext?.via, relay },
+      relay ? 1400 : 300,
     );
   },
   dbUse: (id, database) => {
@@ -85,7 +124,7 @@ export const dbMock: DbBackend = {
     s.database = database;
     if (database === "postgres") s.tables = {};
     else s.tables = makeTables();
-    return delay({ id, engine: s.engine, user: "app", database, serverVersion: s.engine === "postgres" ? "17.2" : "11.4.4-MariaDB", databases: s.engine === "postgres" ? ["postgres", "shop"] : ["information_schema", "shop"] });
+    return delay({ id, engine: s.engine, user: "app", database, serverVersion: s.engine === "postgres" ? "17.2" : "11.4.4-MariaDB", databases: s.engine === "postgres" ? ["postgres", "shop"] : ["information_schema", "shop"], ...s.route });
   },
   dbClose: (id) => {
     sessions.delete(id);

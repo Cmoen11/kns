@@ -1,6 +1,6 @@
 // Pure helpers of the database view (src/database): which rows look like a database, the tree's
 // filter, and how results are shown.
-import type { DbCredential, DbResult, DbSchemaEntry } from "../ipc/types";
+import type { DbCredential, DbExternal, DbResult, DbSchemaEntry, DbSession, DbTarget, DbVia } from "../ipc/types";
 import type { ObjectRef } from "../types";
 
 /** Kinds the database view can open: a pod, something that has pods, or a CloudNativePG cluster. */
@@ -23,6 +23,65 @@ export function looksLikeDatabase(ref: ObjectRef): boolean {
   if (!canOpen(ref)) return false;
   if (ref.gvr.group === "postgresql.cnpg.io") return true;
   return DB_NAME.test(ref.name) && !TOOL_NAME.test(ref.name);
+}
+
+/** Namespaces and names of the cluster's own machinery, which does not keep app data in SQL. */
+const SYSTEM_NS = /(^kube-|-system$|^cert-manager$|^monitoring$|^ingress|^istio|^linkerd|^argocd$|^flux)/;
+const INFRA_NAME = /(redis|valkey|memcache|kafka|zookeeper|rabbit|nats|nginx|ingress|coredns|traefik|envoy|istio|linkerd|prometheus|grafana|loki|tempo|alertmanager|fluent|vector|cert-manager|controller|operator|exporter|proxy|backup|cache|search|elastic|opensearch|mongo|kube-)/i;
+
+/**
+ * Whether the row menu offers "open database" on an app's row: a pod or workload whose env may
+ * name a database outside it (Aurora, RDS, another host). Rust reads the env and says when it names none.
+ */
+export function mayUseDatabase(ref: ObjectRef): boolean {
+  const { group, resource } = ref.gvr;
+  const app = (group === "" && resource === "pods") || (group === "apps" && (resource === "deployments" || resource === "statefulsets"));
+  if (!app || SYSTEM_NS.test(ref.namespace ?? "")) return false;
+  return !INFRA_NAME.test(ref.name) && !TOOL_NAME.test(ref.name);
+}
+
+/** How a way to a database outside the pod reads in the view. */
+export function viaLabel(via: DbVia): string {
+  switch (via) {
+    case "relay": return "relay pod";
+    case "direct": return "direct";
+    case "service": return "port-forward to the Service";
+    case "pod": return "port-forward to the pod";
+  }
+}
+
+/** The way to open first: the first one offered, but no relay pod in a read-only context (it is a cluster write). */
+export function defaultVia(ext: DbExternal, readOnly: boolean): DbVia | undefined {
+  return ext.via.find((v) => !(readOnly && v === "relay"));
+}
+
+/** `host:port` (IPv6 in brackets). */
+export function hostPort(host: string, port: number): string {
+  return `${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
+
+/** One line for a target in the picker and the bar: what and where. */
+export function targetLabel(t: DbTarget): string {
+  if (!t.external) return `${t.engine === "postgres" ? "PostgreSQL" : "MySQL"} in ${t.pod} · ${t.container}`;
+  const region = t.external.region ? ` · ${t.external.region}` : "";
+  return `${t.external.label} · ${hostPort(t.external.host, t.port)}${region}`;
+}
+
+/** Every target behind an object, the first one first. */
+export function allTargets(t: DbTarget): DbTarget[] {
+  return [{ ...t, others: undefined }, ...(t.others ?? [])];
+}
+
+/** Stable key of a target (the picker's value). */
+export function targetKey(t: DbTarget): string {
+  return t.external ? `${t.engine}/${t.external.host}:${t.port}` : `${t.engine}/pod/${t.pod}/${t.container}:${t.port}`;
+}
+
+/** How an open connection reaches its database, for the bar: `via relay pod kns-relay-x7k2p in payments`. */
+export function routeLabel(s: DbSession): string {
+  if (s.relay) return `via relay pod ${s.relay.pod} in ${s.relay.namespace}`;
+  if (s.via === "direct") return "direct from this machine";
+  return s.via ? `via ${viaLabel(s.via)}` : "";
 }
 
 /** The schemas and tables whose names contain the filter (case-insensitive); a matching schema keeps every table. */

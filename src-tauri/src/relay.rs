@@ -244,6 +244,24 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Forwarded<S> {
     }
 }
 
+/// One port-forward stream to `pod:port` (a server in the cluster, no relay); the forward ends
+/// when the stream is dropped or `cancel` is cancelled.
+pub async fn forward(sess: &Session, ns: &str, pod: &str, port: u16, cancel: &CancellationToken) -> Result<BoxIo> {
+    if cancel.is_cancelled() {
+        return Err(BackendError::new(0, "TunnelClosed", "the tunnel is closed"));
+    }
+    let pods: Api<Pod> = Api::namespaced(sess.client.clone(), ns);
+    let mut fwd = timeout(CONNECT_TIMEOUT, pods.portforward(pod, &[port])).await.map_err(|_| BackendError::new(0, "Network", format!("the port-forward to {pod} timed out")))??;
+    let stream = fwd.take_stream(port).ok_or_else(|| BackendError::internal("port-forward stream missing"))?;
+    let close = cancel.child_token();
+    let ends = close.clone();
+    tokio::spawn(async move {
+        ends.cancelled().await;
+        fwd.abort();
+    });
+    Ok(Box::new(Forwarded { inner: stream, _close: close.drop_guard() }))
+}
+
 // ───────────────────────── tunnel ─────────────────────────
 
 struct Inner {

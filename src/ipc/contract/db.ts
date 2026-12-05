@@ -1,6 +1,7 @@
 // Database view (`:db`, docs/tools.md#database): a Postgres or MySQL/MariaDB server in a pod,
-// found from the pod spec (image, ports, env) and opened over a private tunnel with credentials
-// read from the pod's env and Secrets. Passwords stay in Rust: the UI is told where one comes
+// found from the pod spec (image, ports, env), or a database an app's env points at (Aurora, RDS,
+// RDS Proxy, another host, a Service), opened over a private tunnel (a port-forward, a short-lived
+// relay pod, or straight from this machine) with credentials read from the pod's env and Secrets. Passwords stay in Rust: the UI is told where one comes
 // from, never the value. Queries are read-only (one statement in a read-only transaction) unless
 // `write` is set. Mirror: src-tauri/src/contract/db.rs (types), src-tauri/src/database.rs (commands).
 import type { ObjRef } from "../types";
@@ -22,11 +23,44 @@ export interface DbDetectRequest {
   ref: ObjRef;
 }
 
+/** Where a database outside the pod runs, from its host name. */
+export type DbProvider = "aurora" | "auroraReader" | "rdsProxy" | "rds" | "cluster" | "sidecar" | "external";
+
+/**
+ * How kns reaches a database outside the pod: `relay` = a short-lived relay pod in the app's
+ * namespace (a cluster write), `direct` = from this machine (VPN, public endpoint), `service` = a
+ * port-forward to a pod behind the in-cluster Service, `pod` = a port-forward to the app's pod (sidecar).
+ */
+export type DbVia = "relay" | "direct" | "service" | "pod";
+
+/** A database the app's env points at, outside the database server's pod. */
+export interface DbExternal {
+  /** lowercase, no brackets; an ExternalName Service's target when the env names such a Service */
+  host: string;
+  provider: DbProvider;
+  /** `Amazon Aurora PostgreSQL (writer)`, `PostgreSQL in the cluster` */
+  label: string;
+  region?: string;
+  /** the env keys it was read from, the host's first */
+  keys: string[];
+  /** the ways to reach it, best first */
+  via: DbVia[];
+  /** the in-cluster Service the env names (`orders-db.payments`), when the host came from it */
+  service?: string;
+  /** `sslmode` and the like, as written */
+  sslMode?: string;
+  /** the app signs in with an AWS IAM token; kns does not mint those */
+  iamAuth?: boolean;
+}
+
 /** The database server kns found behind an object. */
 export interface DbTarget {
   engine: DbEngine;
+  /** the pod (a database server's, or the app's whose env names the database); an ExternalName Service's namespace when there is no pod */
   namespace: string;
+  /** empty for an ExternalName Service */
   pod: string;
+  /** the server's container, or the app container whose env was read */
   container: string;
   image: string;
   port: number;
@@ -34,10 +68,27 @@ export interface DbTarget {
   credentials: DbCredential[];
   /** why something was guessed or could not be read */
   notes?: string[];
+  /** set when the database runs outside the pod: Aurora, RDS, another host, a Service */
+  external?: DbExternal;
+  /** other databases behind the object, to choose from (each with `external`) */
+  others?: DbTarget[];
+}
+
+/** The way to a database outside the pod a connection takes. */
+export interface DbRoute {
+  /** from DbExternal */
+  host: string;
+  via: DbVia;
+}
+
+/** The relay pod a connection runs through. */
+export interface DbRelay {
+  namespace: string;
+  pod: string;
 }
 
 export interface DbConnectRequest {
-  /** the pod (from DbTarget) */
+  /** the pod (from DbTarget); the opened object when the target has no pod */
   ref: ObjRef;
   engine: DbEngine;
   container: string;
@@ -46,6 +97,8 @@ export interface DbConnectRequest {
   /** typed by the human; when absent Rust reads the password of the user's credential again */
   password?: string;
   database?: string;
+  /** a database outside the pod (DbTarget.external): `port` is its port. Relay is refused in a read-only context; the env's password is only sent to a host the env names */
+  external?: DbRoute;
 }
 
 /** An open connection. */
@@ -58,6 +111,9 @@ export interface DbSession {
   serverVersion: string;
   /** Postgres: the databases to switch to; MySQL: the schemas */
   databases: string[];
+  /** how a database outside the pod is reached */
+  via?: DbVia;
+  relay?: DbRelay;
 }
 
 export interface DbTableEntry {
@@ -146,7 +202,10 @@ export interface DbResult {
 export interface DbBackend {
   /** What database runs behind an object. Rejects with reason "NoDatabase" when none is found. */
   dbDetect(req: DbDetectRequest): Promise<DbTarget>;
-  /** Opens a connection. Reasons: "DbAuth" (wrong user or password), "DbConnect", "DbNoDatabase". */
+  /**
+   * Opens a connection. Reasons: "DbAuth" (wrong user or password), "DbConnect", "DbNoDatabase";
+   * through a relay also "ReadOnly" (read-only context), "RelayStart" (the relay pod did not start).
+   */
   dbConnect(req: DbConnectRequest): Promise<DbSession>;
   /** Switches the database (Postgres reconnects; MySQL changes the default schema). */
   dbUse(session: string, database: string): Promise<DbSession>;

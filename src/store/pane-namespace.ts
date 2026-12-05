@@ -38,6 +38,7 @@ export function viewNamespace(v: ViewState | undefined, follow: (pane: PaneId) =
     case "routes":
       return v.namespace ?? "*";
     case "database":
+    case "opensearch":
       return nsOf(v.ref);
     case "diff":
       return "ref" in v.left ? nsOf(v.left.ref) : nsOf(v.left.revision.owner);

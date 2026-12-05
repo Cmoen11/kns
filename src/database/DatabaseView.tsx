@@ -1,15 +1,20 @@
 // The database view (`:db`, right-click → "open database", docs/tools.md#database): a Postgres or
-// MySQL/MariaDB server in a pod. Rust finds the server and its credentials (database.rs), the view
-// tries them in order and asks for a user and password only when none works. Left: schemas and
+// MySQL/MariaDB server in a pod, or a database an app's env names (Aurora, RDS, RDS Proxy, another
+// host, a Service). Rust finds the server and its credentials (database.rs), the view tries them in
+// order and asks for a user and password only when none works. A database outside the pod is
+// opened the way the human picks: a relay pod in the app's namespace (asked first: it is a cluster
+// write; not offered in a read-only context), straight from this machine, or a port-forward. Left: schemas and
 // tables. Right: the table's rows page by page (click a header to sort), its columns and indexes,
 // and a SQL editor. Read-only unless writes are turned on for this view.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Button, EmptyState, Tabs, backend, confirm, contextFlags, engine, flash, LAYERS, objectFacts, toObjRef, usePaneContext, type ViewProps,
 } from "../foundation";
-import type { BackendError, DbCredential, DbResult, DbSchema, DbSession, DbTableInfo, DbTarget } from "../ipc/types";
+import type { BackendError, DbCredential, DbResult, DbSchema, DbSession, DbTableInfo, DbTarget, DbVia } from "../ipc/types";
 import { setDatabaseControls } from "./actions";
-import { approxRows, credentialLabel, filterTree, resultSummary, selectSql, toTsv } from "./model";
+import {
+  allTargets, approxRows, credentialLabel, defaultVia, filterTree, hostPort, resultSummary, routeLabel, selectSql, targetKey, targetLabel, toTsv, viaLabel,
+} from "./model";
 import { SqlEditor, type SqlEditorHandle } from "./SqlEditor";
 import "./database.css";
 
@@ -17,7 +22,8 @@ const PAGE = 100;
 type Tab = "data" | "structure" | "sql";
 type Phase =
   | { k: "detecting" }
-  | { k: "connecting"; user: string }
+  | { k: "choose" }
+  | { k: "connecting"; user: string; via?: DbVia }
   | { k: "login"; error?: string }
   | { k: "ready" }
   | { k: "failed"; message: string; reason: string };
@@ -84,7 +90,13 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   const context = usePaneContext(pane);
   const refKey = `${context}/${view.ref.gvr.group}/${view.ref.gvr.resource}/${view.ref.namespace ?? ""}/${view.ref.name}`;
   const [phase, setPhase] = useState<Phase>({ k: "detecting" });
+  /** everything behind the object (`others` included) */
+  const [detected, setDetected] = useState<DbTarget | null>(null);
+  /** the one opened or about to be */
   const [target, setTarget] = useState<DbTarget | null>(null);
+  const [via, setVia] = useState<DbVia | undefined>(undefined);
+  /** targets whose relay pod the human allowed in this view */
+  const relayOk = useRef(new Set<string>());
   const [session, setSession] = useState<DbSession | null>(null);
   const [schema, setSchema] = useState<DbSchema | null>(null);
   const [filter, setFilter] = useState("");
@@ -110,14 +122,36 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
 
   // ── connect ──
   const open = useCallback(
-    async (t: DbTarget, creds: readonly (DbCredential & { password?: string })[]) => {
+    async (t: DbTarget, creds: readonly (DbCredential & { password?: string })[], how?: DbVia) => {
+      if (!context) return;
+      // a relay pod is a cluster write: asked once per target in this view
+      if (t.external && how === "relay" && !relayOk.current.has(targetKey(t))) {
+        const flags = contextFlags(context);
+        if (flags.readOnly) {
+          setPhase({ k: "choose" });
+          return flash(`${context} is read-only: kns does not start a relay pod there`, "warn");
+        }
+        const ok = await confirm({
+          tier: 1,
+          title: "Start a relay pod",
+          body:
+            `kns starts a small pod (socat, non-root, ends itself after 8 hours) in ${t.namespace} that forwards to ${hostPort(t.external.host, t.port)}, ` +
+            "and deletes it when the connection closes. It does not carry the app's labels or service account: a NetworkPolicy or security group may block it.",
+          facts: [...objectFacts({ kind: "Pod", name: "kns-relay-…", namespace: t.namespace, context, protected: flags.protected }), { label: "target", value: hostPort(t.external.host, t.port) }],
+          confirmLabel: "Start relay pod",
+        });
+        if (!ok) return setPhase({ k: "choose" });
+        relayOk.current.add(targetKey(t));
+      }
+      // the pod the server or the app's env is in; an ExternalName Service has none
+      const ref = t.pod ? { context, gvr: { group: "", version: "v1", resource: "pods" }, namespace: t.namespace, name: t.pod } : toObjRef(view.ref, context);
       let lastAuth: string | undefined;
       for (const c of creds) {
-        setPhase({ k: "connecting", user: c.user });
+        setPhase({ k: "connecting", user: c.user, via: how });
         try {
           const s = await backend.dbConnect({
-            ref: { context: context ?? "", gvr: { group: "", version: "v1", resource: "pods" }, namespace: t.namespace, name: t.pod },
-            engine: t.engine, container: t.container, port: t.port, user: c.user, password: c.password, database: c.database || undefined,
+            ref, engine: t.engine, container: t.container, port: t.port, user: c.user, password: c.password, database: c.database || undefined,
+            external: t.external && how ? { host: t.external.host, via: how } : undefined,
           });
           if (sessionRef.current) void backend.dbClose(sessionRef.current.id);
           sessionRef.current = s;
@@ -137,13 +171,33 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
       setLogin((l) => ({ user: l.user || creds[0]?.user || (t.engine === "postgres" ? "postgres" : "root"), password: "", database: l.database || creds[0]?.database || "" }));
       setPhase({ k: "login", error: lastAuth ?? (creds.length ? undefined : "no credentials found: type a user and password") });
     },
-    [context],
+    [context, view.ref],
+  );
+
+  /** Opens a target: a server in a pod or a port-forward right away, a relay or a direct connection after the human picked it. */
+  const pick = useCallback(
+    (t: DbTarget, ask: boolean) => {
+      const how = t.external ? defaultVia(t.external, context ? contextFlags(context).readOnly : false) : undefined;
+      setTarget(t);
+      setVia(how);
+      if (sessionRef.current) {
+        void backend.dbClose(sessionRef.current.id);
+        sessionRef.current = null;
+        setSession(null);
+        setSchema(null);
+        setSelected(null);
+      }
+      if (!t.external || how === "service" || how === "pod" || (!ask && how && relayOk.current.has(targetKey(t)))) void open(t, t.credentials, how);
+      else setPhase({ k: "choose" });
+    },
+    [context, open],
   );
 
   useEffect(() => {
     if (!context) return;
     let stopped = false;
     setPhase({ k: "detecting" });
+    setDetected(null);
     setTarget(null);
     setSession(null);
     setSchema(null);
@@ -152,8 +206,8 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
       .dbDetect({ ref: toObjRef(view.ref, context) })
       .then((t) => {
         if (stopped) return;
-        setTarget(t);
-        void open(t, t.credentials);
+        setDetected(t);
+        pick(allTargets(t)[0], true);
       })
       .catch((e) => !stopped && setPhase({ k: "failed", ...errOf(e) }));
     return () => {
@@ -225,7 +279,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
     };
   }, [session, selected, tick]);
 
-  const pick = (schemaName: string, table: string) => {
+  const pickTable = (schemaName: string, table: string) => {
     setSelected({ schema: schemaName, table });
     setOffset(0);
     setSort({ desc: false });
@@ -276,7 +330,9 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
       tier: flags.protected ? 2 : 1,
       title: "Allow writes to the database",
       body: `Statements in the SQL tab of this view run read-write and are committed, as ${session.user} in ${session.database || "the server"}. Turn it off again with the same button.`,
-      facts: objectFacts({ kind: "Pod", name: target.pod, namespace: target.namespace, context, protected: flags.protected }),
+      facts: target.external
+        ? [{ label: "database", value: `${target.external.label} · ${hostPort(target.external.host, target.port)}` }, ...objectFacts({ kind: "Pod", name: target.pod || "(none)", namespace: target.namespace, context, protected: flags.protected }).slice(2)]
+        : objectFacts({ kind: "Pod", name: target.pod, namespace: target.namespace, context, protected: flags.protected }),
       typeToConfirm: flags.protected ? session.database : undefined,
       confirmLabel: "Allow writes",
     });
@@ -301,7 +357,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   const submitLogin = (e: FormEvent) => {
     e.preventDefault();
     if (!target) return;
-    void open(target, [{ user: login.user.trim(), password: login.password, database: login.database.trim() || undefined }]);
+    void open(target, [{ user: login.user.trim(), password: login.password, database: login.database.trim() || undefined }], via);
   };
 
   const tree = useMemo(() => filterTree(schema?.schemas ?? [], filter), [schema, filter]);
@@ -311,7 +367,73 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   if (phase.k === "detecting" || phase.k === "connecting") {
     return (
       <div className="db-view">
-        <EmptyState compact>{phase.k === "detecting" ? "Looking for a database in the pod…" : `Connecting as ${phase.user}…`}</EmptyState>
+        <EmptyState compact>
+          {phase.k === "detecting"
+            ? "Looking for a database…"
+            : phase.via === "relay" && target
+              ? `Starting a relay pod in ${target.namespace} and connecting as ${phase.user}… (pulling its image can take a minute)`
+              : `Connecting as ${phase.user}${phase.via ? ` (${viaLabel(phase.via)})` : ""}…`}
+        </EmptyState>
+      </div>
+    );
+  }
+  if (phase.k === "choose" && target?.external && detected) {
+    const ext = target.external;
+    const readOnly = context ? contextFlags(context).readOnly : false;
+    const choices = allTargets(detected);
+    const explain: Record<DbVia, string> = {
+      relay: `kns starts a short-lived pod in ${target.namespace} that forwards to the database, and deletes it when the connection closes. Works for endpoints only the cluster reaches (a private VPC). It is a cluster write: kns asks first.`,
+      direct: "Connect from this machine: needs a VPN into the database's network, or a public endpoint.",
+      service: `A port-forward to a pod behind the Service ${ext.service ?? ext.host}: no pod is created.`,
+      pod: `A port-forward to ${target.pod}: the database runs next to the app in its pod.`,
+    };
+    return (
+      <div className="db-view">
+        <div className="db-login db-choose">
+          <h2 className="t-title">Open {ext.label}</h2>
+          <p className="t-body db-muted">
+            {target.pod ? `The env of ${target.pod} · ${target.container} names it` : `The Service ${ext.service ?? ""} points at it`}
+            {ext.keys.length > 0 ? ` (${ext.keys.join(", ")})` : ""}.
+          </p>
+          {choices.length > 1 && (
+            <div className="db-field" role="radiogroup" aria-label="Database">
+              <span className="t-label">Database</span>
+              {choices.map((c) => (
+                <label key={targetKey(c)} className="db-radio t-ui">
+                  <input type="radio" name="db-target" checked={targetKey(c) === targetKey(target)} onChange={() => pick(c, true)} />
+                  <span>{targetLabel(c)}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <p className="t-mono db-strong db-host">
+            {hostPort(ext.host, target.port)}
+            {ext.region ? <span className="db-muted"> · {ext.region}</span> : null}
+            {ext.service && target.pod ? <span className="db-muted"> · Service {ext.service}</span> : null}
+          </p>
+          <div className="db-field" role="radiogroup" aria-label="How to connect">
+            <span className="t-label">How to connect</span>
+            {ext.via.map((v) => {
+              const off = v === "relay" && readOnly;
+              return (
+                <label key={v} className="db-radio t-ui" data-disabled={off || undefined}>
+                  <input type="radio" name="db-via" disabled={off} checked={via === v} onChange={() => setVia(v)} />
+                  <span>
+                    <span className="db-strong">{viaLabel(v)}</span>
+                    <span className="db-muted"> · {off ? `${context} is read-only in kns settings: kns does not create a relay pod there. Connect directly (VPN or a public endpoint).` : explain[v]}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {(target.notes?.length ?? 0) > 0 && <p className="t-ui db-warn">{target.notes?.join(" · ")}</p>}
+          {target.credentials.length > 0 && <p className="t-ui db-muted">As {target.credentials.map(credentialLabel).join("; ")}</p>}
+          <div className="db-login-actions">
+            <Button variant="primary" disabled={!via} onClick={() => target && via && void open(target, target.credentials, via)}>
+              {via === "relay" ? "Start relay pod and connect" : "Connect"}
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -323,8 +445,9 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
           actions={
             target ? (
               <>
-                <Button variant="primary" onClick={() => void open(target, target.credentials)}>Try again</Button>
+                <Button variant="primary" onClick={() => void open(target, target.credentials, via)}>Try again</Button>
                 <Button onClick={() => setPhase({ k: "login" })}>Log in as…</Button>
+                {target.external && (detected?.others?.length || target.external.via.length > 1) ? <Button onClick={() => setPhase({ k: "choose" })}>Another way…</Button> : null}
               </>
             ) : undefined
           }
@@ -340,7 +463,9 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
         <form className="db-login" onSubmit={submitLogin}>
           <h2 className="t-title">Log in to {target.engine === "postgres" ? "PostgreSQL" : "MySQL"}</h2>
           <p className="t-body db-muted">
-            {target.namespace}/{target.pod} · {target.container} · port {target.port}
+            {target.external
+              ? `${target.external.label} · ${hostPort(target.external.host, target.port)}${via ? ` · ${viaLabel(via)}` : ""}`
+              : `${target.namespace}/${target.pod} · ${target.container} · port ${target.port}`}
           </p>
           {phase.error && <p className="t-body db-error">{phase.error}</p>}
           <label className="db-field">
@@ -376,9 +501,34 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
     <div className="db-view" data-pane-focused={focused || undefined}>
       <div className="db-bar t-ui">
         <span className="db-engine">{engineLabel(session)}</span>
-        <span className="db-muted db-where" title={`${target.image}`}>
-          {target.namespace}/{target.pod} · {target.container}
-        </span>
+        {target.external ? (
+          <>
+            <span className="db-provider" data-provider={target.external.provider} title={target.external.region ? `${target.external.label} in ${target.external.region}` : target.external.label}>
+              {target.external.label}
+            </span>
+            <span
+              className="db-muted db-where"
+              title={`${hostPort(target.external.host, target.port)} · from the env of ${target.pod || target.external.service || ""}${target.external.keys.length ? ` (${target.external.keys.join(", ")})` : ""}`}
+            >
+              {hostPort(target.external.host, target.port)}
+              {routeLabel(session) ? ` · ${routeLabel(session)}` : ""}
+            </span>
+          </>
+        ) : (
+          <span className="db-muted db-where" title={`${target.image}`}>
+            {target.namespace}/{target.pod} · {target.container}
+          </span>
+        )}
+        {detected && allTargets(detected).length > 1 && (
+          <select className="db-select" title="Database" value={targetKey(target)} onChange={(e) => {
+            const t = allTargets(detected).find((x) => targetKey(x) === e.target.value);
+            if (t) pick(t, false);
+          }}>
+            {allTargets(detected).map((t) => (
+              <option key={targetKey(t)} value={targetKey(t)}>{targetLabel(t)}</option>
+            ))}
+          </select>
+        )}
         {target.credentials.length > 1 ? (
           <select
             className="db-select"
@@ -386,7 +536,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
             value={session.user}
             onChange={(e) => {
               const c = target.credentials.find((x) => x.user === e.target.value);
-              if (c) void open(target, [c]);
+              if (c) void open(target, [c], via);
             }}
           >
             {target.credentials.map((c) => (
@@ -467,7 +617,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
                         key={t.name}
                         className="db-table t-ui"
                         aria-selected={selected?.schema === s.name && selected.table === t.name}
-                        onClick={() => pick(s.name, t.name)}
+                        onClick={() => pickTable(s.name, t.name)}
                         onDoubleClick={() => {
                           editor.current?.set(selectSql(session.engine, s.name, t.name));
                           setTab("sql");

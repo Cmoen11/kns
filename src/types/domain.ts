@@ -121,7 +121,9 @@ export type ToolId =
   // database browser (src/database)
   | "database"
   // HTTP routes (src/routes)
-  | "routes";
+  | "routes"
+  // OpenSearch / Elasticsearch browser (src/search)
+  | "opensearch";
 
 export interface WhyView {
   kind: "why";
@@ -196,6 +198,12 @@ export interface DatabaseView {
   /** what was opened: a pod, workload, Service or CloudNativePG cluster */
   ref: ObjectRef;
 }
+/** An OpenSearch / Elasticsearch cluster in a pod or behind an app's env, browsed from kns (src/search). */
+export interface OpenSearchView {
+  kind: "opensearch";
+  /** what was opened: a search server's pod, workload or Service, or an app whose env names a cluster */
+  ref: ObjectRef;
+}
 /** What each environment of a catalog system runs, from its ops repository (docs/catalog.md). */
 export interface DeploysView {
   kind: "deploys";
@@ -210,7 +218,7 @@ export interface HubView {
 }
 
 export type FeatureViewState =
-  | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView;
+  | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView | OpenSearchView;
 
 export type ViewState = TableView | ContainersView | DocView | LogsView | ShellView | ToolView | FeatureViewState;
 export type ViewKind = ViewState["kind"];

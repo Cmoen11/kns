@@ -545,7 +545,7 @@ fn truthy(v: &str) -> bool {
 }
 
 fn segments(key: &str) -> Vec<&str> {
-    key.split(|c: char| c == '_' || c == '.' || c == '-').filter(|s| !s.is_empty()).collect()
+    key.split(['_', '.', '-']).filter(|s| !s.is_empty()).collect()
 }
 
 const USER_KEYS: [&str; 4] = ["USERNAME", "USER", "USER_NAME", "LOGIN"];
@@ -578,7 +578,7 @@ fn not_sql(key: &str) -> bool {
 /// The engine some text names (`postgres`, `pgsql`, `aurora-mysql`, `mariadb`, a `PG` prefix).
 fn engine_named(text: &str) -> Option<DbEngine> {
     let t = text.to_ascii_lowercase();
-    if t.contains("postgres") || t.contains("pgsql") || t.contains("psql") || t.contains("npgsql") || segments(&t).iter().any(|s| *s == "pg") || (t.starts_with("pg") && !t.contains('.')) {
+    if t.contains("postgres") || t.contains("pgsql") || t.contains("psql") || t.contains("npgsql") || segments(&t).contains(&"pg") || (t.starts_with("pg") && !t.contains('.')) {
         return Some(DbEngine::Postgres);
     }
     if t.contains("mysql") || t.contains("maria") {
