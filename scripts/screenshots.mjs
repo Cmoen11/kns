@@ -169,7 +169,7 @@ const scenes = {
   },
 
   // OpenSearch view: a search pod opened from the pod list; indices, a query and a document's JSON
-  search: async (d) => {
+  opensearch: async (d) => {
     await d.cmd("pods shop");
     await d.row("search");
     await d.cmd("search");
