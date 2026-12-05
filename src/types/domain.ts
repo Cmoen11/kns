@@ -123,7 +123,9 @@ export type ToolId =
   // HTTP routes (src/routes)
   | "routes"
   // OpenSearch / Elasticsearch browser (src/search)
-  | "opensearch";
+  | "opensearch"
+  // every database and search cluster the apps use (src/datastores)
+  | "datastores";
 
 export interface WhyView {
   kind: "why";
@@ -192,17 +194,33 @@ export interface RoutesView {
   /** none: every namespace */
   namespace?: string;
 }
+/** An endpoint to open first when the object leads to several (`:datastores` passes the one picked). */
+export interface PreferEndpoint {
+  /** as the app's env writes it, or the endpoint's host */
+  host: string;
+  port: number;
+}
 /** A Postgres or MySQL/MariaDB server in a pod, browsed from kns (src/database). */
 export interface DatabaseView {
   kind: "database";
   /** what was opened: a pod, workload, Service or CloudNativePG cluster */
   ref: ObjectRef;
+  /** the database to pick first among those behind `ref` */
+  prefer?: PreferEndpoint;
 }
 /** An OpenSearch / Elasticsearch cluster in a pod or behind an app's env, browsed from kns (src/search). */
 export interface OpenSearchView {
   kind: "opensearch";
   /** what was opened: a search server's pod, workload or Service, or an app whose env names a cluster */
   ref: ObjectRef;
+  /** the cluster to pick first among those behind `ref` */
+  prefer?: PreferEndpoint;
+}
+/** Every database and search cluster the apps of a namespace (or of every namespace) use (src/datastores). */
+export interface DataStoresView {
+  kind: "datastores";
+  /** none: every namespace */
+  namespace?: string;
 }
 /** What each environment of a catalog system runs, from its ops repository (docs/catalog.md). */
 export interface DeploysView {
@@ -218,7 +236,7 @@ export interface HubView {
 }
 
 export type FeatureViewState =
-  | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView | OpenSearchView;
+  | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView | OpenSearchView | DataStoresView;
 
 export type ViewState = TableView | ContainersView | DocView | LogsView | ShellView | ToolView | FeatureViewState;
 export type ViewKind = ViewState["kind"];

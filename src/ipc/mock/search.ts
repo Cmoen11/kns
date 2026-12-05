@@ -100,6 +100,15 @@ function target(context: string, ns: string, name: string, resource: string): Se
     };
     return { found: "server", namespace: ns, pod: resource === "pods" ? name : `${name}-0`, candidates: [c] };
   }
+  if (/^helpdesk/.test(name)) {
+    const host = "es.helpdesk-vendor.example.net";
+    const c: SearchCandidate = {
+      id: "0", flavor: "elasticsearch", url: `https://${host}:9243`, host, port: 9243, scheme: "https", schemeGuessed: false,
+      provider: { kind: "external" }, route: "remote", container: "helpdesk", keys: ["ELASTICSEARCH_URL", "ELASTICSEARCH_API_KEY"],
+      auth: { kind: "apiKey", from: "env ELASTICSEARCH_API_KEY (secret/helpdesk-search:apiKey)" }, suggestedMode: "direct",
+    };
+    return { found: "app", namespace: ns, pod, candidates: [c] };
+  }
   if (!APP_NAME.test(name)) return null;
   const staging = context === "staging";
   const host = awsDomain(context);

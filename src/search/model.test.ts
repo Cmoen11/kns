@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SearchCandidate, SearchHits, SearchIndex } from "../ipc/types";
 import {
   authLabel, candidateLabel, consoleTemplate, defaultMode, filterIndices, formatBytes, formatCount, healthTone, hitsSummary, hitsTsv, isReadRequest, looksLikeSearch,
-  mayUseSearch, needsAsk, offerSearch, parseConsole, providerLabel,
+  mayUseSearch, needsAsk, offerSearch, parseConsole, preferredCandidate, providerLabel,
 } from "./model";
 
 const ref = (resource: string, name: string, namespace = "shop", group = resource === "pods" || resource === "services" ? "" : "apps") => ({ gvr: { group, version: "v1", resource }, namespace, name });
@@ -60,6 +60,15 @@ describe("candidates", () => {
     expect(defaultMode(cand({ route: "pod" }), false)).toBe("auto");
     expect(needsAsk(cand(), "relay")).toBe(true);
     expect(needsAsk(cand(), "direct")).toBe(false);
+  });
+
+  it("picks the endpoint :datastores asked for", () => {
+    const aws = cand();
+    const svc = cand({ id: "1", host: "opensearch.search.svc.cluster.local", port: 9200, route: "cluster" });
+    expect(preferredCandidate([aws, svc], { host: "opensearch.search", port: 9200 })?.id).toBe("1");
+    expect(preferredCandidate([aws, svc], { host: aws.host.toUpperCase(), port: 443 })?.id).toBe(aws.id);
+    expect(preferredCandidate([aws, svc], { host: "elsewhere.example.com", port: 443 })).toBeUndefined();
+    expect(preferredCandidate([aws, svc], undefined)).toBeUndefined();
   });
 });
 

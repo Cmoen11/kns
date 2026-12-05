@@ -48,7 +48,7 @@ const sessions = new Map<string, MockSession>();
 
 /** An app pod (or its workload) whose env names a managed database. */
 function managedTarget(name: string, namespace: string, resource: string): DbTarget | null {
-  const app = /^(api|orders|checkout)/.exec(name)?.[1];
+  const app = /^(api|orders|checkout|payments-api)/.exec(name)?.[1];
   if (!app) return null;
   const pod = resource === "pods" ? name : `${name}-7f9c4d6b8-x2kqp`;
   const base = { namespace, pod, container: app, image: `ghcr.io/example/${app}:1.8.2` };
@@ -59,12 +59,20 @@ function managedTarget(name: string, namespace: string, resource: string): DbTar
     };
     return { ...base, engine: "mysql", port: 3306, credentials: [{ user: "checkout", database: "shop", from: "env SPRING_DATASOURCE_PASSWORD (secret/checkout-db:password)" }], external };
   }
+  if (app === "payments-api") {
+    const external: DbExternal = {
+      host: "payments.proxy-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com", provider: "rdsProxy", label: "Amazon RDS Proxy (PostgreSQL)", region: "eu-north-1",
+      keys: ["SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME", "SPRING_DATASOURCE_PASSWORD"], via: ["relay", "direct"],
+    };
+    return { ...base, container: "api", engine: "postgres", port: 5432, credentials: [{ user: "payments", database: "payments", from: "env SPRING_DATASOURCE_PASSWORD (secret/payments-db:password)" }], external };
+  }
+  // api and orders share the shop's Aurora cluster
   const writer: DbExternal = {
-    host: `${app}.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com`, provider: "aurora", label: "Amazon Aurora PostgreSQL (writer)", region: "eu-north-1",
+    host: `orders.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com`, provider: "aurora", label: "Amazon Aurora PostgreSQL (writer)", region: "eu-north-1",
     keys: ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"], via: ["relay", "direct"], sslMode: "require",
   };
   const reader: DbExternal = {
-    ...writer, host: `${app}.cluster-ro-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com`, provider: "auroraReader", label: "Amazon Aurora PostgreSQL (reader)", keys: ["DB_READER_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"],
+    ...writer, host: `orders.cluster-ro-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com`, provider: "auroraReader", label: "Amazon Aurora PostgreSQL (reader)", keys: ["DB_READER_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"],
   };
   const credentials = [{ user: "app", database: "shop", from: `env DB_PASSWORD (secret/${app}-db:password)` }];
   return { ...base, engine: "postgres", port: 5432, credentials, external: writer, others: [{ ...base, engine: "postgres", port: 5432, credentials, external: reader }] };

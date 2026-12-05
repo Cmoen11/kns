@@ -19,6 +19,7 @@ import { logsTauri } from "./tauri/logs";
 import { packTauri } from "./tauri/pack";
 import { trafficTauri } from "./tauri/traffic";
 import { routesTauri } from "./tauri/routes";
+import { datastoresTauri } from "./tauri/datastores";
 import { updateTauri } from "./tauri/update";
 import type { Backend, ExecEvent, ExecSession, TableEvent, Unsubscribe } from "./types";
 
@@ -109,6 +110,7 @@ export const tauriBackend: Backend = {
   ...githubTauri,
   ...trafficTauri,
   ...routesTauri,
+  ...datastoresTauri,
   ...dbTauri,
   ...searchTauri,
   ...updateTauri,

@@ -348,6 +348,19 @@ const entries: ToolEntry[] = [
     kinds: ["opensearch"],
   }),
   tool({
+    id: "datastores", title: "Data stores", group: "Debug",
+    summary: "Every database and OpenSearch the apps use: Aurora, RDS, in the cluster, ...",
+    help: {
+      answers: "Reads the env of every Deployment, StatefulSet, DaemonSet, CronJob and bare pod of the namespace (or all), with the ConfigMaps and Secrets it refers to, and lists each SQL database and OpenSearch / Elasticsearch endpoint once: where it runs (Amazon Aurora writer or reader, RDS, RDS Proxy, OpenSearch Service in a VPC or public, a server in the cluster, another host), its region and databases, and which workloads use it with the env keys and where their user and password come from. Enter opens it in the database or OpenSearch view.",
+      safety: "Only reads: workloads, pods, Services, and the ConfigMaps and Secrets named in env. Passwords and API keys never reach the window: only the env key and Secret they come from. A Secret that cannot be read is a note.",
+      example: ":datastores: Amazon Aurora PostgreSQL (writer) orders.cluster-….eu-north-1.rds.amazonaws.com:5432, used by api, orders and cronjob/orders-nightly.",
+    },
+    actions: ["res.datastores"],
+    commands: [":datastores", ":datastores all"],
+    try: { action: "res.datastores", needs: "none" },
+    kinds: ["datastores"],
+  }),
+  tool({
     id: "relations", title: "Relations", group: "Debug",
     summary: "What owns this object, what it owns, what selects and mounts it",
     help: {
@@ -631,7 +644,7 @@ export const toolStatusHook = (id: ToolId): ToolStatusHook | undefined => status
 /** Tools with nothing to report: they act once on what you point at. */
 export const STATUSLESS: ReadonlySet<ToolId> = new Set<ToolId>([
   "palette", "panes", "describe-edit", "favourites", "filter", "status-colors",
-  "why", "crash", "timeline", "sparklines", "reach", "relations", "traffic", "database", "routes", "opensearch",
+  "why", "crash", "timeline", "sparklines", "reach", "relations", "traffic", "database", "routes", "opensearch", "datastores",
   "logs-merged", "logs-structured", "logs-patterns", "snippets", "kubectl",
   "env", "conn-string", "mirrord", "pack",
 ]);

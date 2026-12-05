@@ -72,6 +72,20 @@ export function allTargets(t: DbTarget): DbTarget[] {
   return [{ ...t, others: undefined }, ...(t.others ?? [])];
 }
 
+/** A host as the cluster's DNS reads it: `svc.ns.svc.cluster.local` and `svc.ns.svc` → `svc.ns`. */
+export function sameHost(a: string, b: string): boolean {
+  const norm = (h: string) => h.trim().toLowerCase().replace(/\.$/, "").replace(/\.svc(\.cluster\.local)?$/, "");
+  return norm(a) === norm(b);
+}
+
+/** The target `:datastores` asked to open first: same host (or Service) and port, else same host. */
+export function preferredTarget(targets: readonly DbTarget[], prefer: { host: string; port: number } | undefined): DbTarget | undefined {
+  if (!prefer) return undefined;
+  const hostOf = (t: DbTarget) => [t.external?.host, t.external?.service].filter((h): h is string => !!h);
+  const hits = targets.filter((t) => hostOf(t).some((h) => sameHost(h, prefer.host)));
+  return hits.find((t) => t.port === prefer.port) ?? hits[0];
+}
+
 /** Stable key of a target (the picker's value). */
 export function targetKey(t: DbTarget): string {
   return t.external ? `${t.engine}/${t.external.host}:${t.port}` : `${t.engine}/pod/${t.pod}/${t.container}:${t.port}`;

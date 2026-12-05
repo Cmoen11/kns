@@ -195,6 +195,14 @@ const scenes = {
     await d.wait(600);
   },
 
+  // :datastores all: every database and search cluster the apps use, with the users of the Aurora writer below
+  datastores: async (d) => {
+    await d.cmd("pods shop");
+    await d.cmd("datastores all");
+    await d.until("Search clusters", 15000);
+    await d.wait(600);
+  },
+
   // Tools hub: every tool with its keys, live status and "Try it"
   "tools-hub": async (d) => {
     await d.cmd("pods shop");

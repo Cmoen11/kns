@@ -13,7 +13,7 @@ import {
 import type { BackendError, DbCredential, DbResult, DbSchema, DbSession, DbTableInfo, DbTarget, DbVia } from "../ipc/types";
 import { setDatabaseControls } from "./actions";
 import {
-  allTargets, approxRows, credentialLabel, defaultVia, filterTree, hostPort, resultSummary, routeLabel, selectSql, targetKey, targetLabel, toTsv, viaLabel,
+  allTargets, approxRows, credentialLabel, defaultVia, filterTree, hostPort, preferredTarget, resultSummary, routeLabel, selectSql, targetKey, targetLabel, toTsv, viaLabel,
 } from "./model";
 import { SqlEditor, type SqlEditorHandle } from "./SqlEditor";
 import "./database.css";
@@ -88,7 +88,7 @@ function ResultGrid({ result, sort, onSort, onCell, offset = 0 }: {
 
 export default function DatabaseView({ pane, view, focused }: ViewProps<"database">) {
   const context = usePaneContext(pane);
-  const refKey = `${context}/${view.ref.gvr.group}/${view.ref.gvr.resource}/${view.ref.namespace ?? ""}/${view.ref.name}`;
+  const refKey = `${context}/${view.ref.gvr.group}/${view.ref.gvr.resource}/${view.ref.namespace ?? ""}/${view.ref.name}${view.prefer ? `@${view.prefer.host}:${view.prefer.port}` : ""}`;
   const [phase, setPhase] = useState<Phase>({ k: "detecting" });
   /** everything behind the object (`others` included) */
   const [detected, setDetected] = useState<DbTarget | null>(null);
@@ -210,7 +210,8 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
       .then((t) => {
         if (stopped) return;
         setDetected(t);
-        pick(allTargets(t)[0], true);
+        // `:datastores` names the endpoint it opened the object for
+        pick(preferredTarget(allTargets(t), view.prefer) ?? allTargets(t)[0], true);
       })
       .catch((e) => !stopped && setPhase({ k: "failed", ...errOf(e) }));
     return () => {

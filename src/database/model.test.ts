@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DbTarget } from "../ipc/types";
 import {
-  allTargets, approxRows, canOpen, credentialLabel, defaultVia, filterTree, hostPort, looksLikeDatabase, mayUseDatabase, resultSummary, routeLabel, selectSql, targetKey, targetLabel, toTsv,
+  allTargets, approxRows, canOpen, credentialLabel, defaultVia, filterTree, hostPort, looksLikeDatabase, mayUseDatabase, preferredTarget, resultSummary, sameHost, routeLabel, selectSql, targetKey, targetLabel, toTsv,
 } from "./model";
 
 const ref = (resource: string, name: string, group = resource === "pods" || resource === "services" ? "" : "apps") => ({ gvr: { group, version: "v1", resource }, namespace: "ns", name });
@@ -77,5 +77,20 @@ describe("database model", () => {
     expect(routeLabel({ ...session, via: "relay", relay: { namespace: "payments", pod: "kns-relay-x7k2p" } })).toBe("via relay pod kns-relay-x7k2p in payments");
     expect(routeLabel({ ...session, via: "direct" })).toBe("direct from this machine");
     expect(routeLabel(session)).toBe("");
+  });
+
+  it("picks the database :datastores asked for", () => {
+    const base = { engine: "postgres" as const, namespace: "shop", pod: "orders-1", container: "orders", image: "x", port: 5432, credentials: [] };
+    const ext = (host: string, provider: "aurora" | "auroraReader" | "cluster", service?: string) => ({ host, provider, label: provider, keys: [], via: ["relay" as const], service });
+    const writer: DbTarget = { ...base, external: ext("orders.cluster-x.eu-north-1.rds.amazonaws.com", "aurora") };
+    const reader: DbTarget = { ...base, external: ext("orders.cluster-ro-x.eu-north-1.rds.amazonaws.com", "auroraReader") };
+    const svc: DbTarget = { ...base, external: ext("pg", "cluster", "pg.shop") };
+    const all = [writer, reader, svc];
+    expect(preferredTarget(all, { host: "orders.cluster-ro-x.eu-north-1.rds.amazonaws.com", port: 5432 })).toBe(reader);
+    expect(preferredTarget(all, { host: "pg.shop.svc.cluster.local", port: 5432 })).toBe(svc);
+    expect(preferredTarget(all, { host: "pg", port: 6432 })).toBe(svc);
+    expect(preferredTarget(all, { host: "nope", port: 5432 })).toBeUndefined();
+    expect(preferredTarget(all, undefined)).toBeUndefined();
+    expect(sameHost("a.b.svc.", "A.b")).toBe(true);
   });
 });

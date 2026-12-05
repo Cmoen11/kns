@@ -19,6 +19,7 @@ pub mod catalog;
 pub mod github;
 pub mod traffic;
 pub mod routes;
+pub mod datastores;
 pub mod database;
 // managed services an app uses (endpoints.rs) and tunnels to them from the cluster (relay.rs)
 pub mod endpoints;
@@ -293,6 +294,7 @@ pub fn run() {
             github::cmd::github_compare,
             traffic::cmd::traffic_sample,
             routes::cmd::route_map,
+            datastores::cmd::data_stores,
             database::cmd::db_detect,
             database::cmd::db_connect,
             database::cmd::db_use,

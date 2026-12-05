@@ -20,6 +20,7 @@ import { register as shell } from "./views/shell";
 import { register as text } from "./views/text";
 import { register as traffic } from "./traffic";
 import { register as routes } from "./routes";
+import { register as datastores } from "./datastores";
 import { register as database } from "./database";
 import { register as search } from "./search";
 import { register as tools } from "./views/tools";
@@ -52,6 +53,8 @@ export function registerFeatures(): void {
   traffic();
   // HTTP routes: `:routes`
   routes();
+  // every database and search cluster the apps use: `:datastores`
+  datastores();
   // database browser: right-click a Postgres/MySQL pod, `:db`
   database();
   // OpenSearch / Elasticsearch browser: right-click a search pod or an app, `:search`

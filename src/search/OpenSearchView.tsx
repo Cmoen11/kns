@@ -12,7 +12,7 @@ import type { BackendError, SearchCandidate, SearchHits, SearchIndexInfo, Search
 import { setSearchControls } from "./actions";
 import { JsonEditor, type JsonEditorHandle } from "./JsonEditor";
 import {
-  authLabel, candidateLabel, consoleTemplate, defaultMode, filterIndices, formatBytes, formatCount, healthTone, hitsSummary, hitsTsv, isReadRequest, needsAsk, parseConsole,
+  authLabel, candidateLabel, preferredCandidate, consoleTemplate, defaultMode, filterIndices, formatBytes, formatCount, healthTone, hitsSummary, hitsTsv, isReadRequest, needsAsk, parseConsole,
   providerLabel,
 } from "./model";
 import "./search.css";
@@ -95,7 +95,7 @@ function HitsGrid({ hits, sort, onSort, selected, onPick, types }: {
 
 export default function OpenSearchView({ pane, view, focused }: ViewProps<"opensearch">) {
   const context = usePaneContext(pane);
-  const refKey = `${context}/${view.ref.gvr.group}/${view.ref.gvr.resource}/${view.ref.namespace ?? ""}/${view.ref.name}`;
+  const refKey = `${context}/${view.ref.gvr.group}/${view.ref.gvr.resource}/${view.ref.namespace ?? ""}/${view.ref.name}${view.prefer ? `@${view.prefer.host}:${view.prefer.port}` : ""}`;
   const [phase, setPhase] = useState<Phase>({ k: "detecting" });
   const [target, setTarget] = useState<SearchTarget | null>(null);
   const [cand, setCand] = useState<SearchCandidate | null>(null);
@@ -182,7 +182,8 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
       .then((t) => {
         if (stopped) return;
         setTarget(t);
-        const first = t.candidates[0];
+        // `:datastores` names the endpoint it opened the object for
+        const first = preferredCandidate(t.candidates, view.prefer) ?? t.candidates[0];
         if (!first) return setPhase({ k: "failed", message: "no endpoint found", reason: "NoSearch" });
         const m = defaultMode(first, contextFlags(context).readOnly);
         setCand(first);

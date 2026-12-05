@@ -19,6 +19,7 @@ import { logsMock } from "./mock/logs";
 import { packMock } from "./mock/pack";
 import { trafficMock } from "./mock/traffic";
 import { routesMock } from "./mock/routes";
+import { datastoresMock } from "./mock/datastores";
 import { updateMock } from "./mock/update";
 import { MOCK_CONTEXT_FLAGS, delay, mockState as state } from "./mock/shared";
 import { deriveStatus, isFault } from "../table/status";
@@ -616,6 +617,7 @@ export const mockBackend: Backend = {
   ...githubMock,
   ...trafficMock,
   ...routesMock,
+  ...datastoresMock,
   ...dbMock,
   ...searchMock,
 

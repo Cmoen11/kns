@@ -98,6 +98,14 @@ export function authLabel(a: SearchAuth): string {
   }
 }
 
+/** The candidate `:datastores` asked to open first: same host and port, else same host (`svc.ns.svc.cluster.local` = `svc.ns`). */
+export function preferredCandidate(cands: readonly SearchCandidate[], prefer: { host: string; port: number } | undefined): SearchCandidate | undefined {
+  if (!prefer) return undefined;
+  const norm = (h: string) => h.trim().toLowerCase().replace(/\.$/, "").replace(/\.svc(\.cluster\.local)?$/, "");
+  const hits = cands.filter((c) => norm(c.host) === norm(prefer.host));
+  return hits.find((c) => c.port === prefer.port) ?? hits[0];
+}
+
 /** One line for a candidate in the picker. */
 export function candidateLabel(c: SearchCandidate): string {
   const where = providerLabel(c.provider);

@@ -54,6 +54,12 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `âŒ
 - Right-click an OpenSearch or Elasticsearch pod, or an app whose env points at one (Amazon OpenSearch Service, OpenSearch Serverless, a Service, another host: `OPENSEARCH_URL`, `ELASTICSEARCH_HOSTS`, `SPRING_ELASTICSEARCH_URIS`, `ES_HOST`, ...) â†’ **open OpenSearch**, or `:search` / `:os`. Over a port-forward, a relay pod (asked first) or directly; AWS domains are signed with SigV4 using the context's AWS profile, TLS is checked against the real host name.
 - Indices with health, documents and size (hide system indices), documents with a query box or JSON DSL, paging, sorting and each document's JSON, the mapping, and a request console (`GET /_cat/indices?v`). Read-only by default: GET and POST to the reading APIs; **writes on** works as in the database view.
 
+### Data stores
+
+![:datastores all: every database and search cluster the apps use, by provider, with the users of the selected endpoint below](docs/img/datastores.png)
+
+- `:datastores` lists every database and OpenSearch / Elasticsearch endpoint the apps of a namespace (or all) use, from their env: Aurora writer and reader, RDS, RDS Proxy, OpenSearch Service (VPC or public), servers in the cluster, other hosts; who uses each, with the env keys and where the credentials come from; `Enter` opens it in the database or OpenSearch view with that endpoint picked.
+
 ### Local development
 
 ![Env view of a Deployment: secret values masked, in-cluster addresses rewritten to local forwards, side effects flagged](docs/img/env.png)
