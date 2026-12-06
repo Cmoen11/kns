@@ -48,10 +48,28 @@ const sessions = new Map<string, MockSession>();
 
 /** An app pod (or its workload) whose env names a managed database. */
 function managedTarget(name: string, namespace: string, resource: string): DbTarget | null {
-  const app = /^(api|orders|checkout|payments-api)/.exec(name)?.[1];
+  const app = /^(api|orders|checkout|payments-api|admin)/.exec(name)?.[1];
   if (!app) return null;
   const pod = resource === "pods" ? name : `${name}-7f9c4d6b8-x2kqp`;
   const base = { namespace, pod, container: app, image: `ghcr.io/example/${app}:1.8.2` };
+  if (app === "admin") {
+    // a shared Aurora cluster under a plain key: no engine and no user in the env, two passwords
+    const external: DbExternal = {
+      host: "shared.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com", provider: "aurora", label: "Amazon Aurora (writer)", region: "eu-north-1",
+      keys: ["DB_CLUSTER_ENDPOINT_READ_WRITE", "DB_PASSWORD", "DB_ADMIN_PASSWORD"], via: ["relay", "direct"], engineGuessed: true,
+    };
+    return {
+      ...base, engine: "postgres", port: 5432, credentials: [], external,
+      notes: [
+        "the env names no user for this database: type one (the password can come from DB_PASSWORD or DB_ADMIN_PASSWORD)",
+        "the env does not say PostgreSQL or MySQL: the server tells when kns connects",
+      ],
+      envPasswords: [
+        { key: "DB_PASSWORD", from: "env DB_PASSWORD (secret/admin-secrets:db-password)" },
+        { key: "DB_ADMIN_PASSWORD", from: "env DB_ADMIN_PASSWORD (secret/admin-secrets:db-admin-password)" },
+      ],
+    };
+  }
   if (app === "checkout") {
     const external: DbExternal = {
       host: "checkout.c4r9xk2m1abc.eu-north-1.rds.amazonaws.com", provider: "rds", label: "Amazon RDS for MySQL", region: "eu-north-1",

@@ -115,7 +115,8 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   const [running, setRunning] = useState(false);
   const [writes, setWrites] = useState(false);
   const [cell, setCell] = useState<{ value: string | null; column: string } | null>(null);
-  const [login, setLogin] = useState({ user: "", password: "", database: "" });
+  // passwordKey: an env password with no user (DbTarget.envPasswords) instead of a typed one; "" = typed
+  const [login, setLogin] = useState({ user: "", password: "", database: "", passwordKey: "" });
   const sessionRef = useRef<DbSession | null>(null);
   /** False once the view is gone: a connection that opens after that is closed at once (its relay pod with it). */
   const mounted = useRef(true);
@@ -124,7 +125,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
 
   // ── connect ──
   const open = useCallback(
-    async (t: DbTarget, creds: readonly (DbCredential & { password?: string })[], how?: DbVia) => {
+    async (t: DbTarget, creds: readonly (DbCredential & { password?: string; passwordKey?: string })[], how?: DbVia) => {
       if (!context) return;
       // a relay pod is a cluster write: asked once per target in this view
       if (t.external && how === "relay" && !relayOk.current.has(targetKey(t))) {
@@ -152,8 +153,9 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
         setPhase({ k: "connecting", user: c.user, via: how });
         try {
           const s = await backend.dbConnect({
-            ref, engine: t.engine, container: t.container, port: t.port, user: c.user, password: c.password, database: c.database || undefined,
-            external: t.external && how ? { host: t.external.host, via: how } : undefined,
+            ref, engine: t.engine, container: t.container, port: t.port, user: c.user, password: c.password, passwordKey: c.password === undefined ? c.passwordKey : undefined,
+            database: c.database || undefined,
+            external: t.external && how ? { host: t.external.host, via: how, engineGuessed: t.external.engineGuessed || undefined } : undefined,
           });
           if (!mounted.current) return void backend.dbClose(s.id);
           if (sessionRef.current) void backend.dbClose(sessionRef.current.id);
@@ -171,8 +173,14 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
           return;
         }
       }
-      setLogin((l) => ({ user: l.user || creds[0]?.user || (t.engine === "postgres" ? "postgres" : "root"), password: "", database: l.database || creds[0]?.database || "" }));
-      setPhase({ k: "login", error: lastAuth ?? (creds.length ? undefined : "no credentials found: type a user and password") });
+      // no user in the env: the human types one; the password can still come from the env
+      const envPw = t.envPasswords?.[0]?.key ?? "";
+      const guessUser = t.external?.engineGuessed || envPw ? "" : t.engine === "postgres" ? "postgres" : "root";
+      setLogin((l) => ({ user: l.user || creds[0]?.user || guessUser, password: "", database: l.database || creds[0]?.database || "", passwordKey: t.envPasswords?.some((p) => p.key === l.passwordKey) ? l.passwordKey : envPw }));
+      setPhase({
+        k: "login",
+        error: lastAuth ?? (creds.length ? undefined : envPw ? "the env names no user for this database: type the user" : "no credentials found: type a user and password"),
+      });
     },
     [context, view.ref],
   );
@@ -362,7 +370,8 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   const submitLogin = (e: FormEvent) => {
     e.preventDefault();
     if (!target) return;
-    void open(target, [{ user: login.user.trim(), password: login.password, database: login.database.trim() || undefined }], via);
+    const fromEnv = login.passwordKey && target.envPasswords?.some((p) => p.key === login.passwordKey) ? login.passwordKey : undefined;
+    void open(target, [{ user: login.user.trim(), password: fromEnv ? undefined : login.password, passwordKey: fromEnv, database: login.database.trim() || undefined }], via);
   };
 
   const tree = useMemo(() => filterTree(schema?.schemas ?? [], filter), [schema, filter]);
@@ -466,7 +475,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
     return (
       <div className="db-view">
         <form className="db-login" onSubmit={submitLogin}>
-          <h2 className="t-title">Log in to {target.engine === "postgres" ? "PostgreSQL" : "MySQL"}</h2>
+          <h2 className="t-title">Log in to {target.external?.engineGuessed ? "the database" : target.engine === "postgres" ? "PostgreSQL" : "MySQL"}</h2>
           <p className="t-body db-muted">
             {target.external
               ? `${target.external.label} · ${hostPort(target.external.host, target.port)}${via ? ` · ${viaLabel(via)}` : ""}`
@@ -475,12 +484,25 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
           {phase.error && <p className="t-body db-error">{phase.error}</p>}
           <label className="db-field">
             <span className="t-label">User</span>
-            <input className="t-input" value={login.user} autoFocus spellCheck={false} autoComplete="off" onChange={(e) => setLogin({ ...login, user: e.target.value })} />
+            <input className="t-input" value={login.user} autoFocus spellCheck={false} autoComplete="off" placeholder="the database user" onChange={(e) => setLogin({ ...login, user: e.target.value })} />
           </label>
-          <label className="db-field">
-            <span className="t-label">Password</span>
-            <input className="t-input" type="password" value={login.password} autoComplete="off" onChange={(e) => setLogin({ ...login, password: e.target.value })} />
-          </label>
+          {(target.envPasswords?.length ?? 0) > 0 && (
+            <label className="db-field">
+              <span className="t-label">Password from</span>
+              <select className="t-input" value={login.passwordKey} onChange={(e) => setLogin({ ...login, passwordKey: e.target.value })}>
+                {target.envPasswords!.map((p) => (
+                  <option key={p.key} value={p.key} title={p.from}>{p.from}</option>
+                ))}
+                <option value="">typed below</option>
+              </select>
+            </label>
+          )}
+          {!login.passwordKey && (
+            <label className="db-field">
+              <span className="t-label">Password</span>
+              <input className="t-input" type="password" value={login.password} autoComplete="off" onChange={(e) => setLogin({ ...login, password: e.target.value })} />
+            </label>
+          )}
           <label className="db-field">
             <span className="t-label">Database</span>
             <input className="t-input" value={login.database} spellCheck={false} autoComplete="off" placeholder="default" onChange={(e) => setLogin({ ...login, database: e.target.value })} />

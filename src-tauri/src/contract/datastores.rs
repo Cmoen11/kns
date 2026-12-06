@@ -134,6 +134,10 @@ pub struct DataStore {
     /// some user signs in with an AWS IAM token
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub iam_auth: bool,
+    /// SQL: no user's env says PostgreSQL or MySQL (`engine` is a guess; the server tells when
+    /// the database view connects)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub engine_guessed: bool,
     /// OpenSearch Service: inside a VPC (`vpc-`, reached from the cluster) or public (`search-`)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_vpc: Option<bool>,
@@ -194,6 +198,7 @@ mod tests {
             region: Some("eu-north-1".into()),
             databases: vec!["orders".into()],
             iam_auth: true,
+            engine_guessed: false,
             in_vpc: None,
             scheme: None,
             via_service: None,
@@ -238,6 +243,7 @@ mod tests {
             region: Some("eu-west-1".into()),
             databases: vec![],
             iam_auth: false,
+            engine_guessed: false,
             in_vpc: Some(true),
             scheme: Some("https".into()),
             via_service: Some("logs.shop".into()),
@@ -267,6 +273,7 @@ mod tests {
             region: None,
             databases: vec![],
             iam_auth: false,
+            engine_guessed: false,
             in_vpc: None,
             scheme: None,
             via_service: None,
@@ -284,6 +291,7 @@ mod tests {
             region: None,
             databases: vec![],
             iam_auth: false,
+            engine_guessed: false,
             in_vpc: None,
             scheme: None,
             via_service: None,

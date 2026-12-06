@@ -38,7 +38,7 @@ function Row({ s, index, focus, allNs }: { s: DataStore; index: number; focus: b
     <div className="ds-row row t-cell" data-index={index} data-focus={focus || undefined} role="row" aria-selected={focus}>
       <span className="ds-cell ds-kind" data-kind={s.kind} {...tip(engineName(s), { plain: true })}>
         <Icon name={s.kind === "sql" ? "columns" : "search"} />
-        <span className="ds-engine">{s.engine === "postgres" ? "pg" : s.engine === "mysql" ? "mysql" : s.engine === "opensearch" ? "os" : "es"}</span>
+        <span className="ds-engine" title={s.engineGuessed ? "the env does not say PostgreSQL or MySQL: the server tells when you open it" : undefined}>{s.engineGuessed ? "sql" : s.engine === "postgres" ? "pg" : s.engine === "mysql" ? "mysql" : s.engine === "opensearch" ? "os" : "es"}</span>
       </span>
       <span className="ds-cell">
         <span className="ds-badge" data-provider={s.provider} data-managed={isManaged(s.provider) || undefined} {...tip(s.label, { plain: true })}>

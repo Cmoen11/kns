@@ -57,6 +57,14 @@ function stores(context: string): DataStore[] {
       })],
     },
     {
+      // the env names neither the engine nor a user: the database view asks the server, and for a user
+      id: "sql/shared.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com:5432", kind: "sql", engine: "postgres", engineGuessed: true, provider: "aurora", label: "Amazon Aurora (writer)",
+      host: "shared.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com", port: 5432, region: "eu-north-1",
+      usedBy: [user(deploy("shop", "admin"), "admin", "shared.cluster-c4r9xk2m1abc.eu-north-1.rds.amazonaws.com", 5432, {
+        keys: ["DB_CLUSTER_ENDPOINT_READ_WRITE", "DB_PASSWORD", "DB_ADMIN_PASSWORD"], passwordFrom: "env DB_PASSWORD (secret/admin-secrets:db-password)",
+      })],
+    },
+    {
       id: "server/shop/StatefulSet/postgres/postgres", kind: "sql", engine: "postgres", provider: "cluster", label: "PostgreSQL in the cluster", host: "postgres.shop", port: 5432,
       databases: ["jobs"],
       server: { workload: wl("StatefulSet", "shop", "postgres"), container: "postgres", image: "postgres:17.2", port: 5432, services: ["postgres.shop", "postgres-headless.shop"] },

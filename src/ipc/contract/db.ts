@@ -51,6 +51,16 @@ export interface DbExternal {
   sslMode?: string;
   /** the app signs in with an AWS IAM token; kns does not mint those */
   iamAuth?: boolean;
+  /** nothing in the env says Postgres or MySQL: `engine` is a guess and the server's greeting decides when kns connects (the session's `engine` is the real one) */
+  engineGuessed?: boolean;
+}
+
+/** A password in the env with no user next to it (`DB_PASSWORD`, `DB_ADMIN_PASSWORD`): the human types the user and picks it. The value stays in Rust. */
+export interface DbEnvPassword {
+  /** the env key, as the env writes it */
+  key: string;
+  /** `env DB_PASSWORD (secret/app-secrets:db-password)` */
+  from: string;
 }
 
 /** The database server kns found behind an object. */
@@ -72,6 +82,8 @@ export interface DbTarget {
   external?: DbExternal;
   /** other databases behind the object, to choose from (each with `external`) */
   others?: DbTarget[];
+  /** passwords in the env with no user named: log in as a typed user with one of them */
+  envPasswords?: DbEnvPassword[];
 }
 
 /** The way to a database outside the pod a connection takes. */
@@ -79,6 +91,8 @@ export interface DbRoute {
   /** from DbExternal */
   host: string;
   via: DbVia;
+  /** from DbExternal: the server's greeting says Postgres or MySQL */
+  engineGuessed?: boolean;
 }
 
 /** The relay pod a connection runs through. */
@@ -96,6 +110,8 @@ export interface DbConnectRequest {
   user: string;
   /** typed by the human; when absent Rust reads the password of the user's credential again */
   password?: string;
+  /** with no typed password: the env key (DbTarget.envPasswords) to read it from, for a typed user */
+  passwordKey?: string;
   database?: string;
   /** a database outside the pod (DbTarget.external): `port` is its port. Relay is refused in a read-only context; the env's password is only sent to a host the env names */
   external?: DbRoute;
