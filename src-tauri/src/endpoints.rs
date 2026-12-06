@@ -23,7 +23,7 @@
 //!   the env key they come from.
 //! - **IAM.** An endpoint whose URL or keys ask for AWS IAM database authentication is marked
 //!   (`iam_auth`); kns does not mint IAM tokens for SQL.
-use std::net::IpAddr;
+use std::{collections::HashMap, net::IpAddr};
 
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
@@ -95,8 +95,25 @@ pub struct SqlEndpoint {
     pub ssl_mode: Option<String>,
     /// the app signs in with an AWS IAM token (no password to find)
     pub iam_auth: bool,
+    /// nothing says Postgres or MySQL (an Aurora endpoint under a plain `DB_CLUSTER_ENDPOINT`):
+    /// `engine` is Postgres, and the server says which it is when kns connects
+    pub engine_guessed: bool,
+    /// with no user in the env: the other passwords next to the endpoint's keys
+    /// (`DB_ADMIN_PASSWORD` beside `DB_PASSWORD`), to log in with a typed user
+    pub other_passwords: Vec<EnvPassword>,
     #[serde(skip)]
     pub password: Option<String>,
+}
+
+/// A password in the env, and where it comes from. `value` never leaves Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvPassword {
+    pub key: String,
+    /// `env DB_ADMIN_PASSWORD (secret/app-secrets:db-admin-password)`
+    pub from: String,
+    #[serde(skip)]
+    pub value: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,6 +531,70 @@ fn value(e: &RawEnv) -> String {
     e.value.as_deref().unwrap_or_default().trim().to_string()
 }
 
+/// An env name in the `UPPER_SNAKE` form the parsers read: `opensearch.host` -> `OPENSEARCH_HOST`,
+/// `spring.datasource.url` -> `SPRING_DATASOURCE_URL`, `opensearch.indexPrefix` ->
+/// `OPENSEARCH_INDEX_PREFIX`, `db-host` -> `DB_HOST`. Names already in that form are unchanged.
+pub fn normalize_key(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 4);
+    let mut lower_before = false;
+    for c in key.chars() {
+        if matches!(c, '.' | '-' | '_' | ' ' | '/' | ':') {
+            if !out.is_empty() && !out.ends_with('_') {
+                out.push('_');
+            }
+            lower_before = false;
+            continue;
+        }
+        // camelCase: a capital after a small letter or digit starts a word
+        if c.is_ascii_uppercase() && lower_before && !out.ends_with('_') {
+            out.push('_');
+        }
+        lower_before = c.is_ascii_lowercase() || c.is_ascii_digit();
+        out.push(c.to_ascii_uppercase());
+    }
+    while out.ends_with('_') {
+        out.pop();
+    }
+    out
+}
+
+/// The env with every name normalized ([`normalize_key`]), and the original name of each
+/// normalized one that changed, to give the endpoints back their keys as written.
+fn normalized(env: &[RawEnv]) -> (Vec<RawEnv>, HashMap<String, String>) {
+    let mut names = HashMap::new();
+    let rows = env
+        .iter()
+        .map(|e| {
+            let key = normalize_key(&e.key);
+            if key != e.key && !key.is_empty() {
+                names.entry(key.clone()).or_insert_with(|| e.key.clone());
+                RawEnv { key, ..e.clone() }
+            } else {
+                e.clone()
+            }
+        })
+        .collect();
+    (rows, names)
+}
+
+/// A key as the app's env writes it.
+fn written(key: &str, names: &HashMap<String, String>) -> String {
+    names.get(key).cloned().unwrap_or_else(|| key.to_string())
+}
+
+/// `env OPENSEARCH_HOST (configmap/x:y)` -> `env opensearch.host (configmap/x:y)`.
+fn written_from(from: &str, names: &HashMap<String, String>) -> String {
+    let Some(rest) = from.strip_prefix("env ") else { return from.to_string() };
+    let end = rest.find([' ', ',']).unwrap_or(rest.len());
+    format!("env {}{}", written(&rest[..end], names), &rest[end..])
+}
+
+fn written_opt(v: &mut Option<String>, f: impl Fn(&str) -> String) {
+    if let Some(x) = v.as_mut() {
+        *x = f(x);
+    }
+}
+
 /// `A_B_C`, `A_B`, `A`.
 fn prefix_chain(prefix: &str) -> Vec<&str> {
     let mut out = Vec::new();
@@ -691,6 +772,16 @@ fn fill_credentials(ep: &mut SqlEndpoint, env: &[RawEnv], prefix: &str) {
             ep.keys.push(pw.key.clone());
         }
     }
+    if ep.user.is_none() {
+        let found = ep.password_key.clone();
+        for p in prefixes.iter().filter(|p| !p.is_empty()) {
+            for o in other_passwords(env, p, found.as_deref()) {
+                if !ep.other_passwords.iter().any(|x| x.key == o.key) {
+                    ep.other_passwords.push(o);
+                }
+            }
+        }
+    }
 }
 
 fn from_url(env: &[RawEnv], row: &RawEnv, engine: DbEngine, u: ParsedUrl) -> Option<SqlEndpoint> {
@@ -722,14 +813,78 @@ fn from_url(env: &[RawEnv], row: &RawEnv, engine: DbEngine, u: ParsedUrl) -> Opt
         keys: vec![row.key.clone()],
         ssl_mode,
         iam_auth,
+        engine_guessed: false,
+        other_passwords: vec![],
     };
     fill_credentials(&mut ep, env, url_prefix(&row.key));
     Some(ep)
 }
 
-/// The prefix of a host key (`DB_HOST` -> `DB`, `PGHOST` -> `PG`, `ORDERS_DB_ENDPOINT` -> `ORDERS_DB`).
+/// Words after a host key that say which endpoint of a cluster it is: `DB_CLUSTER_ENDPOINT_READ_WRITE`,
+/// `DB_HOST_RO`, `DATABASE_ENDPOINT_WRITER`.
+const ROLE_WORDS: [&str; 16] = ["READ", "WRITE", "RW", "RO", "READONLY", "READWRITE", "WRITER", "READER", "PRIMARY", "REPLICA", "MASTER", "SLAVE", "MAIN", "ONLY", "DEFAULT", "CLUSTER"];
+
+/// The prefix of a host key (`DB_HOST` -> `DB`, `PGHOST` -> `PG`, `ORDERS_DB_ENDPOINT` -> `ORDERS_DB`,
+/// `DB_CLUSTER_ENDPOINT_READ_WRITE` -> `DB_CLUSTER`).
 fn host_prefix(key: &str) -> Option<&str> {
-    HOST_SUFFIXES.iter().find_map(|suf| key.strip_suffix(suf)).map(|p| p.trim_end_matches('_')).filter(|p| !p.is_empty())
+    let mut k = key;
+    while let Some((head, last)) = k.rsplit_once('_') {
+        if !ROLE_WORDS.contains(&last) {
+            break;
+        }
+        k = head;
+    }
+    HOST_SUFFIXES.iter().find_map(|suf| k.strip_suffix(suf)).map(|p| p.trim_end_matches('_')).filter(|p| !p.is_empty())
+}
+
+/// Keys whose value names the engine of the app's database: a JDBC driver class, a Hibernate
+/// dialect, `DB_ENGINE=aurora-postgresql`.
+const ENGINE_HINT_WORDS: [&str; 7] = ["DRIVER", "DIALECT", "PLATFORM", "ENGINE", "VENDOR", "ADAPTER", "PROVIDER"];
+
+/// The engine the rest of the env names, when every hint agrees (`SPRING_DATASOURCE_DRIVER_CLASS_NAME=
+/// org.postgresql.Driver`, `HIBERNATE_DIALECT=...MySQLDialect`, `FLYWAY_URL=jdbc:postgresql:...`).
+fn engine_hint(env: &[RawEnv]) -> Option<DbEngine> {
+    let mut found = None;
+    for e in env {
+        if not_sql(&e.key) {
+            continue;
+        }
+        let segs = segments(&e.key);
+        let hint_key = segs.iter().any(|s| ENGINE_HINT_WORDS.contains(s)) && (db_ish(&e.key) || segs.iter().any(|s| ["JPA", "HIBERNATE", "FLYWAY", "LIQUIBASE", "SPRING", "R2DBC", "SQLALCHEMY", "PRISMA", "TYPEORM", "SEQUELIZE", "KNEX", "GORM"].contains(s)));
+        let v = value(e);
+        let engine = if hint_key {
+            engine_named(&v)
+        } else if v.starts_with("jdbc:") || v.starts_with("r2dbc:") {
+            engine_named(v.split("//").next().unwrap_or_default())
+        } else {
+            None
+        };
+        match (found, engine) {
+            (_, None) => {}
+            (None, Some(x)) => found = Some(x),
+            (Some(a), Some(b)) if a != b => return None,
+            _ => {}
+        }
+    }
+    found
+}
+
+/// With no user in the env, every password next to the endpoint's prefix but the one already found.
+fn other_passwords(env: &[RawEnv], prefix: &str, found: Option<&str>) -> Vec<EnvPassword> {
+    let mut out: Vec<EnvPassword> = Vec::new();
+    for p in prefix_chain(prefix) {
+        for e in env {
+            let Some(rest) = e.key.strip_prefix(p).and_then(|r| r.strip_prefix('_')) else { continue };
+            let last = rest.rsplit('_').next().unwrap_or_default();
+            if !PASSWORD_KEYS.contains(&last) || Some(e.key.as_str()) == found || not_sql(&e.key) || e.value.as_deref().is_none_or(|v| v.trim().is_empty()) {
+                continue;
+            }
+            if !out.iter().any(|x| x.key == e.key) {
+                out.push(EnvPassword { key: e.key.clone(), from: origin(e), value: e.value.clone() });
+            }
+        }
+    }
+    out
 }
 
 fn from_split(env: &[RawEnv], row: &RawEnv) -> Option<SqlEndpoint> {
@@ -752,7 +907,16 @@ fn from_split(env: &[RawEnv], row: &RawEnv) -> Option<SqlEndpoint> {
     let port_row = sibling(env, prefix, &["PORT"]);
     let port = inline_port.or_else(|| port_row.and_then(|p| value(p).parse().ok()));
     let engine_row = sibling(env, prefix, &["ENGINE", "DIALECT", "TYPE", "DRIVER", "CONNECTION", "VENDOR", "KIND", "PLATFORM", "ADAPTER"]);
-    let engine = engine_named(prefix).or_else(|| engine_row.and_then(|e| engine_named(&value(e)))).or_else(|| engine_of_port(port)).or_else(|| engine_named(&host))?;
+    let named = engine_named(prefix).or_else(|| engine_row.and_then(|e| engine_named(&value(e)))).or_else(|| engine_of_port(port)).or_else(|| engine_named(&host)).or_else(|| engine_hint(env));
+    // nothing names it: an RDS / Aurora endpoint on its default port is Postgres or MySQL (RDS
+    // also runs Oracle and SQL Server, on other ports): Postgres until the server says which
+    // (database.rs reads its greeting). Any other host is skipped, as before.
+    let rds = matches!(provider, Provider::AwsAurora { .. } | Provider::AwsAuroraReader { .. } | Provider::AwsRds { .. } | Provider::AwsRdsProxy { .. });
+    let (engine, engine_guessed) = match named {
+        Some(e) => (e, false),
+        None if rds && port.is_none() => (DbEngine::Postgres, true),
+        None => return None,
+    };
     let mut keys = vec![row.key.clone()];
     keys.extend(port_row.map(|p| p.key.clone()));
     let db_row = sibling(env, prefix, &["NAME", "DATABASE", "DB", "DBNAME", "DB_NAME", "DATABASE_NAME"]).filter(|d| d.key != row.key);
@@ -774,6 +938,8 @@ fn from_split(env: &[RawEnv], row: &RawEnv) -> Option<SqlEndpoint> {
         provider,
         ssl_mode,
         iam_auth: iam_sibling(env, prefix),
+        engine_guessed,
+        other_passwords: vec![],
         password: None,
     };
     fill_credentials(&mut ep, env, prefix);
@@ -781,7 +947,7 @@ fn from_split(env: &[RawEnv], row: &RawEnv) -> Option<SqlEndpoint> {
 }
 
 fn merge_sql(out: &mut Vec<SqlEndpoint>, ep: SqlEndpoint) {
-    if let Some(x) = out.iter_mut().find(|x| x.engine == ep.engine && x.host == ep.host && x.port == ep.port && (x.database == ep.database || x.database.is_none() || ep.database.is_none())) {
+    if let Some(x) = out.iter_mut().find(|x| (x.engine == ep.engine || x.engine_guessed || ep.engine_guessed) && x.host == ep.host && x.port == ep.port && (x.database == ep.database || x.database.is_none() || ep.database.is_none())) {
         for k in ep.keys {
             if !x.keys.contains(&k) {
                 x.keys.push(k);
@@ -798,14 +964,41 @@ fn merge_sql(out: &mut Vec<SqlEndpoint>, ep: SqlEndpoint) {
         }
         x.ssl_mode = x.ssl_mode.take().or(ep.ssl_mode);
         x.iam_auth |= ep.iam_auth;
+        if x.engine_guessed && !ep.engine_guessed {
+            (x.engine, x.engine_guessed) = (ep.engine, false);
+        }
+        for o in ep.other_passwords {
+            if !x.other_passwords.iter().any(|y| y.key == o.key) && x.password_key.as_ref() != Some(&o.key) {
+                x.other_passwords.push(o);
+            }
+        }
         return;
     }
     out.push(ep);
 }
 
 /// The SQL databases a container's env connects to: URLs first, then split keys, in env order;
-/// the same server named twice is one endpoint.
+/// the same server named twice is one endpoint. Names are read in any form (`DB_HOST`,
+/// `db.host`, `dbHost`); the endpoints name the keys as the env writes them.
 pub fn sql_endpoints(env: &[RawEnv]) -> Vec<SqlEndpoint> {
+    let (rows, names) = normalized(env);
+    let mut out = sql_endpoints_of(&rows);
+    if !names.is_empty() {
+        for ep in &mut out {
+            ep.keys = ep.keys.iter().map(|k| written(k, &names)).collect();
+            written_opt(&mut ep.password_key, |k| written(k, &names));
+            written_opt(&mut ep.password_from, |f| written_from(f, &names));
+            written_opt(&mut ep.user_from, |f| written_from(f, &names));
+            for o in &mut ep.other_passwords {
+                o.key = written(&o.key, &names);
+                o.from = written_from(&o.from, &names);
+            }
+        }
+    }
+    out
+}
+
+fn sql_endpoints_of(env: &[RawEnv]) -> Vec<SqlEndpoint> {
     let mut out = Vec::new();
     for row in env {
         let Some(v) = row.value.as_deref().filter(|v| !v.trim().is_empty()) else { continue };
@@ -958,8 +1151,28 @@ fn search_from_row(env: &[RawEnv], row: &RawEnv) -> Option<SearchEndpoint> {
     Some(ep)
 }
 
-/// The OpenSearch / Elasticsearch clusters a container's env connects to, in env order.
+/// The OpenSearch / Elasticsearch clusters a container's env connects to, in env order. Names are
+/// read in any form (`OPENSEARCH_HOST`, `opensearch.host`, `spring.elasticsearch.uris`); the
+/// endpoints name the keys as the env writes them.
 pub fn search_endpoints(env: &[RawEnv]) -> Vec<SearchEndpoint> {
+    let (rows, names) = normalized(env);
+    let mut out = search_endpoints_of(&rows);
+    if is_search_server_env(env) {
+        out.retain(|e| e.provider != Provider::Loopback);
+    }
+    if !names.is_empty() {
+        for ep in &mut out {
+            ep.keys = ep.keys.iter().map(|k| written(k, &names)).collect();
+            written_opt(&mut ep.password_key, |k| written(k, &names));
+            written_opt(&mut ep.password_from, |f| written_from(f, &names));
+            written_opt(&mut ep.user_from, |f| written_from(f, &names));
+            written_opt(&mut ep.api_key_from, |f| written_from(f, &names));
+        }
+    }
+    out
+}
+
+fn search_endpoints_of(env: &[RawEnv]) -> Vec<SearchEndpoint> {
     let mut out: Vec<SearchEndpoint> = Vec::new();
     for row in env.iter().filter(|e| e.value.as_deref().is_some_and(|v| !v.trim().is_empty())) {
         let Some(ep) = search_from_row(env, row) else { continue };
@@ -975,9 +1188,6 @@ pub fn search_endpoints(env: &[RawEnv]) -> Vec<SearchEndpoint> {
             }
             None => out.push(ep),
         }
-    }
-    if is_search_server_env(env) {
-        out.retain(|e| e.provider != Provider::Loopback);
     }
     out
 }
@@ -1050,6 +1260,134 @@ mod tests {
 
     fn region(r: &str) -> String {
         r.to_string()
+    }
+
+    #[test]
+    fn normalizes_key_forms() {
+        for (k, want) in [
+            ("opensearch.host", "OPENSEARCH_HOST"),
+            ("opensearch.indexPrefix", "OPENSEARCH_INDEX_PREFIX"),
+            ("spring.datasource.url", "SPRING_DATASOURCE_URL"),
+            ("spring.elasticsearch.uris", "SPRING_ELASTICSEARCH_URIS"),
+            ("db-host", "DB_HOST"),
+            ("dbHost", "DB_HOST"),
+            ("DB_CLUSTER_ENDPOINT_READ_WRITE", "DB_CLUSTER_ENDPOINT_READ_WRITE"),
+            ("PGHOST", "PGHOST"),
+            ("s3Bucket", "S3_BUCKET"),
+            ("__weird..key__", "WEIRD_KEY"),
+        ] {
+            assert_eq!(normalize_key(k), want, "{k}");
+        }
+    }
+
+    /// An Aurora endpoint under a plain key, from a ConfigMap; no engine named, no user, two passwords.
+    #[test]
+    fn aurora_cluster_endpoint_without_engine_or_user() {
+        let rows = vec![
+            RawEnv { key: "DD_LOG_FORMAT_JSON".into(), source: EnvSource::Literal, from: None, value: Some("true".into()) },
+            RawEnv {
+                key: "DB_CLUSTER_ENDPOINT_READ_WRITE".into(),
+                source: EnvSource::ConfigMap,
+                from: Some("configmap/app-config:db-endpoint".into()),
+                value: Some("orders.cluster-c9akciq32.eu-north-1.rds.amazonaws.com".into()),
+            },
+            RawEnv { key: "SPRING_PROFILES_ACTIVE".into(), source: EnvSource::Literal, from: None, value: Some("prod".into()) },
+            RawEnv { key: "KAFKA_BOOTSTRAP_SERVERS".into(), source: EnvSource::ConfigMap, from: None, value: Some("kafka.example.com:9092".into()) },
+            RawEnv { key: "KAFKA_USER".into(), source: EnvSource::Secret, from: None, value: Some("kafka".into()) },
+            RawEnv { key: "KAFKA_PASSWORD".into(), source: EnvSource::Secret, from: None, value: Some("kpw".into()) },
+            RawEnv { key: "DB_PASSWORD".into(), source: EnvSource::Secret, from: Some("secret/app-secrets:db-password".into()), value: Some("apppw".into()) },
+            RawEnv { key: "DB_ADMIN_PASSWORD".into(), source: EnvSource::Secret, from: Some("secret/app-secrets:db-admin-password".into()), value: Some("adminpw".into()) },
+            RawEnv { key: "OAUTH_CLIENT_ID".into(), source: EnvSource::Secret, from: None, value: Some("id".into()) },
+        ];
+        let eps = sql_endpoints(&rows);
+        assert_eq!(eps.len(), 1, "{eps:?}");
+        let ep = &eps[0];
+        assert_eq!(ep.host, "orders.cluster-c9akciq32.eu-north-1.rds.amazonaws.com");
+        assert_eq!(ep.provider, Provider::AwsAurora { region: region("eu-north-1") });
+        assert_eq!((ep.engine, ep.engine_guessed, ep.port), (DbEngine::Postgres, true, 5432));
+        assert_eq!(ep.user, None);
+        assert_eq!(ep.password.as_deref(), Some("apppw"));
+        assert_eq!(ep.password_from.as_deref(), Some("env DB_PASSWORD (secret/app-secrets:db-password)"));
+        assert_eq!(ep.other_passwords.iter().map(|o| (o.key.as_str(), o.value.as_deref())).collect::<Vec<_>>(), vec![("DB_ADMIN_PASSWORD", Some("adminpw"))]);
+        assert_eq!(ep.keys[0], "DB_CLUSTER_ENDPOINT_READ_WRITE");
+        // passwords never serialize
+        let json = serde_json::to_string(ep).unwrap();
+        assert!(!json.contains("apppw") && !json.contains("adminpw"), "{json}");
+        // nothing from Kafka
+        assert!(!ep.keys.iter().any(|k| k.starts_with("KAFKA")));
+    }
+
+    #[test]
+    fn role_words_after_host_keys() {
+        for k in ["DB_CLUSTER_ENDPOINT_READ_WRITE", "DB_ENDPOINT_RW", "DB_HOST_RO", "DATABASE_ENDPOINT_WRITER", "DB_CLUSTER_ENDPOINT_READ_ONLY", "DB_WRITER_ENDPOINT"] {
+            let eps = sql_endpoints(&env(&[(k, "x.cluster-ro-c9.eu-north-1.rds.amazonaws.com")]));
+            assert_eq!(eps.len(), 1, "{k}");
+        }
+        assert_eq!(host_prefix("DB_CLUSTER_ENDPOINT_READ_WRITE"), Some("DB_CLUSTER"));
+        assert_eq!(host_prefix("DB_READ_WRITE"), None);
+    }
+
+    #[test]
+    fn the_engine_from_the_rest_of_the_env() {
+        let host = ("DB_CLUSTER_ENDPOINT", "x.cluster-c9.eu-north-1.rds.amazonaws.com");
+        for (k, v, want) in [
+            ("SPRING_DATASOURCE_DRIVER_CLASS_NAME", "org.postgresql.Driver", DbEngine::Postgres),
+            ("spring.datasource.driver-class-name", "com.mysql.cj.jdbc.Driver", DbEngine::Mysql),
+            ("SPRING_JPA_DATABASE_PLATFORM", "org.hibernate.dialect.PostgreSQLDialect", DbEngine::Postgres),
+            ("HIBERNATE_DIALECT", "org.hibernate.dialect.MariaDBDialect", DbEngine::Mysql),
+            ("DB_ENGINE", "aurora-mysql", DbEngine::Mysql),
+        ] {
+            let eps = sql_endpoints(&env(&[host, (k, v)]));
+            assert_eq!(eps.iter().map(|e| (e.engine, e.engine_guessed)).collect::<Vec<_>>(), vec![(want, false)], "{k}={v}");
+        }
+        // hints that disagree say nothing
+        let eps = sql_endpoints(&env(&[host, ("A_DB_DRIVER", "org.postgresql.Driver"), ("B_DB_DRIVER", "org.mariadb.jdbc.Driver")]));
+        assert!(eps[0].engine_guessed);
+        // a port says it too
+        let eps = sql_endpoints(&env(&[host, ("DB_PORT", "3306")]));
+        assert_eq!((eps[0].engine, eps[0].engine_guessed), (DbEngine::Mysql, false));
+    }
+
+    #[test]
+    fn dotted_spring_keys() {
+        let eps = sql_endpoints(&env(&[("spring.datasource.url", "jdbc:postgresql://orders.cluster-c9.eu-west-1.rds.amazonaws.com:5432/orders"), ("spring.datasource.username", "app"), ("spring.datasource.password", "pw")]));
+        assert_eq!(eps.len(), 1);
+        assert_eq!(eps[0].user.as_deref(), Some("app"));
+        assert_eq!(eps[0].user_from.as_deref(), Some("env spring.datasource.username"));
+        assert_eq!(eps[0].password_from.as_deref(), Some("env spring.datasource.password"));
+        assert_eq!(eps[0].keys, vec!["spring.datasource.url", "spring.datasource.username", "spring.datasource.password"]);
+    }
+
+    /// Spring-style lowercase dotted keys from a ConfigMap.
+    #[test]
+    fn opensearch_dotted_keys() {
+        let rows = vec![
+            RawEnv { key: "opensearch.indexPrefix".into(), source: EnvSource::Literal, from: None, value: Some("shop.".into()) },
+            RawEnv {
+                key: "opensearch.host".into(),
+                source: EnvSource::ConfigMap,
+                from: Some("configmap/app-config:search-host".into()),
+                value: Some("vpc-logs-abc123.eu-north-1.es.amazonaws.com".into()),
+            },
+        ];
+        let eps = search_endpoints(&rows);
+        assert_eq!(eps.len(), 1, "{eps:?}");
+        let ep = &eps[0];
+        assert_eq!(ep.host, "vpc-logs-abc123.eu-north-1.es.amazonaws.com");
+        assert_eq!((ep.scheme.as_str(), ep.port), ("https", 443));
+        assert_eq!(ep.provider, Provider::AwsOpenSearch { region: region("eu-north-1") });
+        assert_eq!(ep.keys, vec!["opensearch.host"]);
+        assert_eq!(ep.sigv4_service(), Some("es"));
+        // with a scheme, a port and a user next to it, in any form
+        for rows in [
+            env(&[("opensearch.host", "https://search.example.com"), ("opensearch.port", "9243"), ("opensearch.username", "u"), ("opensearch.password", "p")]),
+            env(&[("OPENSEARCH_HOST", "search.example.com"), ("OPENSEARCH_PORT", "9243"), ("OPENSEARCH_PROTOCOL", "https"), ("OPENSEARCH_USERNAME", "u"), ("OPENSEARCH_PASSWORD", "p")]),
+            env(&[("opensearchHost", "search.example.com"), ("opensearchPort", "9243"), ("opensearchScheme", "https"), ("opensearchUsername", "u"), ("opensearchPassword", "p")]),
+            env(&[("spring.opensearch.uris", "https://u:p@search.example.com:9243")]),
+        ] {
+            let eps = search_endpoints(&rows);
+            assert_eq!(eps.iter().map(|e| (e.scheme.as_str(), e.host.as_str(), e.port, e.user.as_deref(), e.password.as_deref())).collect::<Vec<_>>(), vec![("https", "search.example.com", 9243, Some("u"), Some("p"))], "{rows:?}");
+        }
     }
 
     #[test]
@@ -1246,6 +1584,8 @@ mod tests {
         // no engine to be found: nothing
         assert!(sql_endpoints(&env(&[("DB_HOST", "db"), ("DB_PORT", "1521")])).is_empty());
         assert!(sql_endpoints(&env(&[("DB_HOST", "db")])).is_empty());
+        // an RDS host with a port no engine has: Oracle / SQL Server on RDS, not ours
+        assert!(sql_endpoints(&env(&[("DB_HOST", "x.abc.eu-west-1.rds.amazonaws.com"), ("DB_PORT", "1521")])).is_empty());
         // not database keys
         assert!(sql_endpoints(&env(&[("API_HOST", "api.example.com"), ("API_PORT", "5432")])).is_empty());
     }

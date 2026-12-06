@@ -76,6 +76,8 @@ export interface DataStore {
   databases?: string[];
   /** some user signs in with an AWS IAM token */
   iamAuth?: boolean;
+  /** SQL: no user's env says PostgreSQL or MySQL (`engine` is a guess; the server tells when the database view connects) */
+  engineGuessed?: boolean;
   /** OpenSearch Service: inside a VPC (`vpc-`, reached from the cluster) or public (`search-`) */
   inVpc?: boolean;
   /** search: `http` or `https` as the first user writes it (or guesses) */

@@ -46,7 +46,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     contract::{
-        DbColumn, DbConnectRequest, DbCredential, DbEngine, DbExternal, DbIndex, DbProvider, DbQueryRequest, DbRelay, DbResult, DbResultColumn, DbRowsRequest, DbSchema, DbSchemaEntry,
+        DbColumn, DbConnectRequest, DbCredential, DbEngine, DbEnvPassword, DbExternal, DbIndex, DbProvider, DbQueryRequest, DbRelay, DbResult, DbResultColumn, DbRowsRequest, DbSchema, DbSchemaEntry,
         DbSession, DbTableEntry, DbTableInfo, DbTableRequest, DbTarget, DbVia,
     },
     endpoints,
@@ -60,6 +60,8 @@ use crate::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a server whose engine the env does not name gets to greet (MySQL does, Postgres waits).
+const GREETING_WAIT: Duration = Duration::from_millis(2500);
 /// Sessions nobody used for this long are closed when another one opens.
 const IDLE_CLOSE: Duration = Duration::from_secs(30 * 60);
 /// A cell longer than this is cut (characters).
@@ -294,7 +296,18 @@ pub fn provider_of(p: &endpoints::Provider, engine: DbEngine) -> (DbProvider, St
 fn external_of(host: &str, keys: Vec<String>, ssl_mode: Option<String>, iam_auth: bool, engine: DbEngine) -> DbExternal {
     let p = endpoints::classify(host);
     let (provider, label, via) = provider_of(&p, engine);
-    DbExternal { host: host.to_string(), provider, label, region: p.region().map(str::to_string), keys, via, service: None, ssl_mode, iam_auth }
+    DbExternal { host: host.to_string(), provider, label, region: p.region().map(str::to_string), keys, via, service: None, ssl_mode, iam_auth, engine_guessed: false }
+}
+
+/// The label of an RDS / Aurora endpoint whose engine the env does not name.
+pub fn label_without_engine(p: DbProvider, label: String) -> String {
+    match p {
+        DbProvider::Aurora => "Amazon Aurora (writer)".into(),
+        DbProvider::AuroraReader => "Amazon Aurora (reader)".into(),
+        DbProvider::RdsProxy => "Amazon RDS Proxy".into(),
+        DbProvider::Rds => "Amazon RDS".into(),
+        _ => label,
+    }
 }
 
 /// A target with its credentials (passwords included).
@@ -307,6 +320,7 @@ pub fn external_targets(ns: &str, pod: &str, container: &str, image: &str, env: 
     for ep in endpoints::sql_endpoints(env) {
         let mut notes = Vec::new();
         let mut creds = Vec::new();
+        let mut env_passwords = Vec::new();
         match &ep.user {
             Some(user) => {
                 if let (Some(key), None) = (&ep.password_key, &ep.password) {
@@ -314,12 +328,31 @@ pub fn external_targets(ns: &str, pod: &str, container: &str, image: &str, env: 
                 }
                 creds.push(Cred { shown: DbCredential { user: user.clone(), database: ep.database.clone(), from: ep.password_from.clone() }, password: ep.password.clone() });
             }
-            None => notes.push("the env names no user for this database: type one".into()),
+            None => {
+                // passwords with no user: the human types the user and picks one. Kept as creds
+                // with no user whose `from` is the env key (never in `credentials`).
+                let first = ep.password_key.as_ref().zip(ep.password_from.as_ref()).filter(|_| ep.password.is_some()).map(|(k, f)| (k.clone(), f.clone(), ep.password.clone()));
+                for (key, from, password) in first.into_iter().chain(ep.other_passwords.iter().filter(|o| o.value.is_some()).map(|o| (o.key.clone(), o.from.clone(), o.value.clone()))) {
+                    creds.push(Cred { shown: DbCredential { user: String::new(), database: ep.database.clone(), from: Some(key.clone()) }, password });
+                    env_passwords.push(DbEnvPassword { key, from });
+                }
+                notes.push(match env_passwords.iter().map(|p| p.key.as_str()).collect::<Vec<_>>().as_slice() {
+                    [] => "the env names no user for this database: type one".to_string(),
+                    keys => format!("the env names no user for this database: type one (the password can come from {})", keys.join(" or ")),
+                });
+            }
+        }
+        if ep.engine_guessed {
+            notes.push("the env does not say PostgreSQL or MySQL: the server tells when kns connects".into());
         }
         if ep.iam_auth {
             notes.push("the app signs in with an AWS IAM token (IAM database authentication): kns does not create those; log in as a user with a password".into());
         }
-        let external = external_of(&ep.host, ep.keys.clone(), ep.ssl_mode.clone(), ep.iam_auth, ep.engine);
+        let mut external = external_of(&ep.host, ep.keys.clone(), ep.ssl_mode.clone(), ep.iam_auth, ep.engine);
+        if ep.engine_guessed {
+            external.engine_guessed = true;
+            external.label = label_without_engine(external.provider, external.label);
+        }
         let t = DbTarget {
             engine: ep.engine,
             namespace: ns.to_string(),
@@ -327,10 +360,11 @@ pub fn external_targets(ns: &str, pod: &str, container: &str, image: &str, env: 
             container: container.to_string(),
             image: image.to_string(),
             port: ep.port,
-            credentials: creds.iter().map(|c: &Cred| c.shown.clone()).collect(),
+            credentials: creds.iter().filter(|c: &&Cred| !c.shown.user.is_empty()).map(|c| c.shown.clone()).collect(),
             notes,
             external: Some(external),
             others: vec![],
+            env_passwords,
         };
         out.push((t, creds));
     }
@@ -379,6 +413,7 @@ pub fn external_name_target(svc: &Json) -> Option<DbTarget> {
         notes: vec!["an ExternalName Service has no env to read credentials from: open the app that uses it (its pod or Deployment) to log in as the app, or type a user and password".into()],
         external: Some(external),
         others: vec![],
+        env_passwords: vec![],
     })
 }
 
@@ -733,7 +768,7 @@ async fn server_target(state: &AppState, sess: &Session, context: &str, pod_ref:
         push(&mut creds, c);
     }
     let shown = creds.iter().map(|c| c.shown.clone()).collect();
-    let t = DbTarget { engine, namespace: ns, pod: pod_ref.name.clone(), container, image, port, credentials: shown, notes, external: None, others: vec![] };
+    let t = DbTarget { engine, namespace: ns, pod: pod_ref.name.clone(), container, image, port, credentials: shown, notes, external: None, others: vec![], env_passwords: vec![] };
     Ok((t, creds))
 }
 
@@ -1091,6 +1126,29 @@ async fn open(route: &Route, engine: DbEngine, login: &Login<'_>, database: Opti
     }
 }
 
+/// Postgres or MySQL, from what the server does when a client connects: MySQL and MariaDB send
+/// their handshake (or an error packet) first, Postgres waits for the client to speak.
+async fn sniff_engine(route: &Route) -> Result<DbEngine> {
+    use tokio::io::AsyncReadExt;
+    let cancel = CancellationToken::new();
+    let mut stream = route.stream(cancel.clone()).await?;
+    let mut buf = [0u8; 5];
+    let read = timeout(GREETING_WAIT, stream.read_exact(&mut buf)).await;
+    drop(stream);
+    cancel.cancel();
+    Ok(engine_of_greeting(matches!(read, Ok(Ok(_))).then_some(&buf[..])))
+}
+
+/// What the first bytes a server sent (none in the wait: `None`) say it is. A MySQL packet is a
+/// 3-byte length, a sequence number 0, then protocol 10 (or 9) or 0xff for an error (too many
+/// connections, host blocked). Anything else, or nothing, is left to Postgres to accept or refuse.
+fn engine_of_greeting(bytes: Option<&[u8]>) -> DbEngine {
+    match bytes {
+        Some([_, _, _, 0, 10 | 9 | 0xff, ..]) => DbEngine::Mysql,
+        _ => DbEngine::Postgres,
+    }
+}
+
 /// A tunnel to `host:port`: a relay shared with the other connections to it, or a direct one.
 async fn tunnel_route(state: &AppState, context: &str, ns: &str, host: &str, port: u16, via: DbVia) -> Result<Route> {
     let host = relay::check_target(host, port)?;
@@ -1159,12 +1217,33 @@ pub async fn connect(state: &AppState, req: DbConnectRequest) -> Result<DbSessio
         Some(p) => Some(p.clone()),
         None => {
             let found = detect_all(state, &req.obj_ref).await?;
-            found.into_iter().find(|(t, _)| is_requested(t, &req)).and_then(|(_, creds)| creds.into_iter().find(|c| c.shown.user == req.user)).and_then(|c| c.password)
+            let creds = found.into_iter().find(|(t, _)| is_requested(t, &req)).map(|(_, creds)| creds).unwrap_or_default();
+            match &req.password_key {
+                // a typed user with a password the env holds without one (DB_PASSWORD): kept as a
+                // cred with no user whose `from` is the key (external_targets)
+                Some(key) => {
+                    let c = creds.into_iter().find(|c| c.shown.user.is_empty() && c.shown.from.as_deref() == Some(key.as_str()));
+                    Some(c.and_then(|c| c.password).ok_or_else(|| BackendError::invalid(format!("no password in {key} for this database")))?)
+                }
+                None => creds.into_iter().find(|c| !c.shown.user.is_empty() && c.shown.user == req.user).and_then(|c| c.password),
+            }
         }
     };
     let route = route_for(state, &req).await?;
+    // the env does not say Postgres or MySQL: the server does
+    let engine = match &req.external {
+        Some(r) if r.engine_guessed => match sniff_engine(&route).await {
+            Ok(e) => e,
+            Err(e) => {
+                let e = route.explain(e).await;
+                linger(route);
+                return Err(e);
+            }
+        },
+        _ => req.engine,
+    };
     let login = Login { user: &req.user, password: password.as_deref() };
-    let (mut conn, database, cancel) = match open(&route, req.engine, &login, req.database.as_deref()).await {
+    let (mut conn, database, cancel) = match open(&route, engine, &login, req.database.as_deref()).await {
         Ok(x) => x,
         Err(e) => {
             let e = route.explain(e).await;
@@ -1176,7 +1255,7 @@ pub async fn connect(state: &AppState, req: DbConnectRequest) -> Result<DbSessio
     let dbs = databases(&mut conn).await.unwrap_or_default();
     let id = state.next_id("db-");
     let dc = Arc::new(DbConn {
-        engine: req.engine,
+        engine,
         context: req.obj_ref.context.clone(),
         via: req.external.as_ref().map(|r| r.via),
         relay: route.relay(),
@@ -1772,6 +1851,38 @@ mod tests {
     }
 
     #[test]
+    fn greetings_say_the_engine() {
+        // MySQL 8 handshake v10, MariaDB the same, an error packet (host blocked), protocol 9
+        assert_eq!(engine_of_greeting(Some(&[0x4a, 0, 0, 0, 10])), DbEngine::Mysql);
+        assert_eq!(engine_of_greeting(Some(&[0x17, 0, 0, 0, 0xff])), DbEngine::Mysql);
+        assert_eq!(engine_of_greeting(Some(&[0x20, 0, 0, 0, 9])), DbEngine::Mysql);
+        // Postgres says nothing first; anything else is for Postgres to refuse
+        assert_eq!(engine_of_greeting(None), DbEngine::Postgres);
+        assert_eq!(engine_of_greeting(Some(b"HTTP/")), DbEngine::Postgres);
+    }
+
+    #[test]
+    fn passwords_without_a_user() {
+        let e = env(&[
+            ("DB_CLUSTER_ENDPOINT_READ_WRITE", "orders.cluster-c9.eu-north-1.rds.amazonaws.com", Some("configmap/app-config:db-endpoint")),
+            ("DB_PASSWORD", "apppw", Some("secret/app-secrets:db-password")),
+            ("DB_ADMIN_PASSWORD", "adminpw", Some("secret/app-secrets:db-admin-password")),
+        ]);
+        let (t, creds) = external_targets("ns", "api-0", "api", "i", &e).remove(0);
+        let ext = t.external.as_ref().unwrap();
+        assert!(ext.engine_guessed);
+        assert_eq!(ext.label, "Amazon Aurora (writer)");
+        assert!(t.credentials.is_empty(), "{:?}", t.credentials);
+        assert_eq!(t.env_passwords.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(), vec!["DB_PASSWORD", "DB_ADMIN_PASSWORD"]);
+        assert_eq!(t.env_passwords[0].from, "env DB_PASSWORD (secret/app-secrets:db-password)");
+        assert!(t.notes.iter().any(|n| n.contains("DB_PASSWORD or DB_ADMIN_PASSWORD")), "{:?}", t.notes);
+        // the values are kept for connect, by key, and never in what the window gets
+        assert_eq!(creds.iter().map(|c| (c.shown.from.as_deref(), c.password.as_deref())).collect::<Vec<_>>(), vec![(Some("DB_PASSWORD"), Some("apppw")), (Some("DB_ADMIN_PASSWORD"), Some("adminpw"))]);
+        let json = serde_json::to_string(&t).unwrap();
+        assert!(!json.contains("apppw") && !json.contains("adminpw"));
+    }
+
+    #[test]
     fn connect_requests_match_what_was_found() {
         let e = env(&[("DATABASE_URL", "postgres://app:pw@db.example.com:5432/shop", None)]);
         let (t, _) = external_targets("ns", "api-0", "api", "i", &e).remove(0);
@@ -1783,8 +1894,9 @@ mod tests {
             port,
             user: "app".into(),
             password: None,
+            password_key: None,
             database: None,
-            external: host.map(|h| crate::contract::DbRoute { host: h.into(), via: DbVia::Direct }),
+            external: host.map(|h| crate::contract::DbRoute { host: h.into(), via: DbVia::Direct, engine_guessed: false }),
         };
         assert!(is_requested(&t, &req(Some("DB.example.com"), 5432)));
         // the env's password goes to no other host or port, and not to the pod

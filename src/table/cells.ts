@@ -46,7 +46,7 @@ export const formatCpu = (milli: number): string => `${Math.round(milli)}m`;
 export const formatMem = (bytes: number): string => `${Math.round(bytes / 1048576)}Mi`;
 
 /**
- * A name without its namespace prefix (`companyadmin-api` in `companyadmin` → `api`). A name that
+ * A name without its namespace prefix (`shop-api` in `shop` → `api`). A name that
  * is only the prefix, or the namespace itself, stays whole.
  */
 export function stripNamespace(name: string, namespace: string | undefined): string {

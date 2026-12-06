@@ -93,6 +93,21 @@ pub struct DbExternal {
     /// the app signs in with an AWS IAM token; kns does not mint those
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub iam_auth: bool,
+    /// nothing in the env says Postgres or MySQL: `engine` is a guess and the server's greeting
+    /// decides when kns connects (the session's `engine` is the real one)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub engine_guessed: bool,
+}
+
+/// A password in the env with no user next to it (`DB_PASSWORD`, `DB_ADMIN_PASSWORD`): the human
+/// types the user and picks it. The value stays in Rust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbEnvPassword {
+    /// the env key, as the env writes it
+    pub key: String,
+    /// `env DB_PASSWORD (secret/app-secrets:db-password)`
+    pub from: String,
 }
 
 /// The database server kns found behind an object.
@@ -120,6 +135,9 @@ pub struct DbTarget {
     /// other databases behind the object, to choose from (each with `external`)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub others: Vec<DbTarget>,
+    /// passwords in the env with no user named: log in as a typed user with one of them
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_passwords: Vec<DbEnvPassword>,
 }
 
 /// The way to a database outside the pod a connection takes.
@@ -129,6 +147,9 @@ pub struct DbRoute {
     /// from DbExternal
     pub host: String,
     pub via: DbVia,
+    /// from DbExternal: the server's greeting says Postgres or MySQL
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub engine_guessed: bool,
 }
 
 /// The relay pod a connection runs through.
@@ -152,6 +173,9 @@ pub struct DbConnectRequest {
     /// typed by the human; when absent the password is read again from the source of the user's credential
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// with no typed password: the env key (DbTarget.envPasswords) to read it from, for a typed user
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<String>,
     /// a database outside the pod (DbTarget.external): `port` is its port. Relay is refused in a
@@ -323,6 +347,7 @@ mod tests {
                 notes: vec!["secret pg-admin is not readable (Forbidden)".into()],
                 external: None,
                 others: vec![],
+                env_passwords: vec![],
             },
         );
         let aurora = DbTarget {
@@ -344,6 +369,7 @@ mod tests {
                 service: None,
                 ssl_mode: Some("require".into()),
                 iam_auth: false,
+                engine_guessed: false,
             }),
             others: vec![DbTarget {
                 engine: DbEngine::Postgres,
@@ -364,26 +390,67 @@ mod tests {
                     service: Some("reports-db.payments".into()),
                     ssl_mode: None,
                     iam_auth: true,
+                    engine_guessed: false,
                 }),
                 others: vec![],
+                env_passwords: vec![],
+            }, DbTarget {
+                engine: DbEngine::Postgres,
+                namespace: "payments".into(),
+                pod: "api-7f9c-abcde".into(),
+                container: "api".into(),
+                image: "acme/api:1.4".into(),
+                port: 5432,
+                credentials: vec![],
+                notes: vec!["the env names no user for this database: type one (the password can come from DB_PASSWORD)".into()],
+                external: Some(DbExternal {
+                    host: "shared.cluster-c9xyz.eu-west-1.rds.amazonaws.com".into(),
+                    provider: DbProvider::Aurora,
+                    label: "Amazon Aurora (writer)".into(),
+                    region: Some("eu-west-1".into()),
+                    keys: vec!["DB_CLUSTER_ENDPOINT_READ_WRITE".into(), "DB_PASSWORD".into(), "DB_ADMIN_PASSWORD".into()],
+                    via: vec![DbVia::Relay, DbVia::Direct],
+                    service: None,
+                    ssl_mode: None,
+                    iam_auth: false,
+                    engine_guessed: true,
+                }),
+                others: vec![],
+                env_passwords: vec![
+                    DbEnvPassword { key: "DB_PASSWORD".into(), from: "env DB_PASSWORD (secret/app-secrets:db-password)".into() },
+                    DbEnvPassword { key: "DB_ADMIN_PASSWORD".into(), from: "env DB_ADMIN_PASSWORD (secret/app-secrets:db-admin-password)".into() },
+                ],
             }],
+            env_passwords: vec![],
         };
         f.add("aurora", "DbTarget", &aurora);
         f.add(
             "connects",
             "DbConnectRequest[]",
             &vec![
-                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Postgres, container: "postgres".into(), port: 5432, user: "app".into(), password: None, database: Some("payments".into()), external: None },
-                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Mysql, container: "mysql".into(), port: 3306, user: "root".into(), password: Some("typed".into()), database: None, external: None },
+                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Postgres, container: "postgres".into(), port: 5432, user: "app".into(), password: None, password_key: None, database: Some("payments".into()), external: None },
+                DbConnectRequest { obj_ref: pod.clone(), engine: DbEngine::Mysql, container: "mysql".into(), port: 3306, user: "root".into(), password: Some("typed".into()), password_key: None, database: None, external: None },
                 DbConnectRequest {
-                    obj_ref: ObjRef { name: "api-7f9c-abcde".into(), ..pod },
+                    obj_ref: ObjRef { name: "api-7f9c-abcde".into(), ..pod.clone() },
                     engine: DbEngine::Postgres,
                     container: "api".into(),
                     port: 5432,
                     user: "app".into(),
                     password: None,
+                    password_key: None,
                     database: Some("payments".into()),
-                    external: Some(DbRoute { host: "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com".into(), via: DbVia::Relay }),
+                    external: Some(DbRoute { host: "payments.cluster-c9xyz.eu-west-1.rds.amazonaws.com".into(), via: DbVia::Relay, engine_guessed: false }),
+                },
+                DbConnectRequest {
+                    obj_ref: ObjRef { name: "api-7f9c-abcde".into(), ..pod },
+                    engine: DbEngine::Postgres,
+                    container: "api".into(),
+                    port: 5432,
+                    user: "orders_app".into(),
+                    password: None,
+                    password_key: Some("DB_PASSWORD".into()),
+                    database: None,
+                    external: Some(DbRoute { host: "shared.cluster-c9xyz.eu-west-1.rds.amazonaws.com".into(), via: DbVia::Relay, engine_guessed: true }),
                 },
             ],
         );

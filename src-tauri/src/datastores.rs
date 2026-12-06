@@ -292,6 +292,16 @@ fn sql_provider(p: &Provider, engine: DbEngine) -> (DataStoreProvider, String) {
     (provider, label)
 }
 
+fn sql_db_provider(p: DataStoreProvider) -> DbProvider {
+    match p {
+        DataStoreProvider::Aurora => DbProvider::Aurora,
+        DataStoreProvider::AuroraReader => DbProvider::AuroraReader,
+        DataStoreProvider::RdsProxy => DbProvider::RdsProxy,
+        DataStoreProvider::Rds => DbProvider::Rds,
+        _ => DbProvider::External,
+    }
+}
+
 /// What the search view calls where a cluster runs.
 pub fn search_provider(p: &Provider, flavor: SearchFlavor) -> (DataStoreProvider, String) {
     let e = engine_word(search_engine(flavor));
@@ -312,6 +322,7 @@ struct Use {
     engine: DataStoreEngine,
     flavor: Option<SearchFlavor>,
     db_engine: Option<DbEngine>,
+    engine_guessed: bool,
     host: String,
     port: u16,
     provider: Provider,
@@ -325,6 +336,7 @@ fn sql_use(w: &Workload, container: &str, ep: &endpoints::SqlEndpoint) -> Use {
         engine: sql_engine(ep.engine),
         flavor: None,
         db_engine: Some(ep.engine),
+        engine_guessed: ep.engine_guessed,
         host: ep.host.to_ascii_lowercase(),
         port: ep.port,
         provider: ep.provider.clone(),
@@ -351,6 +363,7 @@ fn search_use(w: &Workload, container: &str, ep: &endpoints::SearchEndpoint) -> 
         engine: search_engine(ep.flavor),
         flavor: Some(ep.flavor),
         db_engine: None,
+        engine_guessed: false,
         host: ep.host.to_ascii_lowercase(),
         port: ep.port,
         provider: ep.provider.clone(),
@@ -411,6 +424,7 @@ impl Grouper {
             region: None,
             databases: vec![],
             iam_auth: false,
+            engine_guessed: false,
             in_vpc: None,
             scheme: None,
             via_service: None,
@@ -479,6 +493,10 @@ impl Grouper {
         }
         if !self.by_id.contains_key(&id) {
             let (provider, label) = match (u.db_engine, u.flavor) {
+                (Some(e), _) if u.engine_guessed => {
+                    let (p, l) = sql_provider(&u.provider, e);
+                    (p, database::label_without_engine(sql_db_provider(p), l))
+                }
                 (Some(e), _) => sql_provider(&u.provider, e),
                 (_, Some(f)) => search_provider(&u.provider, f),
                 _ => return,
@@ -494,6 +512,7 @@ impl Grouper {
                 region: u.provider.region().map(str::to_string),
                 databases: vec![],
                 iam_auth: false,
+                engine_guessed: u.engine_guessed,
                 in_vpc: endpoints::opensearch_in_vpc(&key_host),
                 scheme: u.scheme.clone(),
                 via_service: via_service.as_deref().map(text),
@@ -502,6 +521,14 @@ impl Grouper {
             };
             self.by_id.insert(id.clone(), self.stores.len());
             self.stores.push(store);
+        }
+        // another app's env names the engine of a store the first one did not
+        if let (Some(&i), Some(e), false) = (self.by_id.get(&id), u.db_engine, u.engine_guessed)
+            && self.stores[i].engine_guessed
+        {
+            let (provider, label) = sql_provider(&u.provider, e);
+            let s = &mut self.stores[i];
+            (s.engine, s.provider, s.label, s.engine_guessed) = (sql_engine(e), provider, label, false);
         }
         self.push_user(&id, u);
     }

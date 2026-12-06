@@ -93,6 +93,44 @@ export const aurora = {
       ],
       "pod": "api-7f9c-abcde",
       "port": 5432
+    },
+    {
+      "container": "api",
+      "credentials": [],
+      "engine": "postgres",
+      "envPasswords": [
+        {
+          "from": "env DB_PASSWORD (secret/app-secrets:db-password)",
+          "key": "DB_PASSWORD"
+        },
+        {
+          "from": "env DB_ADMIN_PASSWORD (secret/app-secrets:db-admin-password)",
+          "key": "DB_ADMIN_PASSWORD"
+        }
+      ],
+      "external": {
+        "engineGuessed": true,
+        "host": "shared.cluster-c9xyz.eu-west-1.rds.amazonaws.com",
+        "keys": [
+          "DB_CLUSTER_ENDPOINT_READ_WRITE",
+          "DB_PASSWORD",
+          "DB_ADMIN_PASSWORD"
+        ],
+        "label": "Amazon Aurora (writer)",
+        "provider": "aurora",
+        "region": "eu-west-1",
+        "via": [
+          "relay",
+          "direct"
+        ]
+      },
+      "image": "acme/api:1.4",
+      "namespace": "payments",
+      "notes": [
+        "the env names no user for this database: type one (the password can come from DB_PASSWORD)"
+      ],
+      "pod": "api-7f9c-abcde",
+      "port": 5432
     }
   ],
   "pod": "api-7f9c-abcde",
@@ -154,6 +192,28 @@ export const connects = [
       "namespace": "payments"
     },
     "user": "app"
+  },
+  {
+    "container": "api",
+    "engine": "postgres",
+    "external": {
+      "engineGuessed": true,
+      "host": "shared.cluster-c9xyz.eu-west-1.rds.amazonaws.com",
+      "via": "relay"
+    },
+    "passwordKey": "DB_PASSWORD",
+    "port": 5432,
+    "ref": {
+      "context": "default",
+      "gvr": {
+        "group": "",
+        "resource": "pods",
+        "version": "v1"
+      },
+      "name": "api-7f9c-abcde",
+      "namespace": "payments"
+    },
+    "user": "orders_app"
   }
 ] satisfies T.DbConnectRequest[];
 
