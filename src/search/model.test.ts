@@ -18,7 +18,8 @@ describe("search rows", () => {
     expect(mayUseSearch(ref("deployments", "orders-api"))).toBe(true);
     expect(mayUseSearch(ref("deployments", "postgres"))).toBe(false);
     expect(mayUseSearch(ref("deployments", "coredns", "kube-system"))).toBe(false);
-    expect(mayUseSearch(ref("services", "orders-api"))).toBe(false);
+    expect(mayUseSearch(ref("services", "orders-api"))).toBe(true);
+    expect(mayUseSearch(ref("services", "redis"))).toBe(false);
     expect(offerSearch(ref("services", "opensearch"))).toBe(true);
     expect(offerSearch(ref("deployments", "redis"))).toBe(false);
   });
