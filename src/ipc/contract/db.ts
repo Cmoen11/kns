@@ -138,6 +138,14 @@ export interface DbTableEntry {
   kind: string;
   /** the server's estimate */
   rows?: number;
+  /** its columns in order, for the SQL editor's completion (none past the cap) */
+  columns?: DbColumnName[];
+}
+
+/** A column's name and type, for completion. */
+export interface DbColumnName {
+  name: string;
+  type: string;
 }
 
 export interface DbSchemaEntry {

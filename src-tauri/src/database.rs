@@ -46,7 +46,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     contract::{
-        DbColumn, DbConnectRequest, DbCredential, DbEngine, DbEnvPassword, DbExternal, DbIndex, DbProvider, DbQueryRequest, DbRelay, DbResult, DbResultColumn, DbRowsRequest, DbSchema, DbSchemaEntry,
+        DbColumn, DbColumnName, DbConnectRequest, DbCredential, DbEngine, DbEnvPassword, DbExternal, DbIndex, DbProvider, DbQueryRequest, DbRelay, DbResult, DbResultColumn, DbRowsRequest, DbSchema, DbSchemaEntry,
         DbSession, DbTableEntry, DbTableInfo, DbTableRequest, DbTarget, DbVia,
     },
     endpoints,
@@ -1335,6 +1335,18 @@ async fn sweep(state: &AppState) {
 
 // ───────────────────────── browse ─────────────────────────
 
+/// Columns sent for completion at most: a schema with more gets completion of the first ones.
+const MAX_COMPLETION_COLUMNS: usize = 20_000;
+
+/// (schema, table, column, type) rows, in table order, onto the tables they belong to.
+fn add_columns(by: &mut [DbSchemaEntry], rows: Vec<[String; 4]>) {
+    for [schema, table, name, type_name] in rows {
+        if let Some(t) = by.iter_mut().find(|e| e.name == schema).and_then(|e| e.tables.iter_mut().find(|t| t.name == table)) {
+            t.columns.push(DbColumnName { name, type_name });
+        }
+    }
+}
+
 pub async fn schema(state: &AppState, id: &str) -> Result<DbSchema> {
     let dc = session_of(state, id)?;
     let mut guard = dc.conn.lock().await;
@@ -1362,7 +1374,7 @@ pub async fn schema(state: &AppState, id: &str) -> Result<DbSchema> {
                 .map_err(pg_err)?;
             for r in &schemas {
                 let name: String = r.get(0);
-                add(name.clone(), DbTableEntry { name: String::new(), kind: String::new(), rows: None });
+                add(name.clone(), DbTableEntry { name: String::new(), kind: String::new(), rows: None, columns: vec![] });
             }
             for r in &rows {
                 let kind = match r.get::<_, String>(2).as_str() {
@@ -1375,7 +1387,7 @@ pub async fn schema(state: &AppState, id: &str) -> Result<DbSchema> {
                 };
                 // -1: never analyzed
                 let rows: Option<i64> = r.get::<_, Option<i64>>(3).filter(|n| *n >= 0);
-                add(r.get(0), DbTableEntry { name: r.get(1), kind: kind.into(), rows });
+                add(r.get(0), DbTableEntry { name: r.get(1), kind: kind.into(), rows, columns: vec![] });
             }
         }
         Conn::My(c) => {
@@ -1388,13 +1400,13 @@ pub async fn schema(state: &AppState, id: &str) -> Result<DbSchema> {
             .await?;
             for d in databases(&mut guard).await.unwrap_or_default() {
                 if !["information_schema", "performance_schema", "mysql", "sys"].contains(&d.as_str()) {
-                    add(d, DbTableEntry { name: String::new(), kind: String::new(), rows: None });
+                    add(d, DbTableEntry { name: String::new(), kind: String::new(), rows: None, columns: vec![] });
                 }
             }
             for r in rows {
                 let get = |i: usize| r.get(i).cloned().flatten().unwrap_or_default();
                 let kind = if get(2).contains("VIEW") { "view" } else { "table" };
-                add(get(0), DbTableEntry { name: get(1), kind: kind.into(), rows: r.get(3).cloned().flatten().and_then(|n| n.parse().ok()) });
+                add(get(0), DbTableEntry { name: get(1), kind: kind.into(), rows: r.get(3).cloned().flatten().and_then(|n| n.parse().ok()), columns: vec![] });
             }
         }
         Conn::Closed => return Err(BackendError::new(404, "DbClosed", "the connection is closed")),
@@ -1403,6 +1415,37 @@ pub async fn schema(state: &AppState, id: &str) -> Result<DbSchema> {
     for e in &mut by {
         e.tables.retain(|t| !t.name.is_empty());
     }
+    // every column, for completion; a database the user cannot read the catalog of has none
+    let columns = match &mut *guard {
+        Conn::Pg(c) => c
+            .query(
+                &format!(
+                    "SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod) \
+                     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+                     WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r','v','m','p','f') AND NOT c.relispartition \
+                     AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%' \
+                     ORDER BY n.nspname, c.relname, a.attnum LIMIT {MAX_COMPLETION_COLUMNS}"
+                ),
+                &[],
+            )
+            .await
+            .map(|rows| rows.iter().map(|r| [r.get::<_, String>(0), r.get(1), r.get(2), r.get(3)]).collect::<Vec<_>>())
+            .unwrap_or_default(),
+        Conn::My(c) => my_strings(
+            c,
+            &format!(
+                "SELECT table_schema, table_name, column_name, column_type FROM information_schema.columns \
+                 WHERE table_schema NOT IN ('information_schema','performance_schema','mysql','sys') \
+                 ORDER BY table_schema, table_name, ordinal_position LIMIT {MAX_COMPLETION_COLUMNS}"
+            ),
+            vec![],
+        )
+        .await
+        .map(|rows| rows.into_iter().map(|r| std::array::from_fn(|i| r.get(i).cloned().flatten().unwrap_or_default())).collect::<Vec<[String; 4]>>())
+        .unwrap_or_default(),
+        Conn::Closed => vec![],
+    };
+    add_columns(&mut by, columns);
     Ok(DbSchema { schemas: by })
 }
 
@@ -1848,6 +1891,19 @@ mod tests {
         assert_eq!(service_target_port(&svc, 1, &spec), None);
         let one = json!({ "spec": { "ports": [{ "port": 3306 }] } });
         assert_eq!(service_target_port(&one, 3306, &spec), Some(3306));
+    }
+
+    #[test]
+    fn columns_go_to_their_tables() {
+        let t = |n: &str| DbTableEntry { name: n.into(), kind: "table".into(), rows: None, columns: vec![] };
+        let mut by = vec![DbSchemaEntry { name: "public".into(), tables: vec![t("orders"), t("customers")] }, DbSchemaEntry { name: "audit".into(), tables: vec![t("orders")] }];
+        let row = |s: &str, t: &str, c: &str, ty: &str| [s.to_string(), t.to_string(), c.to_string(), ty.to_string()];
+        add_columns(&mut by, vec![row("audit", "orders", "at", "timestamptz"), row("public", "orders", "id", "bigint"), row("public", "orders", "total", "numeric"), row("public", "gone", "x", "int")]);
+        let names = |s: usize, t: usize| by[s].tables[t].columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names(0, 0), vec!["id", "total"]);
+        assert!(names(0, 1).is_empty());
+        assert_eq!(names(1, 0), vec!["at"]);
+        assert_eq!(by[1].tables[0].columns[0].type_name, "timestamptz");
     }
 
     #[test]

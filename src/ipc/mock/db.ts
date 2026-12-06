@@ -162,7 +162,9 @@ export const dbMock: DbBackend = {
     const out: DbSchema = {
       schemas: Object.entries(s.tables).map(([name, ts]) => ({
         name: s.engine === "mysql" && name === "public" ? "shop" : name,
-        tables: Object.entries(ts).map(([t, v]) => ({ name: t, kind: v.kind ?? "table", rows: v.kind ? undefined : v.rows.length })),
+        tables: Object.entries(ts).map(([t, v]) => ({
+          name: t, kind: v.kind ?? "table", rows: v.kind ? undefined : v.rows.length, columns: v.columns.map((c) => ({ name: c.name, type: c.type })),
+        })),
       })),
     };
     return delay(out, 120);
