@@ -1,5 +1,8 @@
 // The SQL editor of the database view: CodeMirror with the engine's SQL dialect and completion of
-// the open database's tables. Mod+Enter is the app's `db.run` (the key engine takes it first).
+// keywords, schemas, tables and their columns (with types) while typing or on Ctrl+Space; Enter or
+// Tab takes a suggestion, Esc closes the list. Mod+Enter is the app's `db.run` (the key engine
+// takes it first).
+import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion } from "@codemirror/autocomplete";
 import { history, historyKeymap, indentWithTab, standardKeymap, toggleComment } from "@codemirror/commands";
 import { MySQL, PostgreSQL, sql, type SQLNamespace } from "@codemirror/lang-sql";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -27,13 +30,32 @@ export function statementAt(doc: string, pos: number): string {
   return doc.slice(prev + 1, before < 0 ? 0 : before).trim();
 }
 
-function completion(engine: DbEngine, schemas: readonly DbSchemaEntry[]) {
+/** The completion list in the app's colours (a theme: it must outrank CodeMirror's own). */
+const completionTheme = EditorView.theme({
+  ".cm-tooltip.cm-tooltip-autocomplete": { background: "var(--k-bg-overlay)", border: "1px solid var(--k-frame)", borderRadius: "6px", overflow: "hidden" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--k-font-mono)", maxHeight: "18em" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "2px 10px 2px 8px", color: "var(--k-text)" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { background: "var(--k-row-focus)", color: "var(--k-text)" },
+  ".cm-completionDetail": { marginLeft: "1.5ch", fontStyle: "normal", color: "var(--k-text-muted)" },
+  ".cm-completionMatchedText": { textDecoration: "none", color: "var(--k-accent)" },
+});
+
+/** schema → table → columns, as @codemirror/lang-sql completes them: `orders.` lists the columns. */
+export function sqlNamespace(schemas: readonly DbSchemaEntry[]): { [k: string]: SQLNamespace } {
   const ns: { [k: string]: SQLNamespace } = {};
   for (const s of schemas) {
     const tables: { [k: string]: SQLNamespace } = {};
-    for (const t of s.tables) tables[t.name] = [];
-    ns[s.name] = tables;
+    for (const t of s.tables) {
+      const columns: Completion[] = (t.columns ?? []).map((c) => ({ label: c.name, type: "property", detail: c.type }));
+      tables[t.name] = { self: { label: t.name, type: t.kind === "table" || t.kind === "partitioned" ? "type" : "class", detail: t.kind }, children: columns };
+    }
+    ns[s.name] = { self: { label: s.name, type: "namespace", detail: "schema" }, children: tables };
   }
+  return ns;
+}
+
+function completion(engine: DbEngine, schemas: readonly DbSchemaEntry[]) {
+  const ns = sqlNamespace(schemas);
   const defaultSchema = engine === "postgres" ? (schemas.some((s) => s.name === "public") ? "public" : undefined) : undefined;
   return sql({ dialect: engine === "postgres" ? PostgreSQL : MySQL, schema: ns, defaultSchema, upperCaseKeywords: true });
 }
@@ -62,6 +84,10 @@ export function SqlEditor({ engine, schemas, initial, onChange, handle }: {
           drawSelection(),
           highlightActiveLine(),
           history(),
+          autocompletion({ activateOnTyping: true, maxRenderedOptions: 80, icons: false }),
+          completionTheme,
+          // the list's keys first: Enter and Tab take a suggestion, Esc closes the list
+          keymap.of([...completionKeymap, { key: "Tab", run: acceptCompletion }, { key: "Escape", run: closeCompletion }]),
           keymap.of([...standardKeymap, ...historyKeymap, indentWithTab, { key: "Mod-/", run: toggleComment }]),
           lookAndFeel,
           lang.current.of(completion(engine, schemas)),

@@ -251,6 +251,16 @@ export const schema = {
       "name": "public",
       "tables": [
         {
+          "columns": [
+            {
+              "name": "id",
+              "type": "bigint"
+            },
+            {
+              "name": "total",
+              "type": "numeric(10,2)"
+            }
+          ],
           "kind": "table",
           "name": "orders",
           "rows": 1200

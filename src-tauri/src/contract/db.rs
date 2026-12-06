@@ -212,6 +212,18 @@ pub struct DbTableEntry {
     /// the server's estimate
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<i64>,
+    /// its columns in order, for the SQL editor's completion (none past the cap)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<DbColumnName>,
+}
+
+/// A column's name and type, for completion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbColumnName {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -479,7 +491,7 @@ mod tests {
             &DbSchema {
                 schemas: vec![DbSchemaEntry {
                     name: "public".into(),
-                    tables: vec![DbTableEntry { name: "orders".into(), kind: "table".into(), rows: Some(1200) }, DbTableEntry { name: "open_orders".into(), kind: "view".into(), rows: None }],
+                    tables: vec![DbTableEntry { name: "orders".into(), kind: "table".into(), rows: Some(1200), columns: vec![DbColumnName { name: "id".into(), type_name: "bigint".into() }, DbColumnName { name: "total".into(), type_name: "numeric(10,2)".into() }] }, DbTableEntry { name: "open_orders".into(), kind: "view".into(), rows: None, columns: vec![] }],
                 }],
             },
         );
