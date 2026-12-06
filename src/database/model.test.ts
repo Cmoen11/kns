@@ -53,7 +53,9 @@ describe("database model", () => {
     expect(mayUseDatabase(ref("deployments", "api"))).toBe(true);
     for (const n of ["redis-0", "kafka-1", "ingress-nginx-controller", "postgres-exporter", "pgbouncer-1"]) expect(mayUseDatabase(ref("pods", n)), n).toBe(false);
     expect(mayUseDatabase({ ...ref("pods", "api"), namespace: "kube-system" })).toBe(false);
-    expect(mayUseDatabase(ref("services", "api"))).toBe(false);
+    expect(mayUseDatabase(ref("services", "company-pays-backend"))).toBe(true);
+    expect(mayUseDatabase(ref("daemonsets", "agent"))).toBe(true);
+    expect(mayUseDatabase(ref("services", "redis"))).toBe(false);
     expect(mayUseDatabase(ref("configmaps", "api", ""))).toBe(false);
   });
 

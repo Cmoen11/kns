@@ -25,7 +25,7 @@ export function looksLikeSearch(ref: ObjectRef): boolean {
 /** An app's row (pod or workload) whose env may name a search cluster; Rust says when it names none. */
 export function mayUseSearch(ref: ObjectRef): boolean {
   const { group, resource } = ref.gvr;
-  const app = (group === "" && resource === "pods") || (group === "apps" && (resource === "deployments" || resource === "statefulsets"));
+  const app = (group === "" && (resource === "pods" || resource === "services")) || (group === "apps" && (resource === "deployments" || resource === "statefulsets" || resource === "daemonsets"));
   if (!app || SYSTEM_NS.test(ref.namespace ?? "")) return false;
   return !INFRA_NAME.test(ref.name) && !TOOL_NAME.test(ref.name);
 }

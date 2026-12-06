@@ -30,12 +30,12 @@ const SYSTEM_NS = /(^kube-|-system$|^cert-manager$|^monitoring$|^ingress|^istio|
 const INFRA_NAME = /(redis|valkey|memcache|kafka|zookeeper|rabbit|nats|nginx|ingress|coredns|traefik|envoy|istio|linkerd|prometheus|grafana|loki|tempo|alertmanager|fluent|vector|cert-manager|controller|operator|exporter|proxy|backup|cache|search|elastic|opensearch|mongo|kube-)/i;
 
 /**
- * Whether the row menu offers "open database" on an app's row: a pod or workload whose env may
+ * Whether the row menu offers "open database" on an app's row: a pod, workload or Service whose env may
  * name a database outside it (Aurora, RDS, another host). Rust reads the env and says when it names none.
  */
 export function mayUseDatabase(ref: ObjectRef): boolean {
   const { group, resource } = ref.gvr;
-  const app = (group === "" && resource === "pods") || (group === "apps" && (resource === "deployments" || resource === "statefulsets"));
+  const app = (group === "" && (resource === "pods" || resource === "services")) || (group === "apps" && (resource === "deployments" || resource === "statefulsets" || resource === "daemonsets"));
   if (!app || SYSTEM_NS.test(ref.namespace ?? "")) return false;
   return !INFRA_NAME.test(ref.name) && !TOOL_NAME.test(ref.name);
 }
