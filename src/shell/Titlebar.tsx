@@ -6,7 +6,6 @@ import { isTauri } from "../ipc";
 import { platform } from "../keys";
 import { useCluster } from "../store/cluster";
 import { useWorkspace } from "../store/layout";
-import { useSettings } from "../store/settings";
 import { ActionButton, actionTip, Icon, keepFocus, Keys, menuAnchor, openMenu, runAction, tip, useActionState } from "../ui";
 import { ContextTabs } from "./ContextTabs";
 import { useShell } from "./slots";
@@ -33,16 +32,15 @@ function PaletteField() {
 /** The titlebar's "more" menu. */
 
 export function Titlebar() {
-  // the focused pane's context (§8.3): the one keys act on, and so the one whose protected line
-  // the titlebar draws. The tabs carry every other fact about a context (§2.4).
+  // the focused pane's context (§8.3): the one keys act on. The tabs carry every fact about a
+  // context (§2.4); a protected one shows the warn glyph on its tab.
   const windowCtx = useCluster((s) => s.context);
   const focusedCtx = useWorkspace((ws) => (ws ? (ws.panes[ws.focused]?.context ?? null) : null));
   const context = focusedCtx ?? windowCtx;
-  const flags = useSettings((s) => (context ? s.contexts[context] : undefined));
   const items = useShell((s) => s.items);
 
   return (
-    <header className="titlebar" data-tauri-drag-region data-mac={platform === "mac" && isTauri ? "" : undefined} data-protected={flags?.protected ? "" : undefined}>
+    <header className="titlebar" data-tauri-drag-region data-mac={platform === "mac" && isTauri ? "" : undefined}>
       <div className="titlebar-group titlebar-tabs" data-tauri-drag-region>
         {items
           .filter((i) => i.area === "titlebar-left")
