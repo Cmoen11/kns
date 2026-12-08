@@ -5,7 +5,7 @@ import { confirm } from "../ui/confirm";
 import { toast } from "../ui/toast";
 import { contextFlags, getActiveContext, getSettings, setContextFlags, setSettings, stepZoom, ZOOM_STEPS } from "./settings";
 
-const THEMES: readonly Theme[] = ["claude"];
+const THEMES: readonly Theme[] = ["claude", "k9s"];
 const MODES: readonly Mode[] = ["system", "lys", "mork"];
 
 /** The argument when it is one of `allowed`; with no argument, the value after `current`. */
@@ -37,7 +37,7 @@ export const unregisterSettingsActions = registerActions({
     if (zoom !== null) setSettings({ zoom });
   },
   "app.theme": (ctx) => {
-    const theme = pick(ctx, THEMES, getSettings().theme, ":theme claude");
+    const theme = pick(ctx, THEMES, getSettings().theme, ":theme claude|k9s");
     if (theme !== null) setSettings({ theme });
   },
   "app.mode": (ctx) => {

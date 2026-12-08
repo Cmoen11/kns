@@ -103,7 +103,7 @@ function rows() {
     a("app.quit", "global", "Alt+F4", "quit", { mac: "Cmd+Q", command: "q" }),
     a("app.readOnly", "global", "", "read-only on|off", { command: "ro" }),
     a("app.killSwitch", "global", "", "kill on|off", { command: "kill", opens: "dialog" }),
-    a("app.theme", "global", "", "theme claude", { command: "theme" }),
+    a("app.theme", "global", "", "theme claude|k9s", { command: "theme" }),
     a("app.mode", "global", "", "mode system|lys|mork", { command: "mode" }),
     a("app.density", "global", "", "rows 20|28", { command: "rows" }),
 

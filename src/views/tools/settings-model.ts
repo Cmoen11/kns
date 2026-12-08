@@ -7,10 +7,14 @@ import type { BackgroundStatus, Catalog, GithubStatus, HerdrStatus, NameProxySta
 import { backgroundRows, herdrRows } from "./herdr-settings";
 import { scopeTeams, userOf } from "../../catalog/model";
 import { flash } from "../../store/status";
-import type { Mode, Settings } from "../../types";
+import type { Mode, Settings, Theme } from "../../types";
 import { confirm } from "../../ui";
 import type { ItemRow, ListRow } from "./list-model";
 
+const THEMES: readonly { value: Theme; label: string }[] = [
+  { value: "claude", label: "Claude" },
+  { value: "k9s", label: "k9s" },
+];
 const MODES: readonly { value: Mode; label: string }[] = [
   { value: "system", label: "System" },
   { value: "lys", label: "Light" },
@@ -115,6 +119,7 @@ export function buildSettingsRows(
 ): ListRow[] {
   const rows: ListRow[] = [
     { type: "group", key: "g:appearance", label: "Appearance" },
+    choice("theme", "Theme", "Claude: warm greys, rounded; k9s: blue-grey and cyan, square", THEMES, s.theme, (theme) => setSettings({ theme })),
     choice("mode", "Mode", "System follows the OS, live", MODES, s.mode, (mode) => setSettings({ mode })),
     choice("zoom", "Zoom", "size of everything", ZOOM_STEPS.map((z) => ({ value: z, label: `${z}%` })), s.zoom, (zoom) => setSettings({ zoom })),
     choice("rows", "Row height", "table rows", ROWS, s.rowHeight, (rowHeight) => setSettings({ rowHeight })),

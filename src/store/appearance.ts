@@ -5,7 +5,7 @@ import type { Mode, Settings, Theme, Zoom } from "../types";
 export type Appearance = Pick<Settings, "theme" | "mode" | "zoom" | "mono" | "rowHeight">;
 
 const BOOT_KEY = "kns:boot";
-const THEMES: readonly Theme[] = ["claude"];
+const THEMES: readonly Theme[] = ["claude", "k9s"];
 const MODES: readonly Mode[] = ["system", "lys", "mork"];
 const ZOOMS: readonly Zoom[] = [85, 100, 110, 125, 150];
 /** 100% is 1.2x the base CSS sizes: 20px rows render at 24px. */

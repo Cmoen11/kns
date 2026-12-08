@@ -68,7 +68,7 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
     }
   }
   return {
-    theme: oneOf(r.theme, ["claude"] as const, d.theme),
+    theme: oneOf(r.theme, ["claude", "k9s"] as const, d.theme),
     mode: oneOf(r.mode, ["system", "lys", "mork"] as const, d.mode),
     zoom: oneOf(r.zoom, ZOOM_STEPS, d.zoom),
     rowHeight: oneOf(r.rowHeight, [20, 28] as const, d.rowHeight),

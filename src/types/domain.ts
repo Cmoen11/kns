@@ -331,7 +331,7 @@ export interface Action {
   when?: string;
 }
 
-export type Theme = "claude";
+export type Theme = "claude" | "k9s";
 export type Mode = "system" | "lys" | "mork";
 export type Zoom = 85 | 100 | 110 | 125 | 150;
 

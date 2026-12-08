@@ -129,7 +129,7 @@ export interface CompleteEnv extends ParseEnv {
 
 /** Fixed argument values of the appearance and safety commands. */
 export const OPTIONS: Readonly<Record<string, readonly string[]>> = {
-  theme: ["claude"],
+  theme: ["claude", "k9s"],
   mode: ["system", "lys", "mork"],
   ui: ["100", "110", "125", "150"],
   rows: ["20", "28"],

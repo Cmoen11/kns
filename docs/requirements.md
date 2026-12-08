@@ -21,8 +21,12 @@ kns = graphical k9s. Desktop app for Windows + macOS.
 - Compact, dense design.
 
 ## Visual design
-- One theme, "claude" (`src/styles/claude.css`): warm greys and a clay accent in the style of the Claude desktop app,
-  rounded pane cards, floating overlays, generous spacing. Mode follows the system; Light/Dark selectable.
+- Two themes, picked in Settings or with `:theme`:
+  - "claude" (`src/styles/claude.css`, default): warm greys and a clay accent in the style of the Claude desktop app,
+    rounded pane cards, floating overlays, generous spacing.
+  - "k9s" (`src/styles/k9s.css`): the colours of a dark k9s skin, blue-grey ground, cyan cursor row, pink labels,
+    on the base layer's square, dense shapes.
+- Mode follows the system; Light/Dark selectable, for each theme.
 - Fonts are open-licensed only (SIL OFL, bundled via `@fontsource`): Instrument Sans for all UI, Newsreader for the few
   large headings (empty states, settings titles), Geist Mono / JetBrains Mono for logs, YAML and the terminal.
   Never bold for hierarchy. No proprietary or brand-portal fonts in the repository.

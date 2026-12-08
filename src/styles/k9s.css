@@ -1,0 +1,75 @@
+/*
+ * Theme "k9s": the colours of a dark terminal k9s skin. A blue-grey ground, near-white text, a cyan
+ * accent and cursor row, pink labels and an orange emphasis. The shapes stay on the base layer
+ * (tokens.css): square corners, tight spacing, framed overlays, so it reads like a terminal UI.
+ * It defines the raw palette (--c-*), which tokens.css maps onto the --k-* layer, and overrides
+ * that layer only where this look differs. Imported after tokens.css; scoped to [data-tema="k9s"].
+ */
+
+/* ── colours ── */
+[data-tema="k9s"][data-modus="mork"] {
+  --c-bg-1: #282a36;     /* content */
+  --c-bg-2: #21222c;     /* chrome: titlebar, bottom row, headers */
+  --c-bg-3: #303241;
+  --c-bg-4: #3a3d4e;
+  --c-bg-5: #474a5e;
+  --c-bg-6: #555970;
+  --c-text-1: #f8f8f2;
+  --c-text-2: #e2e2dc;
+  --c-text-3: #b6b8c8;
+  --c-emph: #ffb86c;     /* orange, like "all" in the title */
+  --c-accent: #8be9fd;   /* cyan: cursor row, current context */
+  --c-node: #b6b8c8;
+  --c-fg-1: #8791bd;     /* muted, the hint text */
+  --c-fg-3: #b3f2ff;     /* primary button hover */
+
+  --c-label: #ff79c6;    /* pink: Context:, Cluster:, key hints */
+  --c-head: #a6c8f2;     /* column headers */
+  --c-count: #bd93f9;    /* purple: the [17] count */
+}
+
+[data-tema="k9s"][data-modus="lys"] {
+  --c-bg-1: #f8f8f6;
+  --c-bg-2: #ececf1;
+  --c-bg-3: #e2e2ea;
+  --c-bg-4: #d6d7e2;
+  --c-bg-5: #c8cad8;
+  --c-bg-6: #b9bccd;
+  --c-text-1: #1f1f29;
+  --c-text-2: #373948;
+  --c-text-3: #52556b;
+  --c-emph: #8f4b00;
+  --c-accent: #036a96;
+  --c-node: #5e6178;
+  --c-fg-1: #5e6178;
+  --c-fg-3: #025677;
+
+  --c-label: #a3144d;
+  --c-head: #1f4f86;
+  --c-count: #644ac9;
+}
+
+[data-tema="k9s"] {
+  /* the cursor row is the cyan bar of k9s, toned down so the row's own text stays readable */
+  --k-row-focus:      color-mix(in srgb, var(--c-accent) 26%, var(--c-bg-1));
+  --k-row-focus-idle: color-mix(in srgb, var(--c-accent) 12%, var(--c-bg-1));
+  --k-row-marked:     color-mix(in srgb, var(--c-count) 18%, var(--c-bg-1));
+
+  --k-line:    var(--c-bg-4);
+  --k-divider: var(--c-bg-5);
+  --k-frame:   color-mix(in srgb, var(--c-accent) 45%, var(--c-bg-4));
+  --k-focus:   var(--c-accent);
+  --k-mark:    var(--c-label);
+}
+[data-tema="k9s"][data-modus="mork"] { --k-btn-fg: #21222c; }
+[data-tema="k9s"][data-modus="lys"]  { --k-btn-fg: #ffffff; }
+
+/* ── typography: pink labels, blue column headers, purple counts ── */
+[data-tema="k9s"] .t-label { color: var(--c-label); }
+[data-tema="k9s"] .t-colhead { color: var(--c-head); }
+[data-tema="k9s"] .t-title em { color: var(--k-emph); }
+[data-tema="k9s"] .k-chip { color: var(--c-label); }
+[data-tema="k9s"] .k-btn[data-variant="primary"] .k-chip { color: inherit; }
+
+/* ── the focused pane and table: a cyan line, like the k9s frame ── */
+[data-tema="k9s"] .tbl[data-focused] .tbl-row[data-focus] { box-shadow: inset var(--k-ring) 0 0 var(--k-accent); }
