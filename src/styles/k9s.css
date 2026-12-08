@@ -73,3 +73,7 @@
 
 /* ── the focused pane and table: a cyan line, like the k9s frame ── */
 [data-tema="k9s"] .tbl[data-focused] .tbl-row[data-focus] { box-shadow: inset var(--k-ring) 0 0 var(--k-accent); }
+
+/* ── protected context: the line under the titlebar and the tab is orange, not near-white ── */
+[data-tema="k9s"] .titlebar[data-protected] { box-shadow: inset 0 calc(-1 * var(--k-hair)) 0 color-mix(in srgb, var(--k-emph) 70%, transparent); }
+[data-tema="k9s"] .ctx-tab[data-protected]::after { background: var(--k-emph); }
