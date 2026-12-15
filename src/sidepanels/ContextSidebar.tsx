@@ -10,6 +10,7 @@ import { contextDetail } from "../store/context-label";
 import { awsSsoLogin, refreshContexts, resourceFor, switchContext, useCluster, useNamespaces } from "../store/cluster";
 import { focusedPane, paneView, setNamespace, useWorkspace } from "../store/layout";
 import { useSettings } from "../store/settings";
+import { visibleNamespaces } from "../store/system-namespaces";
 import { flash } from "../store/status";
 import { viewOf } from "../store/workspace";
 import { useHealth } from "../status/health";
@@ -95,6 +96,7 @@ export default function ContextSidebar() {
   // sorts by it, or when the health turns unknown (the header says so)
   const healthOn = useSettings((s) => s.nsHealth);
   const sortByHealth = useSettings((s) => s.nsProblemsFirst) && healthOn;
+  const hideSystem = useSettings((s) => s.nsHideSystem);
   const byNs = useHealth((s) => (sortByHealth ? s.byNs : null));
   const healthState = useHealth((s) => s.snapshot?.state ?? null);
   const healthMessage = useHealth((s) => s.snapshot?.message);
@@ -157,12 +159,28 @@ export default function ContextSidebar() {
         activate: () => applyNamespace(ns),
       };
     };
-    const ordered = byNs ? problemsFirst(names, byNs) : names;
+    // text filter searches every namespace; the hide-system toggle only applies when the filter is empty
+    const searching = filter.trim() !== "";
+    const shown = visibleNamespaces(names, { hideSystem, keep: namespace, searching });
+    const ordered = byNs ? problemsFirst(shown, byNs) : shown;
     const nsItems = ["*", ...ordered].filter((ns) => matches(filter, ns === "*" ? "all namespaces" : ns)).map(nsRow);
     section("namespaces", "Namespaces", nsItems, {
-      count: names.length,
-      trailing: forbidden ? "forbidden" : !synced ? "syncing" : healthOn && (healthState === "forbidden" || healthState === "error") ? "health unknown" : undefined,
-      trailingTip: healthOn && (healthState === "forbidden" || healthState === "error") ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}` : undefined,
+      count: searching || !hideSystem ? names.length : shown.length,
+      trailing: forbidden
+        ? "forbidden"
+        : !synced
+          ? "syncing"
+          : hideSystem && !searching && shown.length < names.length
+            ? "system hidden"
+            : healthOn && (healthState === "forbidden" || healthState === "error")
+              ? "health unknown"
+              : undefined,
+      trailingTip:
+        hideSystem && !searching && shown.length < names.length
+          ? `Hiding ${names.length - shown.length} system namespace${names.length - shown.length === 1 ? "" : "s"}; H to show · / to search`
+          : healthOn && (healthState === "forbidden" || healthState === "error")
+            ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}`
+            : undefined,
     });
 
     const bySlot = <T extends { slot?: number }>(list: readonly T[]) => [...list].sort((a, b) => (a.slot ?? 10) - (b.slot ?? 10));
@@ -191,7 +209,7 @@ export default function ContextSidebar() {
     ];
     section("favourites", "Favourites", favItems);
     return out;
-  }, [contexts, active, status, flags, names, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, byNs, healthState, healthMessage, sortByHealth, signingIn]);
+  }, [contexts, active, status, flags, names, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, hideSystem, byNs, healthState, healthMessage, sortByHealth, signingIn]);
 
   return (
     <>

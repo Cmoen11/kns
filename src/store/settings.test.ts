@@ -44,3 +44,11 @@ describe("feature settings (plan-features §2.10a)", () => {
     expect(sanitizeSettings({ debugImages: [] }).debugImages).toEqual(DEFAULT_SETTINGS.debugImages);
   });
 });
+
+describe("nsHideSystem", () => {
+  it("defaults off and accepts a boolean", () => {
+    expect(sanitizeSettings({}).nsHideSystem).toBe(false);
+    expect(sanitizeSettings({ nsHideSystem: true }).nsHideSystem).toBe(true);
+    expect(sanitizeSettings({ nsHideSystem: "yes" }).nsHideSystem).toBe(false);
+  });
+});

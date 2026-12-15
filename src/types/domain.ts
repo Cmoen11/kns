@@ -318,6 +318,8 @@ export interface Settings {
   actionLog: "all" | "writes" | "off";
   /** context sidebar: namespaces with problems first */
   nsProblemsFirst: boolean;
+  /** hide platform / system namespaces in the sidebar, picker and palette (H in the sidebar) */
+  nsHideSystem: boolean;
 }
 
 export type NsSlot = { name: string; pinned: boolean } | null;

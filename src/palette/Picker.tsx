@@ -8,6 +8,7 @@ import {
   usePaneContext, type OverlayProps,
 } from "../foundation";
 import { useSettings } from "../store/settings";
+import { visibleNamespaces } from "../store/system-namespaces";
 import { toggleProtected } from "./context";
 import { nsSlotOf } from "./favourites/slots";
 import { noteNamespaceUsed, toggleNamespacePin, useFav } from "./favourites/store";
@@ -44,6 +45,7 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
   const context = usePaneContext(pane);
   const { names, synced, forbidden } = useNamespaces(context || undefined);
   const slots = useFav((s) => s.nsSlots[context]);
+  const hideSystem = useSettings((s) => s.nsHideSystem);
   const view = pane ? paneView(pane) : undefined;
   const current = view?.kind === "table" ? view.namespace : undefined;
 
@@ -61,18 +63,20 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
       };
     };
     const q = text.trim();
+    // search shows every match (including system); the empty list respects hide-system
+    const shown = visibleNamespaces(names, { hideSystem, keep: current, searching: q !== "" });
     if (q === "") {
       // slots first, in slot order; the rest alphabetically
-      const slotted = safe.filter((s): s is NonNullable<typeof s> => !!s && names.includes(s.name)).map((s) => s.name);
-      return [entry("*"), ...slotted.map((n) => entry(n)), ...names.filter((n) => !slotted.includes(n)).map((n) => entry(n))];
+      const slotted = safe.filter((s): s is NonNullable<typeof s> => !!s && shown.includes(s.name)).map((s) => s.name);
+      return [entry("*"), ...slotted.map((n) => entry(n)), ...shown.filter((n) => !slotted.includes(n)).map((n) => entry(n))];
     }
-    const out = rank(["*", ...names], q, { text: (n) => (n === "*" ? "all namespaces" : n) }).map((r) => entry(r.item, r.positions));
+    const out = rank(["*", ...shown], q, { text: (n) => (n === "*" ? "all namespaces" : n) }).map((r) => entry(r.item, r.positions));
     // listing may be forbidden or still syncing: the typed name is accepted as it is (§8.1)
     if (!names.includes(q) && /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(q)) {
       out.push({ value: q, row: { key: `typed:${q}`, label: q, slot: "", tag: "use as typed" } });
     }
     return out;
-  }, [names, slots, text, current]);
+  }, [names, slots, text, current, hideSystem]);
 
   const list = usePickerList(entries, text);
   const use = (i: number) => {

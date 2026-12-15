@@ -147,6 +147,14 @@ registerActions({
       flash(on ? "namespaces: problems first" : "namespaces: by name");
     },
   },
+  "sidebar.hideSystemNs": {
+    when: () => side() === "left",
+    run: () => {
+      const on = !getSettings().nsHideSystem;
+      setSettings({ nsHideSystem: on });
+      flash(on ? "namespaces: hiding system" : "namespaces: showing system");
+    },
+  },
 
   // ── activity panel ──
   "activity.stop": rowAction((r) => r.stop, "nothing to stop here", true),
