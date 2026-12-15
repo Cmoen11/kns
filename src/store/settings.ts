@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   nsHealth: true,
   actionLog: "all",
   nsProblemsFirst: false,
+  nsHideSystem: false,
   stripNsPrefix: false,
   catalogUser: "",
   catalogTeams: [],
@@ -91,6 +92,7 @@ export function sanitizeSettings(raw: unknown, d: Settings = DEFAULT_SETTINGS): 
     nsHealth: bool(r.nsHealth, d.nsHealth),
     actionLog: oneOf(r.actionLog, ["all", "writes", "off"] as const, d.actionLog),
     nsProblemsFirst: bool(r.nsProblemsFirst, d.nsProblemsFirst),
+    nsHideSystem: bool(r.nsHideSystem, d.nsHideSystem),
     stripNsPrefix: bool(r.stripNsPrefix, d.stripNsPrefix),
     catalogUser: typeof r.catalogUser === "string" ? r.catalogUser.trim().slice(0, 200) : d.catalogUser,
     catalogTeams: Array.isArray(r.catalogTeams)

@@ -416,6 +416,7 @@ function rows() {
     // status colours (src/status): namespace health in the sidebar, faults views, the action log
     a("health.nsFaults", "side.ctx", "!", "show faults of namespace", { hint: 11, opens: "view" }),
     a("sidebar.problemsFirst", "side.ctx", "s", "problems first", { hint: 12 }),
+    a("sidebar.hideSystemNs", "side.ctx", "H", "hide system namespaces", { hint: 13 }),
     a("health.faults", "global", "", "faults in all namespaces", { command: "faults", opens: "view" }),
 
     // ── Feature rows of docs/plan-features.md §2.7. All unbuilt until their package registers a

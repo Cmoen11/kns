@@ -381,6 +381,8 @@ export interface Settings {
   actionLog: "all" | "writes" | "off";
   /** context sidebar: namespaces with problems first */
   nsProblemsFirst: boolean;
+  /** hide platform / system namespaces in the sidebar, picker and palette (H in the sidebar) */
+  nsHideSystem: boolean;
   /** tables: a name that starts with its namespace and a dash shows without that prefix */
   stripNsPrefix: boolean;
   /** organisation catalog (docs/catalog.md): who the user is, an email address or user name */

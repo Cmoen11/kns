@@ -167,7 +167,7 @@ const entries: ToolEntry[] = [
       notFor: "Application errors that leave Kubernetes healthy; Warning events are not counted.",
       example: "Badge `3` on `kns-spike`: `!` shows crashy, oomy and pullfail.",
     },
-    actions: ["health.faults", "health.nsFaults", "sidebar.problemsFirst"],
+    actions: ["health.faults", "health.nsFaults", "sidebar.problemsFirst", "sidebar.hideSystemNs"],
     commands: [":faults"],
     try: { action: "health.faults", needs: "none" },
     icon: "fault",

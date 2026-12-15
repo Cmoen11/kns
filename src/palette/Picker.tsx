@@ -11,6 +11,7 @@ import {
 } from "../foundation";
 import { CONTEXT_ALIAS_OVERLAY } from "./overlays";
 import { useSettings } from "../store/settings";
+import { visibleNamespaces } from "../store/system-namespaces";
 import { toggleProtected } from "./context";
 import { nsSlotOf } from "./favourites/slots";
 import { noteNamespaceUsed, toggleNamespacePin, useFav } from "./favourites/store";
@@ -48,6 +49,7 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
   const known = useKnownNamespaces(context || undefined);
   const { synced, forbidden } = known;
   const slots = useFav((s) => s.nsSlots[context]);
+  const hideSystem = useSettings((s) => s.nsHideSystem);
   const view = pane ? paneView(pane) : undefined;
   const current = view?.kind === "table" ? view.namespace : undefined;
 
@@ -70,10 +72,12 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
       };
     };
     const q = text.trim();
+    // search shows every match (including system); the empty list respects hide-system
+    const shown = visibleNamespaces(names, { hideSystem, keep: current, searching: q !== "" });
     if (q === "") {
       // slots first, in slot order; the rest as known.shown orders them (the team's first)
-      const slotted = safe.filter((s): s is NonNullable<typeof s> => !!s && names.includes(s.name)).map((s) => s.name);
-      return [entry("*"), ...slotted.map((n) => entry(n)), ...names.filter((n) => !slotted.includes(n)).map((n) => entry(n))];
+      const slotted = safe.filter((s): s is NonNullable<typeof s> => !!s && shown.includes(s.name)).map((s) => s.name);
+      return [entry("*"), ...slotted.map((n) => entry(n)), ...shown.filter((n) => !slotted.includes(n)).map((n) => entry(n))];
     }
     // a system's title and its team find its namespace too (catalog)
     const all = known.searchable.map((k) => k.name);
@@ -87,7 +91,7 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
       out.push({ value: q, row: { key: `typed:${q}`, label: q, slot: "", tag: "use as typed" } });
     }
     return out;
-  }, [known, forbidden, slots, text, current]);
+  }, [known, forbidden, slots, text, current, hideSystem]);
 
   const list = usePickerList(entries, text);
   const use = (i: number) => {

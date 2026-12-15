@@ -9,6 +9,8 @@ import {
   switchContext, tableView, toasts, type ActionId,
 } from "../foundation";
 import { TOOLS } from "../hub/catalog";
+import { getSettings } from "../store/settings";
+import { visibleNamespaces } from "../store/system-namespaces";
 import { builtCommandWords, shadowedName } from "./command/parse";
 import type { Binding, FavoriteView, PaneId, SavedLayout } from "../types";
 import { favouriteSummary, treeSummary } from "./favourites/model";
@@ -145,9 +147,13 @@ export function namespaceItems(pane: PaneId | null): Item[] {
     setNamespace(ns, pane);
     noteNamespaceUsed(ns);
   };
+  const shown = visibleNamespaces(knownNamespaceNames(), {
+    hideSystem: getSettings().nsHideSystem,
+    keep: view.namespace,
+  });
   return [
     { key: "ns:*", group: "Namespaces", label: "all namespaces", keywords: ["*"], disabled: view.namespace === "*", reason: view.namespace === "*" ? "current" : undefined, run: use("*") },
-    ...knownNamespaceNames().map((ns): Item => ({ key: `ns:${ns}`, group: "Namespaces", label: ns, disabled: ns === view.namespace, reason: ns === view.namespace ? "current" : undefined, run: use(ns) })),
+    ...shown.map((ns): Item => ({ key: `ns:${ns}`, group: "Namespaces", label: ns, disabled: ns === view.namespace, reason: ns === view.namespace ? "current" : undefined, run: use(ns) })),
   ];
 }
 

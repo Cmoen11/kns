@@ -13,6 +13,7 @@ import { nsDetail, systemOfNamespace } from "../catalog/model";
 import { systemRows } from "../catalog/system-rows";
 import { focusedPane, paneView, setNamespace, useTabs, useWorkspace } from "../store/layout";
 import { useSettings } from "../store/settings";
+import { visibleNamespaces } from "../store/system-namespaces";
 import { flash } from "../store/status";
 import { viewOf } from "../store/workspace";
 import { useHealth } from "../status/health";
@@ -111,6 +112,7 @@ export default function ContextSidebar() {
   // sorts by it, or when the health turns unknown (the header says so)
   const healthOn = useSettings((s) => s.nsHealth);
   const sortByHealth = useSettings((s) => s.nsProblemsFirst) && healthOn;
+  const hideSystem = useSettings((s) => s.nsHideSystem);
   const byNs = useHealth((s) => (sortByHealth ? s.byNs : null));
   const healthState = useHealth((s) => s.snapshot?.state ?? null);
   const healthMessage = useHealth((s) => s.snapshot?.message);
@@ -185,16 +187,35 @@ export default function ContextSidebar() {
         activate: () => applyNamespace(ns),
       };
     };
-    const ordered = byNs ? problemsFirst(names, byNs) : names;
+    // text filter searches every namespace; the hide-system toggle only applies when the filter is empty
+    const searching = filter.trim() !== "";
+    const shown = visibleNamespaces(names, { hideSystem, keep: namespace, searching });
+    const ordered = byNs ? problemsFirst(shown, byNs) : shown;
     const nsItems = ["*", ...ordered]
       .filter((ns) => matches(filter, ns === "*" ? "all namespaces" : ns, byName.get(ns)?.info?.system.title, byName.get(ns)?.info?.team?.title))
       .map(nsRow);
+    const hiddenCount = names.length - shown.length;
+    const systemHidden = hideSystem && !searching && hiddenCount > 0;
     section("namespaces", known.scope.teams.length > 0 && forbidden ? `Namespaces · ${known.scope.teams.join(", ")}` : "Namespaces", nsItems, {
-      count: names.length,
-      trailing: forbidden ? (names.length > 0 ? "not listed" : "forbidden") : !synced ? "syncing" : healthOn && (healthState === "forbidden" || healthState === "error") ? "health unknown" : undefined,
+      count: searching || !hideSystem ? names.length : shown.length,
+      trailing: forbidden
+        ? names.length > 0
+          ? "not listed"
+          : "forbidden"
+        : !synced
+          ? "syncing"
+          : systemHidden
+            ? "system hidden"
+            : healthOn && (healthState === "forbidden" || healthState === "error")
+              ? "health unknown"
+              : undefined,
       trailingTip: forbidden && names.length > 0
         ? "The cluster does not let you list namespaces: these are your team's (catalog) and the ones you used"
-        : healthOn && (healthState === "forbidden" || healthState === "error") ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}` : undefined,
+        : systemHidden
+          ? `Hiding ${hiddenCount} system namespace${hiddenCount === 1 ? "" : "s"}; H to show · / to search`
+          : healthOn && (healthState === "forbidden" || healthState === "error")
+            ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}`
+            : undefined,
     });
 
     // what the catalog says about the focused namespace
@@ -228,7 +249,7 @@ export default function ContextSidebar() {
     ];
     section("favourites", "Favourites", favItems);
     return out;
-  }, [contexts, active, status, flags, tabs, known, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, byNs, healthState, healthMessage, sortByHealth, signingIn, loginNeeded]);
+  }, [contexts, active, status, flags, tabs, known, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, hideSystem, byNs, healthState, healthMessage, sortByHealth, signingIn, loginNeeded]);
 
   return (
     <>
