@@ -51,6 +51,7 @@ export const toolboxRequest = {
   "image": "ubuntu:24.04",
   "minutes": 60,
   "namespace": "default",
+  "tools": true,
   "zsh": true
 } satisfies T.ToolboxRequest;
 

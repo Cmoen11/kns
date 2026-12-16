@@ -152,6 +152,20 @@ const scenes = {
     await d.wait(1500);
   },
 
+  // :toolbox fedora: a pod of its own from a distro image, a zsh shell beside the pod list
+  toolbox: async (d) => {
+    await d.cmd("pods shop");
+    await d.cmd("toolbox fedora");
+    await d.until("Toolbox shell", 5000);
+    await d.key("Enter", 300); // the dialog: shop, fedora:43, zsh and tools on
+    await d.until("kns toolbox", 15000);
+    for (const line of ["cat /etc/os-release | head -2", "dig +short api.shop.svc.cluster.local", "nc -zv postgres.shop 5432", "curl -s api.shop:8080/healthz"]) {
+      await d.page.keyboard.type(line, { delay: 5 });
+      await d.key("Enter", 250);
+    }
+    await d.wait(6000); // the "runs in shop" toast times out
+  },
+
   // Database view: right-click a Postgres pod → open database; tables, rows and a JSON cell
   database: async (d) => {
     await d.cmd("pods payments");

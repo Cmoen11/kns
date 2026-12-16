@@ -291,6 +291,15 @@ function rowsFor(q: TableQuery): Row[] {
  * Namespace health of the mock cluster (contract/health.ts), derived from the same rows the tables
  * show with the table's own fault rule, so a badge counts the rows the faults views of that namespace list.
  */
+
+/** What a mock toolbox shell answers (the README screenshot types these). */
+const TOOLBOX_ANSWERS: Record<string, string> = {
+  "dig +short api.shop.svc.cluster.local": "10.43.18.204",
+  "curl -s api.shop:8080/healthz": '{"status":"ok","db":"up","version":"2.14.1"}',
+  "nc -zv postgres.shop 5432": "Connection to postgres.shop (10.43.7.31) 5432 port [tcp/postgresql] succeeded!",
+  "cat /etc/os-release | head -2": 'PRETTY_NAME="Fedora Linux 43 (Container Image)"\nNAME="Fedora Linux"',
+};
+
 export function mockNsHealth(context: string, only?: readonly string[]): NsHealthSnapshot {
   const by = new Map<string, NsHealth>();
   const at = (ns: string) => by.get(ns) ?? (by.set(ns, { namespace: ns, podsFailing: 0, podsWarn: 0, workloads: [] }), by.get(ns)!);
@@ -534,16 +543,27 @@ export const mockBackend: Backend = {
   nodeMetrics: () => delay([{ name: "node-0", cpuMilli: 1840, memBytes: 9.2 * 2 ** 30, cpuAllocMilli: 8000, memAllocBytes: 16 * 2 ** 30 }]),
 
   exec: (query, onEvent): Promise<ExecSession> => {
-    const send = (s: string) => onEvent({ type: "data", b64: btoa(s) });
-    const prompt = `\r\n\u001b[32m${query.pod}\u001b[0m:/ # `;
+    // UTF-8 safe: the toolbox prompt has a ❯
+    const send = (s: string) => onEvent({ type: "data", b64: btoa(String.fromCharCode(...new TextEncoder().encode(s))) });
+    const toolbox = query.pod.startsWith("kns-toolbox-");
+    // a toolbox shell looks like the kns zsh theme (namespace/pod, directory, arrow)
+    const prompt = toolbox
+      ? `\r\n\u001b[36m${query.namespace}\u001b[0m/\u001b[35m${query.pod}\u001b[0m \u001b[34m~\u001b[0m\r\n\u001b[32m❯\u001b[0m `
+      : `\r\n\u001b[32m${query.pod}\u001b[0m:/ # `;
     let line = "";
-    setTimeout(() => send(`mock shell in ${query.namespace}/${query.pod}${prompt}`), 50);
+    const answer = (cmd: string): string => {
+      if (!cmd) return "";
+      const canned = toolbox ? TOOLBOX_ANSWERS[cmd] : undefined;
+      if (canned !== undefined) return `\r\n${canned.replace(/\n/g, "\r\n")}`;
+      return `\r\n${toolbox ? "zsh" : "sh"}: ${cmd.split(" ")[0]}: mock command`;
+    };
+    setTimeout(() => send(toolbox ? `\u001b[1mkns toolbox\u001b[0m · zsh, Oh My Zsh, curl, dig, nc, tcpdump, jq, psql …${prompt}` : `mock shell in ${query.namespace}/${query.pod}${prompt}`), 50);
     return delay({
       write: (data) => {
         for (const ch of data) {
           if (ch === "\r") {
             if (line.trim() === "exit") return onEvent({ type: "exit", code: 0 });
-            send(`\r\n${line ? `sh: ${line.split(" ")[0]}: mock command` : ""}${prompt}`);
+            send(`${answer(line.trim())}${prompt}`);
             line = "";
           } else if (ch === "\u007f") {
             if (line) {

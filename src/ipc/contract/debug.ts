@@ -33,8 +33,10 @@ export interface ToolboxRequest {
   image: string;
   /** lifetime: the pod sleeps this long, then `activeDeadlineSeconds` ends it */
   minutes: number;
-  /** install zsh and Oh My Zsh when the pod starts (needs root and egress) */
+  /** install zsh, Oh My Zsh and the kns theme when the pod starts (needs root and egress) */
   zsh: boolean;
+  /** install the common tools (curl, dig, ping, nc, tcpdump, jq, psql, ...) */
+  tools: boolean;
   /** pin it to a node */
   node?: string;
 }

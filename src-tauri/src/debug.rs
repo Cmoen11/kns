@@ -400,56 +400,10 @@ pub const MAX_TOOLBOX_MINUTES: u32 = 24 * 60;
 /// A distro image may still be pulling: longer than an ephemeral container's wait.
 const WAIT_TOOLBOX: Duration = Duration::from_secs(180);
 
-/// The container's command with `zsh`: writes the shell launcher, installs zsh and git with the
-/// image's package manager, clones Oh My Zsh, marks the setup done and sleeps for `$1` seconds.
-/// Every step may fail (no root, no egress): the launcher then falls back to bash or sh.
-pub const TOOLBOX_SETUP: &str = r#"mkdir -p /kns
-cat > /kns/shell <<'KNS'
-#!/bin/sh
-export TERM="${TERM:-xterm-256color}"
-if [ ! -e /kns/ready ]; then
-  echo "kns: installing zsh and Oh My Zsh in this pod (first start only)..."
-  tail -n +1 -f /kns/setup.log 2>/dev/null &
-  t=$!
-  while [ ! -e /kns/ready ]; do sleep 1; done
-  kill "$t" 2>/dev/null
-  echo
-fi
-if command -v zsh >/dev/null 2>&1 && [ -f "${HOME:-/root}/.zshrc" ]; then exec zsh; fi
-if command -v bash >/dev/null 2>&1; then exec bash; fi
-exec sh
-KNS
-chmod 755 /kns/shell
-(
-  if ! command -v zsh >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
-    if command -v apt-get >/dev/null 2>&1; then
-      export DEBIAN_FRONTEND=noninteractive
-      apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold zsh git ca-certificates
-    elif command -v apk >/dev/null 2>&1; then
-      apk add --no-cache zsh git ca-certificates
-    elif command -v dnf >/dev/null 2>&1; then
-      dnf install -y zsh git-core
-    elif command -v microdnf >/dev/null 2>&1; then
-      microdnf install -y zsh git-core
-    elif command -v yum >/dev/null 2>&1; then
-      yum install -y zsh git
-    elif command -v zypper >/dev/null 2>&1; then
-      zypper -n install zsh git-core
-    elif command -v pacman >/dev/null 2>&1; then
-      pacman -Sy --noconfirm zsh git
-    else
-      echo "no package manager found: zsh is not installed"
-    fi
-  fi
-  home="${HOME:-/root}"
-  if command -v zsh >/dev/null 2>&1 && [ ! -d "$home/.oh-my-zsh" ]; then
-    git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "$home/.oh-my-zsh" &&
-      { echo "zstyle ':omz:update' mode disabled"; cat "$home/.oh-my-zsh/templates/zshrc.zsh-template"; } > "$home/.zshrc"
-  fi
-) > /kns/setup.log 2>&1
-touch /kns/ready
-exec sleep "$1"
-"#;
+/// The container's command when something is to be installed: writes the shell launcher, installs
+/// zsh (with Oh My Zsh, two plugins and the `kns` theme) and the common tools with the image's
+/// package manager, marks the setup done and sleeps. Arguments: seconds, zsh (0/1), tools (0/1).
+pub const TOOLBOX_SETUP: &str = include_str!("toolbox-setup.sh");
 
 /// A DNS label (namespace) or subdomain (node name).
 fn dns_name(s: &str, max: usize, dots: bool) -> bool {
@@ -480,8 +434,10 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
         return Err(BackendError::invalid("not a node name"));
     }
     let seconds = u64::from(req.minutes) * 60;
-    let command = if req.zsh {
-        json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", seconds.to_string()])
+    let setup = req.zsh || req.tools;
+    let flag = |on: bool| if on { "1" } else { "0" };
+    let command = if setup {
+        json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", seconds.to_string(), flag(req.zsh), flag(req.tools)])
     } else {
         json!(["sleep", seconds.to_string()])
     };
@@ -491,14 +447,18 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
         "command": command,
         "stdin": true,
         "tty": true,
-        "env": [{ "name": "KNS_TOOLBOX", "value": "1" }],
+        "env": [
+            { "name": "KNS_TOOLBOX", "value": "1" },
+            { "name": "KNS_NAMESPACE", "valueFrom": { "fieldRef": { "fieldPath": "metadata.namespace" } } },
+        ],
         "resources": {
             "requests": { "cpu": "50m", "memory": "128Mi" },
-            "limits": { "memory": "1Gi" },
+            // a package manager resolving a few dozen packages (dnf) needs room
+            "limits": { "memory": "2Gi" },
         },
         "securityContext": { "allowPrivilegeEscalation": false },
     });
-    if req.zsh {
+    if setup {
         container["volumeMounts"] = json!([{ "name": "kns", "mountPath": TOOLBOX_DIR }]);
     }
     let mut spec = json!({
@@ -510,7 +470,7 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
         "terminationGracePeriodSeconds": 1,
         "securityContext": { "seccompProfile": { "type": "RuntimeDefault" } },
     });
-    if req.zsh {
+    if setup {
         spec["volumes"] = json!([{ "name": "kns", "emptyDir": {} }]);
     }
     if let Some(n) = node {
@@ -800,7 +760,7 @@ mod tests {
     }
 
     fn toolbox_req(zsh: bool) -> ToolboxRequest {
-        ToolboxRequest { context: "c".into(), namespace: "team-a".into(), image: "ubuntu:24.04".into(), minutes: 60, zsh, node: None }
+        ToolboxRequest { context: "c".into(), namespace: "team-a".into(), image: "ubuntu:24.04".into(), minutes: 60, zsh, tools: zsh, node: None }
     }
 
     #[test]
@@ -831,11 +791,17 @@ mod tests {
         req.minutes = 240;
         let pod = toolbox_pod("kns-toolbox-abcde", &req).expect("pod");
         let c = &pod["spec"]["containers"][0];
-        assert_eq!(c["command"], json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", "14400"]));
+        assert_eq!(c["command"], json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", "14400", "1", "1"]));
+        assert_eq!(c["env"][1]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.namespace");
         assert_eq!(c["volumeMounts"][0]["mountPath"], TOOLBOX_DIR);
         assert_eq!(pod["spec"]["volumes"][0]["emptyDir"], json!({}));
         assert_eq!(pod["spec"]["nodeName"], "node-1.example");
         assert!(TOOLBOX_SETUP.contains("touch /kns/ready") && TOOLBOX_SETUP.ends_with("exec sleep \"$1\"\n"));
+        // tools without zsh still run the setup
+        req.zsh = false;
+        let pod = toolbox_pod("kns-toolbox-abcde", &req).expect("pod");
+        assert_eq!(pod["spec"]["containers"][0]["command"][6], "1");
+        assert_eq!(pod["spec"]["containers"][0]["command"][5], "0");
     }
 
     #[test]

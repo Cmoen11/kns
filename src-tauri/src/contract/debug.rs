@@ -33,6 +33,9 @@ pub struct ToolboxRequest {
     pub minutes: u32,
     /// install zsh and Oh My Zsh when the pod starts (needs root and egress)
     pub zsh: bool,
+    /// install the common tools (curl, dig, ping, nc, tcpdump, jq, psql, ...)
+    #[serde(default)]
+    pub tools: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
 }
@@ -130,6 +133,7 @@ mod tests {
                 image: "ubuntu:24.04".into(),
                 minutes: 60,
                 zsh: true,
+                tools: true,
                 node: None,
             },
         );

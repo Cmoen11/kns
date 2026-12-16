@@ -20,6 +20,7 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 - Favourites: `Mod+Shift+S` saves a view, `Mod+1..9` recalls it; `Mod+Shift+L` saves a layout, `Alt+1..9` recalls it; `'` opens the picker.
 - Organisation catalog (optional, [docs/catalog.md](docs/catalog.md)): a Backstage-style file of teams, systems and environments. Team members who may only use a few namespaces get their team's namespaces in pickers, "all namespaces" tables and health; rows name the system and team; the sidebar shows the system's owner, links and repositories; `:env prod` moves a view to another environment; `:deploys` lists what each environment of a system runs (from its ops repository, through the GitHub CLI) beside the live version, with the commits and PRs between prod and test.
 - Namespace health: a badge per namespace in the context sidebar (`Mod+B`), `!` on a namespace row opens its faults, `:faults` for all of them. Recent actions in the activity panel (`Mod+J`).
+- Hide system namespaces (kube-*, Rancher, k3s and other platform namespaces) from the sidebar, pickers and palette: Settings, or `H` in the context sidebar; searching still finds them.
 
 ### Debug
 
@@ -30,13 +31,21 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 - `H` timeline of events, restarts and rollouts; `:journal on` keeps events past the API server's TTL; `:trap` saves a redacted incident bundle when a pod dies.
 - `:reach web:80` checks Service, endpoints, ports, NetworkPolicies and DNS, then optionally probes from inside the pod; `:relations` shows owners up to the Flux source, traffic and what an object uses.
 - `D` diffs two marked rows; `:diff prev` and `:diff applied`; `O` field owners and `:drift` in YAML (fields a Flux reconcile will fight over).
-- `B` debug container, `:toolbox` a shell in a pod of its own from a distro image (Ubuntu, Debian, Alpine, Fedora, netshoot) with zsh and Oh My Zsh, `:x` exec snippets, `:kubectl` copies the equivalent kubectl command.
+- `B` debug container (`:debug copy` for a sleeping copy of a pod that crashes too fast), `:x` exec snippets, `:kubectl` copies the equivalent kubectl command.
 - Flux: `R` reconcile, `T` suspend/resume, `Mod+Shift+R` reconcile with source.
 - HTTP routes: `:routes` draws every way in over HTTP and gRPC as host and path → Ingress, Gateway API HTTPRoute or GRPCRoute → Service and port → pods, with canary splits, redirects, and a red cross where a request stops (missing Service, wrong port, no ready pods).
 - Pod traffic: `:traffic` on a pod or deployment shows who it talks to, in and out (Services, pods by workload, nodes, external addresses) and what it listens on, from its socket table read every few seconds.
 - Argo CD: objects an Application applied say so (describe, `:relations`, field owners, `:drift`, a warning before an edit Argo will revert), read from the tracking annotation, so it works without access to the Applications. Where they are served: `:argo` with sync and health status, `W`, `R` refresh, `Y` sync.
 
 ![:routes: every HTTP way in, host and path → Ingress or HTTPRoute → Service → pods, with the journey of the selected request below](docs/img/routes.png)
+
+### Toolbox
+
+![:toolbox fedora: a pod of its own from a distro image, a zsh shell with the kns theme beside the pod list](docs/img/toolbox.png)
+
+- `:toolbox` (or `:toolbox fedora`, `:toolbox rockylinux:9`) starts a short-lived pod from a distro image (Ubuntu, Debian, Alpine, Fedora, netshoot or any image) in the focused namespace and opens a shell in it beside the current pane: for DNS, network and database checks from inside the cluster without touching a workload.
+- On by default: zsh with Oh My Zsh, the autosuggestions and syntax-highlighting plugins and a `kns` theme (namespace/pod, directory, git branch, red arrow after a failed command), plus the usual tools: curl, wget, dig, ping, nc, traceroute, tcpdump, nmap, jq, vim, htop, ip, openssl, telnet, psql, mysql, redis-cli, tmux. Installed with the image's own package manager on first start; without root or internet access the shell is bash or sh.
+- The pod has no service account token, no labels a Service selects and no privilege escalation, and it ends itself after 1, 4 or 8 hours. Activity → Debug pods lists it (`Enter` another shell, `x` delete). A cluster write: refused in read-only contexts, typed confirm in protected ones.
 
 ### Database
 
@@ -89,6 +98,7 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 ![Tools hub: every tool with its keys, live status and "Try it"](docs/img/tools-hub.png)
 
 - One keymap: hint row at the bottom, `?` help, which-key panel after the leader, keymap editor in settings (`Mod+,`), a k9s-mode preset and an optional vim mode for editors.
+- Two themes in Settings: Claude (warm greys, rounded) and k9s (blue-grey ground, cyan cursor row, square). A protected context is marked on its tab and with a line under its pane headers.
 - Every keyboard action also has a pointer path: pane header buttons, view toolbars, a hover bar on rows, right-click menus (`Shift+F10` from the keyboard), click to sort, divider drag.
 
 ## Install and build
@@ -153,7 +163,7 @@ Details: [docs/tools.md](docs/tools.md#agents) and the design in [docs/plan-feat
 Checked with the test suites, by walking the UX journeys in a browser against the mock backend, and partly in the Windows release build against a real k3s cluster.
 
 - **Verified in the Windows app against a real cluster:** tables with metrics, sort, filter, describe, YAML, logs, shell, palette, port-forward, side panels, row buttons and right-click menus, scale, restart, edit → review (server dry run) → conflict → rebase → apply, delete with confirm, strict CSP. From the first feature wave: the Tools hub, `W` on a crash-looping pod, a Service forward surviving a rollout restart, the env view of a Deployment, and the MCP server (401 without token, 403 with `Origin`, `get_status`, `explain_why`, a masked Secret from `get_object`).
-- **Verified against the mock only:** open beside, palette object search, vim mode, most pointer interactions; the rest of feature wave 1 (diff, field owners, merged and structured logs, patterns, dev sets, env export, the other MCP read tools); everything from feature waves 2 and 3 (timeline, journal, traps, debug containers, names on one port, connection strings, packs, agent proposals, `:reach`, `:relations`, the stdio shim). Waves 2 and 3 also have in-process tests of the MCP gate and the stdio shim.
+- **Verified against the mock only:** open beside, palette object search, vim mode, most pointer interactions; the rest of feature wave 1 (diff, field owners, merged and structured logs, patterns, dev sets, env export, the other MCP read tools); everything from feature waves 2 and 3 (timeline, journal, traps, debug containers, names on one port, connection strings, packs, agent proposals, `:reach`, `:relations`, the stdio shim); and the later views: `:traffic`, `:routes`, the database and OpenSearch views, `:datastores`, `:toolbox` (its setup script was also run on Ubuntu: zsh, Oh My Zsh, the theme and every tool installed). Waves 2 and 3 also have in-process tests of the MCP gate and the stdio shim.
 - **No verification recorded beyond tests:** namespace health, status colours, the action log and pane fault hints (the most recent work; they render in the mock, as the screenshots show).
 - **Not verified:** macOS at all; clipboard actions in the webview; forbidden, error and reconnect states (the mock cannot produce them); opening a forward in the browser from the app.
 - **Not built:** parked workspaces and `Alt+0`; `:flux` / `:flux!`; dry run and uid precondition on delete; keyboard scrolling in review; set image, rollback, drain, file transfer, Flux trace, used-by and a few other P1 items; drag to move panes.
