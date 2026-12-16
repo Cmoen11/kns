@@ -5,6 +5,7 @@ import { engine, isRebindable, keymap, platform } from "../../keys";
 import { ZOOM_STEPS, contextFlags, setContextFlags, setSettings } from "../../store/settings";
 import type { BackgroundStatus, Catalog, GithubStatus, HerdrStatus, NameProxyStatus } from "../../ipc/types";
 import { backgroundRows, herdrRows } from "./herdr-settings";
+import { toolboxRows } from "./toolbox-settings";
 import { scopeTeams, userOf } from "../../catalog/model";
 import { flash } from "../../store/status";
 import type { Mode, Settings, Theme } from "../../types";
@@ -115,7 +116,7 @@ export function buildSettingsRows(
   /** the GitHub CLI (`:deploys`); null = not asked yet */
   github: GithubStatus | null = null,
   /** kns in the background and in Herdr; null = not asked yet (or the mock without them) */
-  integration: { background: BackgroundStatus | null; herdr: HerdrStatus | null; refresh: () => void } = { background: null, herdr: null, refresh: () => {} },
+  integration: { background: BackgroundStatus | null; herdr: HerdrStatus | null; apiKey?: boolean | null; refresh: () => void } = { background: null, herdr: null, refresh: () => {} },
 ): ListRow[] {
   const rows: ListRow[] = [
     { type: "group", key: "g:appearance", label: "Appearance" },
@@ -216,7 +217,11 @@ export function buildSettingsRows(
     );
   }
 
-  rows.push(...backgroundRows(integration.background, integration.refresh), ...herdrRows(integration.herdr, integration.refresh));
+  rows.push(
+    ...toolboxRows(integration.apiKey ?? null, integration.refresh),
+    ...backgroundRows(integration.background, integration.refresh),
+    ...herdrRows(integration.herdr, integration.refresh),
+  );
 
   const overrides = keymap.overrides();
   let group = "";

@@ -9,6 +9,7 @@ import type { DebugPod } from "../ipc/types";
 import { registerActivityGroup, type GroupRows } from "../sidepanels/groups";
 import type { PanelRow } from "../sidepanels/model";
 import { registerTextSource } from "../views/text";
+import { API_KEY_OVERLAY } from "../views/tools/toolbox-settings";
 import "./actions";
 import "./debug.css";
 import { DEBUG_OVERLAY, deleteAllCopies, deleteDebugCopy, openDebugShell, SNIPPET_OVERLAY, TOOLBOX_OVERLAY, trackLastActions } from "./flows";
@@ -64,6 +65,7 @@ export function register(): void {
   registerOverlay(DEBUG_OVERLAY, () => import("./DebugDialog"));
   registerOverlay(SNIPPET_OVERLAY, () => import("./SnippetDialog"));
   registerOverlay(TOOLBOX_OVERLAY, () => import("./ToolboxDialog"));
+  registerOverlay(API_KEY_OVERLAY, () => import("./ApiKeyDialog"));
   registerActivityGroup({ id: "debug", label: "Debug pods", order: 46, useRows: useDebugRows });
   registerTextSource("snippet", (src) => Promise.resolve(runDoc(src.runId)));
   registerToolStatus("debug", () => {

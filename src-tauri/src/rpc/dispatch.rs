@@ -2,7 +2,8 @@
 //! (`src/ipc/tauri.ts`, camelCase), so a socket client and the webview share one contract.
 //!
 //! Left out on purpose: calls that only make sense for the webview (`publish_ui_state`,
-//! `save_state`) and calls that open a native dialog (`catalog_choose`, `pack_save`).
+//! `save_state`), calls that open a native dialog (`catalog_choose`, `pack_save`) and the
+//! toolbox API key in the keychain (`toolbox_api_key_*`).
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::{Conn, RpcSink};

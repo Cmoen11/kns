@@ -19,6 +19,7 @@ export default function ToolboxDialog({ props, close }: OverlayProps<ToolboxDial
   const [node, setNode] = useState("");
   const [claude, setClaude] = useState(false);
   const [claudeMode, setClaudeMode] = useState<ClaudeMode>("default");
+  const [useKey, setUseKey] = useState(props.hasApiKey);
   const [access, setAccess] = useState<ToolboxAccess>("none");
   const accessOptions = TOOLBOX_ACCESS.filter((a) => a.protectedOk || !props.protected);
   const modeOptions = CLAUDE_MODES.filter((m) => claudeModeAllowed(m.value, access));
@@ -42,7 +43,7 @@ export default function ToolboxDialog({ props, close }: OverlayProps<ToolboxDial
       confirmLabel={props.protected ? "Next" : "Create and open shell"}
       confirmDisabled={!!problem}
       confirmDisabledReason={problem}
-      onConfirm={() => !problem && done({ namespace: ns, image: img, minutes: Number(minutes), zsh, tools, claude, claudeMode: mode, access, node: nd || undefined })}
+      onConfirm={() => !problem && done({ namespace: ns, image: img, minutes: Number(minutes), zsh, tools, claude, claudeMode: mode, apiKey: claude && props.hasApiKey && useKey, access, node: nd || undefined })}
       onCancel={() => done(null)}
     >
       <Facts facts={[{ label: "context", value: props.protected ? `${props.context}  PROTECTED` : props.context }]} />
@@ -64,8 +65,14 @@ export default function ToolboxDialog({ props, close }: OverlayProps<ToolboxDial
       <Checkbox label="zsh with Oh My Zsh and the kns theme" checked={zsh} onChange={(e) => setZsh(e.target.checked)} />
       <Checkbox label="Common tools (curl, dig, ping, nc, tcpdump, nmap, jq, psql, mysql, redis-cli …)" checked={tools} onChange={(e) => setTools(e.target.checked)} />
       <RadioGroup legend="Cluster access from the pod" name="toolbox-access" value={access} options={accessOptions} onChange={setAccess} />
-      <Checkbox label="Claude Code (logs in inside the pod; CLAUDE.md says what it may reach)" checked={claude} onChange={(e) => setClaude(e.target.checked)} />
+      <Checkbox label="Claude Code (CLAUDE.md tells it what it may reach)" checked={claude} onChange={(e) => setClaude(e.target.checked)} />
       {claude && <RadioGroup legend="Claude Code mode" name="toolbox-claude-mode" value={mode} options={modeOptions} onChange={setClaudeMode} />}
+      {claude &&
+        (props.hasApiKey ? (
+          <Checkbox label="Sign in with your API key (Settings → Toolbox)" checked={useKey} onChange={(e) => setUseKey(e.target.checked)} />
+        ) : (
+          <div className="t-ui-multi debug-lines">No API key in Settings → Toolbox: log in inside the pod, or store a key there first.</div>
+        ))}
       <Field label="Node (empty: any)" value={node} onChange={(e) => setNode(e.target.value)} error={nd && !validNodeName(nd) ? "not a node name" : undefined} />
       <div className="t-ui-multi debug-lines" dir="ltr">
         {img !== "" && validImage(img) && (
@@ -103,8 +110,17 @@ export default function ToolboxDialog({ props, close }: OverlayProps<ToolboxDial
         )}
         {claude && (
           <div>
-            Claude Code is installed with the native installer; run <span className="t-mono">claude</span> in the shell and log in with the link it shows (nothing
-            from this machine goes into the pod). <span className="t-mono">~/.claude/CLAUDE.md</span> describes the pod, its access, the sandbox and the installed commands. Its sandbox (bubblewrap, when the cluster allows it) covers
+            Claude Code is installed with the native installer.{" "}
+            {props.hasApiKey && useKey ? (
+              <>
+                It signs in with your API key, which kns puts in Secret <span className="t-mono">kns-toolbox-xxxxx-anthropic</span> in{" "}
+                <span className="t-mono">{ns || "?"}</span> (deleted with the pod; readable there by anyone who can read Secrets or exec into pods).
+              </>
+            ) : (
+              <>
+                Run <span className="t-mono">claude</span> in the shell and log in with the link it shows (nothing from this machine goes into the pod).
+              </>
+            )} <span className="t-mono">~/.claude/CLAUDE.md</span> describes the pod, its access, the sandbox and the installed commands. Its sandbox (bubblewrap, when the cluster allows it) covers
             everything but the cluster tools (kubectl, curl, dig, nc, psql, redis-cli …), which run outside it without a prompt; kubectl changes always ask.
             {mode === "bypassPermissions" ? " No permission prompts: it runs commands without asking, limited by the cluster access above." : ""}
           </div>

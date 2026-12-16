@@ -63,6 +63,7 @@ pub mod argo;
 // E
 pub mod logparse;
 // F
+pub mod apikey;
 pub mod debug;
 // G
 pub mod pack;
@@ -269,6 +270,9 @@ pub fn run() {
             debug::cmd::debug_container,
             debug::cmd::debug_copy,
             debug::cmd::toolbox_create,
+            apikey::cmd::toolbox_api_key_status,
+            apikey::cmd::toolbox_api_key_set,
+            apikey::cmd::toolbox_api_key_clear,
             debug::cmd::debug_pods_list,
             debug::cmd::debug_pod_delete,
             debug::cmd::snippet_run,

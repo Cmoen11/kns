@@ -66,6 +66,9 @@ pub struct ToolboxRequest {
     pub claude: bool,
     #[serde(default)]
     pub claude_mode: ClaudeMode,
+    /// give Claude Code the API key stored in Settings → Toolbox (a Secret in the namespace)
+    #[serde(default)]
+    pub api_key: bool,
     #[serde(default)]
     pub access: ToolboxAccess,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +171,7 @@ mod tests {
                 tools: true,
                 claude: true,
                 claude_mode: ClaudeMode::AcceptEdits,
+                api_key: false,
                 access: ToolboxAccess::ReadNamespace,
                 node: None,
             },

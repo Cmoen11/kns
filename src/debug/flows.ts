@@ -308,6 +308,8 @@ export type ToolboxChoice = Omit<ToolboxRequest, "context">;
 
 export interface ToolboxDialogProps {
   context: string;
+  /** an API key is stored in Settings → Toolbox */
+  hasApiKey: boolean;
   namespace: string;
   image?: string;
   images: readonly string[];
@@ -347,9 +349,11 @@ export async function toolboxFlow(args: readonly string[], newPane: "right" | "d
     return;
   }
   const recent = toolsStore.getState().recentImages;
+  const hasApiKey = await backend.toolboxApiKeyStatus().catch(() => false);
   const placeholder: ObjRef = { context, gvr: CORE_PODS, namespace: toolboxNamespace(), name: "kns-toolbox" };
   const choice = await askToolbox({
     context,
+    hasApiKey,
     namespace: placeholder.namespace ?? "default",
     image: toolboxImageArg(args),
     images: [...TOOLBOX_IMAGES, ...recent.filter((i) => !TOOLBOX_IMAGES.includes(i))],
@@ -373,7 +377,7 @@ export async function toolboxFlow(args: readonly string[], newPane: "right" | "d
     verb: "create",
     tier: choice.access === "writeNamespace" ? 2 : choice.access === "readCluster" ? 1 : 0,
     confirmLabel: "Create toolbox",
-    body: `Creates a toolbox pod (${choice.image}) in ${choice.namespace}, deleted after ${choice.minutes / 60} h at the latest.${grant}${choice.claude ? " With Claude Code." : ""}`,
+    body: `Creates a toolbox pod (${choice.image}) in ${choice.namespace}, deleted after ${choice.minutes / 60} h at the latest.${grant}${choice.claude ? (choice.apiKey ? ` With Claude Code, signed in with your API key (a Secret in ${choice.namespace}).` : " With Claude Code.") : ""}`,
   });
   if (!ok) return;
   noteImage(choice.image);

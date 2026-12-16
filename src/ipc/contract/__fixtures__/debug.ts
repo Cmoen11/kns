@@ -48,6 +48,7 @@ export const debugPods = [
 
 export const toolboxRequest = {
   "access": "readNamespace",
+  "apiKey": false,
   "claude": true,
   "claudeMode": "acceptEdits",
   "context": "default",

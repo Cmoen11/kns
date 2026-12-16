@@ -4,6 +4,8 @@ import type { DebugBackend, DebugPod, SnippetOutput } from "../types";
 import { delay, fail, mockContextFlags, nowIso } from "./shared";
 
 const pods: DebugPod[] = [];
+/** whether the mock "keychain" holds a key (never the key) */
+let mockApiKey = false;
 const suffix = () => Math.random().toString(36).slice(2, 7).padEnd(5, "0");
 
 const readOnly = (context: string): Promise<never> | null =>
@@ -57,6 +59,7 @@ export const debugMock: DebugBackend = {
     const ro = readOnly(req.context);
     if (ro) return ro;
     if (!req.image.trim() || /\s/.test(req.image)) return fail("Invalid", "not an image reference");
+    if (req.apiKey && !mockApiKey) return fail("Invalid", "no API key stored: add one in Settings → Toolbox");
     if (req.claude && req.claudeMode === "bypassPermissions" && req.access === "writeNamespace")
       return fail("Invalid", "Claude Code without permission prompts only with no or read access to the cluster");
     if (mockContextFlags(req.context).protected && (req.access === "readCluster" || req.access === "writeNamespace"))
@@ -65,6 +68,16 @@ export const debugMock: DebugBackend = {
     const pod: DebugPod = { context: req.context, namespace: req.namespace, name: `kns-toolbox-${suffix()}`, source: req.image, kind: "toolbox", container: "toolbox", createdAt: nowIso() };
     pods.push(pod);
     return delay(pod, 1200);
+  },
+  toolboxApiKeyStatus: () => delay(mockApiKey),
+  toolboxApiKeySet: (key) => {
+    if (!/^sk-ant-[\x21-\x7e]{13,505}$/.test(key)) return fail("Invalid", "not an Anthropic API key (sk-ant-…)");
+    mockApiKey = true;
+    return delay(undefined, 150);
+  },
+  toolboxApiKeyClear: () => {
+    mockApiKey = false;
+    return delay(undefined, 100);
   },
   debugPodsList: (context) => delay(pods.filter((p) => p.context === context)),
   debugPodDelete: (ref) => {

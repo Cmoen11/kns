@@ -425,6 +425,9 @@ fn dns_name(s: &str, max: usize, dots: bool) -> bool {
 }
 
 pub const TOOLBOX_POD_LABEL: &str = "kns.dev/toolbox-pod";
+/// Where the API key Secret is mounted in the pod, and its file there.
+pub const TOOLBOX_KEY_DIR: &str = "/run/kns-secrets";
+pub const TOOLBOX_KEY_FILE: &str = "/run/kns-secrets/anthropic-api-key";
 pub const TOOLBOX_NS_LABEL: &str = "kns.dev/toolbox-namespace";
 const MERGE_PATCH: &str = "application/merge-patch+json";
 
@@ -458,6 +461,9 @@ pub fn check_toolbox(req: &ToolboxRequest) -> Result<()> {
         && !dns_name(n, 253, true)
     {
         return Err(BackendError::invalid("not a node name"));
+    }
+    if req.api_key && !req.claude {
+        return Err(BackendError::invalid("the API key is for Claude Code: turn Claude Code on"));
     }
     if req.claude && req.claude_mode == ClaudeMode::BypassPermissions && req.access == ToolboxAccess::WriteNamespace {
         return Err(BackendError::invalid("Claude Code without permission prompts only with no or read access to the cluster"));
@@ -539,6 +545,28 @@ pub fn toolbox_rbac(name: &str, ns: &str, access: ToolboxAccess) -> Vec<(Gvr, Op
     out
 }
 
+/// The Secret holding the API key for a toolbox (`<pod>-anthropic`), made a dependent of the pod
+/// once it exists. Pure; the key is never logged or put in an error.
+pub fn toolbox_key_secret(name: &str, ns: &str, key: &str) -> Json {
+    json!({
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "type": "Opaque",
+        "metadata": {
+            "name": format!("{name}-anthropic"),
+            "namespace": ns,
+            "labels": { TOOLBOX_LABEL: "true", TOOLBOX_POD_LABEL: name, "app.kubernetes.io/managed-by": "kns" },
+        },
+        "stringData": { "anthropic-api-key": key },
+    })
+}
+
+/// The setup script with Unix line endings, whatever the checkout did to it (a Windows checkout
+/// may have made them CRLF, which `sh` in the pod would choke on).
+fn setup_script() -> String {
+    TOOLBOX_SETUP.replace('\r', "")
+}
+
 /// The pod `toolbox_create` creates. Pure.
 ///
 /// No Service links, no privilege escalation, the runtime's seccomp profile; a service account
@@ -554,7 +582,7 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest, expires: &str) -> Result<Js
     let setup = req.zsh || req.tools || req.claude || api;
     let flag = |on: bool| if on { "1" } else { "0" };
     let command = if setup {
-        json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", seconds.to_string(), flag(req.zsh), flag(req.tools), flag(req.claude), flag(api)])
+        json!(["sh", "-c", setup_script(), "kns-toolbox", seconds.to_string(), flag(req.zsh), flag(req.tools), flag(req.claude), flag(api)])
     } else {
         json!(["sleep", seconds.to_string()])
     };
@@ -590,6 +618,17 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest, expires: &str) -> Result<Js
     if setup {
         container["volumeMounts"] = json!([{ "name": "kns", "mountPath": TOOLBOX_DIR }]);
     }
+    let key = req.claude && req.api_key;
+    if key {
+        // a file, not an env var: Claude Code reads it through apiKeyHelper, and the sandbox and a
+        // Read deny keep commands and tools from reading it
+        if let Some(mounts) = container["volumeMounts"].as_array_mut() {
+            mounts.push(json!({ "name": "anthropic", "mountPath": TOOLBOX_KEY_DIR, "readOnly": true }));
+        }
+        if let Some(env) = container["env"].as_array_mut() {
+            env.push(json!({ "name": "KNS_API_KEY_FILE", "value": TOOLBOX_KEY_FILE }));
+        }
+    }
     let mut spec = json!({
         "containers": [container],
         "restartPolicy": "Never",
@@ -601,6 +640,9 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest, expires: &str) -> Result<Js
     });
     if setup {
         spec["volumes"] = json!([{ "name": "kns", "emptyDir": {} }]);
+    }
+    if key && let Some(vols) = spec["volumes"].as_array_mut() {
+        vols.push(json!({ "name": "anthropic", "secret": { "secretName": format!("{name}-anthropic"), "defaultMode": 0o400 } }));
     }
     if let Some(n) = node {
         spec["nodeName"] = json!(n);
@@ -699,8 +741,18 @@ pub async fn toolbox_create(state: &AppState, req: &ToolboxRequest) -> Result<De
     let pod = toolbox_pod(&name, req, &expires)?;
     let session = state.session(&req.context).await?;
 
-    // the ServiceAccount must exist before the pod that names it
+    // the ServiceAccount (and the key's Secret) must exist before the pod that names them
     let mut made: Vec<(Gvr, Option<String>, String)> = Vec::new();
+    if req.claude && req.api_key {
+        let key = crate::apikey::get()?.ok_or_else(|| BackendError::invalid("no API key stored: add one in Settings → Toolbox"))?;
+        let secret = toolbox_key_secret(&name, &req.namespace, &key);
+        let sgvr = Gvr::new("", "v1", "secrets");
+        session
+            .send_json(Method::POST, &api_path(&sgvr, Some(&req.namespace), None), JSON, &secret)
+            .await
+            .map_err(|e| BackendError::new(e.code, "ToolboxFailed", format!("the API key Secret: {}", e.message)))?;
+        made.push((sgvr, Some(req.namespace.clone()), format!("{name}-anthropic")));
+    }
     for (gvr, ns, obj) in toolbox_rbac(&name, &req.namespace, req.access) {
         let n = obj["metadata"]["name"].as_str().unwrap_or_default().to_string();
         if let Err(e) = session.send_json(Method::POST, &api_path(&gvr, ns.as_deref(), None), JSON, &obj).await {
@@ -969,6 +1021,7 @@ mod tests {
             tools: zsh,
             claude: false,
             claude_mode: ClaudeMode::Default,
+            api_key: false,
             access: ToolboxAccess::None,
             node: None,
         }
@@ -1002,12 +1055,15 @@ mod tests {
         req.minutes = 240;
         let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
         let c = &pod["spec"]["containers"][0];
-        assert_eq!(c["command"], json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", "14400", "1", "1", "0", "0"]));
+        assert_eq!(c["command"], json!(["sh", "-c", setup_script(), "kns-toolbox", "14400", "1", "1", "0", "0"]));
         assert_eq!(c["env"][1]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.namespace");
         assert_eq!(c["volumeMounts"][0]["mountPath"], TOOLBOX_DIR);
         assert_eq!(pod["spec"]["volumes"][0]["emptyDir"], json!({}));
         assert_eq!(pod["spec"]["nodeName"], "node-1.example");
-        assert!(TOOLBOX_SETUP.contains("touch /kns/ready") && TOOLBOX_SETUP.ends_with("exec sleep \"$1\"\n"));
+        // LF only, also from a Windows checkout that made the file CRLF
+        let script = setup_script();
+        assert!(!script.contains('\r'));
+        assert!(script.contains("touch /kns/ready") && script.ends_with("exec sleep \"$1\"\n"), "{}", &script[script.len() - 40..]);
         // tools without zsh still run the setup
         req.zsh = false;
         let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
@@ -1059,6 +1115,27 @@ mod tests {
         let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
         assert_eq!(pod["spec"]["automountServiceAccountToken"], false);
         assert!(pod["spec"].get("serviceAccountName").is_none());
+    }
+
+    #[test]
+    fn toolbox_api_key_is_a_mounted_secret() {
+        let mut req = toolbox_req(true);
+        req.api_key = true;
+        assert!(toolbox_pod("kns-toolbox-abcde", &req, "x").is_err(), "the key needs Claude Code");
+        req.claude = true;
+        let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
+        let c = &pod["spec"]["containers"][0];
+        assert!(c["env"].to_string().contains(TOOLBOX_KEY_FILE));
+        assert!(!c["env"].to_string().contains("ANTHROPIC_API_KEY"), "the key is not an env var");
+        assert_eq!(c["volumeMounts"][1], json!({ "name": "anthropic", "mountPath": TOOLBOX_KEY_DIR, "readOnly": true }));
+        assert_eq!(pod["spec"]["volumes"][1]["secret"]["secretName"], "kns-toolbox-abcde-anthropic");
+        let secret = toolbox_key_secret("kns-toolbox-abcde", "shop", "sk-ant-test");
+        assert_eq!(secret["stringData"]["anthropic-api-key"], "sk-ant-test");
+        assert_eq!(secret["metadata"]["labels"][TOOLBOX_POD_LABEL], "kns-toolbox-abcde");
+        // without the key: no mount
+        req.api_key = false;
+        let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
+        assert!(!pod.to_string().contains("anthropic"));
     }
 
     #[test]

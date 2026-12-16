@@ -1,0 +1,2 @@
+# Shell scripts run in Linux pods and containers: LF in every checkout, also on Windows.
+*.sh text eol=lf

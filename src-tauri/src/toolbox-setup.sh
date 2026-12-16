@@ -18,7 +18,7 @@ if [ ! -e /kns/ready ]; then
   kill "$t" 2>/dev/null
   echo
 fi
-if command -v claude >/dev/null 2>&1 && [ ! -e "${HOME:-/root}/.claude/.credentials.json" ]; then
+if command -v claude >/dev/null 2>&1 && [ -z "${KNS_API_KEY_FILE:-}" ] && [ ! -e "${HOME:-/root}/.claude/.credentials.json" ]; then
   echo "kns: Claude Code is installed: run claude (it shows a login link the first time)."
   echo "     ~/.claude/CLAUDE.md tells it what this pod may reach."
 fi
@@ -179,6 +179,16 @@ THEME
     [ "$bypass" = true ] && unsandboxed=false
     env_block=""
     [ "$pm" = apk ] && env_block='"env": { "USE_BUILTIN_RIPGREP": "0" },'
+    # the API key from Settings -> Toolbox, if it was given: a mounted Secret Claude Code reads
+    # itself; nothing it runs may read the file
+    key_block=""
+    key_deny=""
+    key_fs=""
+    if [ -n "${KNS_API_KEY_FILE:-}" ] && [ -f "$KNS_API_KEY_FILE" ]; then
+      key_block="\"apiKeyHelper\": \"cat $KNS_API_KEY_FILE\","
+      key_deny=", \"Read(/$(dirname "$KNS_API_KEY_FILE")/**)\""
+      key_fs=", \"$(dirname "$KNS_API_KEY_FILE")\""
+    fi
 
     # Everything that works against the cluster runs outside the sandbox and without a prompt:
     # the sandbox proxy would break dig, nc, psql, redis-cli and Service short names. The cluster
@@ -198,11 +208,12 @@ THEME
     cat > "$home/.claude/settings.json" <<JSON
 {
   $env_block
+  $key_block
   "permissions": {
     "defaultMode": "$mode",
     "allow": [${allow%, }],
     "ask": [${ask%, }],
-    "deny": ["Read(//var/run/secrets/**)"]
+    "deny": ["Read(//var/run/secrets/**)"$key_deny]
   },
   "sandbox": {
     "enabled": $sandbox,
@@ -216,7 +227,7 @@ THEME
       "strictAllowlist": $bypass
     },
     "filesystem": {
-      "denyRead": ["/var/run/secrets"]
+      "denyRead": ["/var/run/secrets"$key_fs]
     }
   }
 }
@@ -261,6 +272,7 @@ You run inside a Kubernetes pod that kns (a desktop Kubernetes app) started for 
 - Image: \`${KNS_IMAGE:-?}\`, running as $(id -un 2>/dev/null || echo root)
 - The pod ends at ${KNS_EXPIRES:-the end of its lifetime} and is deleted with everything in it: no volume, no git remote, nothing is kept. Put what matters in your answer or in a file the user copies out.
 - Claude Code mode: ${KNS_CLAUDE_MODE:-default}
+- Signed in with $( [ -n "$key_block" ] && echo "the user's Anthropic API key, from a Secret in \`$ns\` that goes with the pod. Never read, print or copy it: the file is denied to you and to sandboxed commands." || echo "the login the user did in this pod (it ends with the pod).")
 
 ## Kubernetes access
 

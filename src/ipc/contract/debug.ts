@@ -50,6 +50,8 @@ export interface ToolboxRequest {
   /** install Claude Code (it logs in inside the pod) with a CLAUDE.md about the pod */
   claude: boolean;
   claudeMode: ClaudeMode;
+  /** give Claude Code the API key stored in Settings → Toolbox (a Secret in the namespace) */
+  apiKey: boolean;
   access: ToolboxAccess;
   /** pin it to a node */
   node?: string;
@@ -87,6 +89,10 @@ export interface DebugBackend {
   /** A toolbox pod: created, waited for until it runs (deleted again when it cannot start). */
   toolboxCreate(req: ToolboxRequest): Promise<DebugPod>;
   debugPodsList(context: string): Promise<DebugPod[]>;
+  /** Whether an Anthropic API key for toolboxes is stored (in the OS keychain); never the key. */
+  toolboxApiKeyStatus(): Promise<boolean>;
+  toolboxApiKeySet(key: string): Promise<void>;
+  toolboxApiKeyClear(): Promise<void>;
   /** Deletes a debug copy or toolbox; refuses any pod without the `kns.dev/debug=true` label. */
   debugPodDelete(ref: ObjRef): Promise<void>;
   /** Runs one snippet and returns its redacted output. */
