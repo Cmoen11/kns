@@ -40,7 +40,8 @@ base=""
 tools=""
 # what the downloads of kubectl and Claude Code need (and Claude Code's own needs on musl)
 fetch="curl ca-certificates"
-claude_needs="bash"
+# bubblewrap and socat: Claude Code's sandbox on Linux
+claude_needs="bash bubblewrap socat"
 if command -v apt-get >/dev/null 2>&1; then
   pm=apt
   base="zsh git ca-certificates"
@@ -48,7 +49,7 @@ if command -v apt-get >/dev/null 2>&1; then
 elif command -v apk >/dev/null 2>&1; then
   pm=apk
   base="zsh git ca-certificates"
-  claude_needs="bash libgcc libstdc++ ripgrep"
+  claude_needs="bash libgcc libstdc++ ripgrep bubblewrap socat"
   tools="curl wget bind-tools iputils netcat-openbsd traceroute tcpdump nmap jq vim less htop procps psmisc iproute2 net-tools openssl busybox-extras postgresql-client mysql-client redis unzip file tmux"
 elif command -v dnf >/dev/null 2>&1 || command -v microdnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
   if command -v dnf >/dev/null 2>&1; then pm=dnf; elif command -v microdnf >/dev/null 2>&1; then pm=microdnf; else pm=yum; fi
@@ -157,9 +158,74 @@ THEME
       fi
     fi
     mkdir -p "$home/.claude"
-    musl=""
-    [ "$pm" = apk ] && musl=', "env": { "USE_BUILTIN_RIPGREP": "0" }'
-    printf '{ "permissions": { "defaultMode": "%s" }%s }\n' "${KNS_CLAUDE_MODE:-default}" "$musl" > "$home/.claude/settings.json"
+    mode="${KNS_CLAUDE_MODE:-default}"
+
+    # Claude Code's sandbox (bubblewrap): can this pod start it? Many clusters' seccomp profiles
+    # refuse the user namespaces it needs; then it is off and CLAUDE.md says so.
+    sandbox=false
+    weak=false
+    if command -v bwrap >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
+      if bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true 2>/dev/null; then
+        sandbox=true
+      elif bwrap --ro-bind / / --dev /dev --bind /proc /proc --unshare-all true 2>/dev/null; then
+        sandbox=true
+        weak=true
+      fi
+    fi
+    echo "kns: Claude Code sandbox: $sandbox (weaker nested: $weak)"
+    bypass=false
+    [ "$mode" = bypassPermissions ] && bypass=true
+    unsandboxed=true
+    [ "$bypass" = true ] && unsandboxed=false
+    env_block=""
+    [ "$pm" = apk ] && env_block='"env": { "USE_BUILTIN_RIPGREP": "0" },'
+
+    # Everything that works against the cluster runs outside the sandbox and without a prompt:
+    # the sandbox proxy would break dig, nc, psql, redis-cli and Service short names. The cluster
+    # access of the pod's ServiceAccount is the boundary for kubectl; its writes still ask.
+    cluster_tools="kubectl curl wget dig nslookup host ping nc traceroute tcpdump nmap psql mysql redis-cli valkey-cli openssl telnet ss ip netstat jq"
+    excluded=""
+    allow=""
+    for t in $cluster_tools; do
+      excluded="$excluded\"$t *\", "
+      allow="$allow\"Bash($t *)\", "
+    done
+    ask=""
+    for v in apply create delete edit patch replace scale rollout set label annotate exec cp port-forward run expose autoscale drain cordon uncordon taint debug; do
+      ask="$ask\"Bash(kubectl $v *)\", \"Bash(kubectl * $v *)\", "
+    done
+
+    cat > "$home/.claude/settings.json" <<JSON
+{
+  $env_block
+  "permissions": {
+    "defaultMode": "$mode",
+    "allow": [${allow%, }],
+    "ask": [${ask%, }],
+    "deny": ["Read(//var/run/secrets/**)"]
+  },
+  "sandbox": {
+    "enabled": $sandbox,
+    "failIfUnavailable": $sandbox,
+    "enableWeakerNestedSandbox": $weak,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": $unsandboxed,
+    "excludedCommands": [${excluded%, }],
+    "network": {
+      "allowedDomains": ["*.cluster.local", "*.svc", "kubernetes.default", "github.com", "*.github.com", "*.githubusercontent.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"],
+      "strictAllowlist": $bypass
+    },
+    "filesystem": {
+      "denyRead": ["/var/run/secrets"]
+    }
+  }
+}
+JSON
+    if [ "$sandbox" = true ]; then
+      sandbox_text="On (bubblewrap$( [ "$weak" = true ] && echo ', the weaker nested variant: this pod shares /proc with it')). Commands other than the cluster tools below run sandboxed without a prompt: writes only under the working directory, no reading of \`/var/run/secrets\` (the service account token), network only to \`*.cluster.local\`, \`*.svc\`, GitHub, PyPI and npm$( [ "$bypass" = true ] && echo '; other hosts are refused, and a failed command is not retried outside the sandbox')."
+    else
+      sandbox_text="Not available in this pod (the cluster's seccomp profile or kernel does not allow the user namespaces bubblewrap needs), so it is off: commands run without the sandbox. The cluster access above and the permission rules below still apply."
+    fi
 
     ns="${KNS_NAMESPACE:-?}"
     case "${KNS_ACCESS:-none}" in
@@ -203,6 +269,12 @@ $access
 ## Network
 
 The same network as any pod in \`$ns\`: Services by name (\`api\`, \`api.other-ns\`, \`api.other-ns.svc.cluster.local\`), pod IPs, and whatever egress the cluster allows. The pod has the label \`kns.dev/toolbox=true\`, not an application's labels, so a NetworkPolicy that only lets certain apps in may block it where it would not block the app. The app's env, files and credentials are not here.
+
+## Sandbox and permission rules (~/.claude/settings.json)
+
+Sandbox: $sandbox_text
+
+The cluster tools run outside the sandbox and need no prompt, so everything that works against the cluster works: \`$(echo "$cluster_tools" | sed 's/ /`, `/g')\`. kubectl changes (apply, create, delete, edit, patch, replace, scale, rollout, set, label, annotate, exec, cp, port-forward, run, expose, drain, cordon, taint, debug) always ask the user first, in every mode. Reading \`/var/run/secrets\` with the Read tool is denied.
 
 ## Installed commands
 

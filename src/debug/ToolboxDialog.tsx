@@ -104,7 +104,8 @@ export default function ToolboxDialog({ props, close }: OverlayProps<ToolboxDial
         {claude && (
           <div>
             Claude Code is installed with the native installer; run <span className="t-mono">claude</span> in the shell and log in with the link it shows (nothing
-            from this machine goes into the pod). <span className="t-mono">~/.claude/CLAUDE.md</span> describes the pod, its access and the installed commands.
+            from this machine goes into the pod). <span className="t-mono">~/.claude/CLAUDE.md</span> describes the pod, its access, the sandbox and the installed commands. Its sandbox (bubblewrap, when the cluster allows it) covers
+            everything but the cluster tools (kubectl, curl, dig, nc, psql, redis-cli …), which run outside it without a prompt; kubectl changes always ask.
             {mode === "bypassPermissions" ? " No permission prompts: it runs commands without asking, limited by the cluster access above." : ""}
           </div>
         )}
