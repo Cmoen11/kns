@@ -22,6 +22,31 @@ pub enum DebugPodKind {
     Toolbox,
 }
 
+/// What a toolbox pod may do with the Kubernetes API (a ServiceAccount kns creates for it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolboxAccess {
+    /// no token in the pod
+    #[default]
+    None,
+    /// the built-in `view` ClusterRole in the pod's namespace (no Secrets)
+    ReadNamespace,
+    /// `view` in every namespace (a ClusterRoleBinding kns deletes itself)
+    ReadCluster,
+    /// `view` plus writes to workloads, pods, Services, ConfigMaps … in the namespace (no Secrets)
+    WriteNamespace,
+}
+
+/// Claude Code's `permissions.defaultMode` in the toolbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClaudeMode {
+    #[default]
+    Default,
+    AcceptEdits,
+    BypassPermissions,
+}
+
 /// A standalone shell pod from a distro image (`:toolbox`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +61,13 @@ pub struct ToolboxRequest {
     /// install the common tools (curl, dig, ping, nc, tcpdump, jq, psql, ...)
     #[serde(default)]
     pub tools: bool,
+    /// install Claude Code (it logs in inside the pod) with a CLAUDE.md about the pod
+    #[serde(default)]
+    pub claude: bool,
+    #[serde(default)]
+    pub claude_mode: ClaudeMode,
+    #[serde(default)]
+    pub access: ToolboxAccess,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
 }
@@ -134,6 +166,9 @@ mod tests {
                 minutes: 60,
                 zsh: true,
                 tools: true,
+                claude: true,
+                claude_mode: ClaudeMode::AcceptEdits,
+                access: ToolboxAccess::ReadNamespace,
                 node: None,
             },
         );

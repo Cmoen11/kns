@@ -47,6 +47,9 @@ export const debugPods = [
 ] satisfies T.DebugPod[];
 
 export const toolboxRequest = {
+  "access": "readNamespace",
+  "claude": true,
+  "claudeMode": "acceptEdits",
   "context": "default",
   "image": "ubuntu:24.04",
   "minutes": 60,

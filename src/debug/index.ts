@@ -75,7 +75,7 @@ export function register(): void {
   refine("debug", {
     summary: "Attach a debug container with tools to a running pod, or debug a sleeping copy",
     help: {
-      answers: "`B` adds an ephemeral container (busybox or netshoot) that shares the target container's processes and opens a shell in it. `:debug copy` makes a sleeping copy of the pod instead, for a container that crashes before you can look. `:toolbox` starts a pod of its own from a distro image (Ubuntu, Debian, Alpine, Fedora) with zsh, Oh My Zsh and the usual network and database tools, and opens a shell in it.",
+      answers: "`B` adds an ephemeral container (busybox or netshoot) that shares the target container's processes and opens a shell in it. `:debug copy` makes a sleeping copy of the pod instead, for a container that crashes before you can look. `:toolbox` starts a pod of its own from a distro image (Ubuntu, Debian, Alpine, Fedora) with zsh, Oh My Zsh, the usual network and database tools and optionally Claude Code and kubectl with chosen cluster access, and opens a shell in it.",
       notFor: "Changing the running workload: the copy has no labels, so no Service or ReplicaSet uses it.",
       safety: "A cluster write (tier 2 on protected contexts, refused read-only). Ephemeral containers cannot be removed until the pod goes; copies and toolboxes are deleted from Activity → Debug pods or at the end of their lifetime.",
       example: "`B` on a `web` pod in kns-spike, pick netshoot, then `ps` shows nginx.",

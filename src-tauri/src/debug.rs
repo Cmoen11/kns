@@ -28,7 +28,8 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use crate::{
     ctxflags,
     ipc::{
-        BackendError, DebugPod, DebugPodKind, DebugRequest, Gvr, Json, ObjRef, Result, SnippetOutput, SnippetRunRequest, ToolboxRequest,
+        BackendError, ClaudeMode, DebugPod, DebugPodKind, DebugRequest, Gvr, Json, ObjRef, Result, SnippetOutput, SnippetRunRequest,
+        ToolboxAccess, ToolboxRequest,
     },
     redact::{MAX_LINE, Redactor, clean_untrusted},
     session::{JSON, api_path, timed, with_query},
@@ -340,6 +341,9 @@ pub async fn debug_copy(state: &AppState, obj: &ObjRef, image: Option<&str>, tar
 
 pub async fn debug_pods_list(state: &AppState, context: &str) -> Result<Vec<DebugPod>> {
     let session = state.session(context).await?;
+    if !ctxflags::effective(state, context).map(|f| f.read_only).unwrap_or(true) {
+        sweep_cluster_bindings(&session, None).await;
+    }
     let uri = with_query(&api_path(&pods_gvr(), None, None), &[("labelSelector", &format!("{DEBUG_LABEL}=true"))]);
     let mut out: Vec<DebugPod> = match session.get(&uri).await {
         Ok(list) => list["items"]
@@ -386,6 +390,11 @@ pub async fn debug_pod_delete(state: &AppState, obj: &ObjRef) -> Result<()> {
         return Err(BackendError::invalid(format!("{} is not a kns debug copy (no {DEBUG_LABEL}=true label)", obj.name)));
     }
     session.send(Method::DELETE, &path, Some(JSON), None).await?;
+    if pod["metadata"]["labels"][TOOLBOX_LABEL].as_str() == Some("true")
+        && let Some(ns) = obj.ns()
+    {
+        sweep_cluster_bindings(&session, Some((ns, &obj.name))).await;
+    }
     Ok(())
 }
 
@@ -401,8 +410,9 @@ pub const MAX_TOOLBOX_MINUTES: u32 = 24 * 60;
 const WAIT_TOOLBOX: Duration = Duration::from_secs(180);
 
 /// The container's command when something is to be installed: writes the shell launcher, installs
-/// zsh (with Oh My Zsh, two plugins and the `kns` theme) and the common tools with the image's
-/// package manager, marks the setup done and sleeps. Arguments: seconds, zsh (0/1), tools (0/1).
+/// zsh (with Oh My Zsh, two plugins and the `kns` theme), the common tools, kubectl and Claude Code
+/// (with its settings and a CLAUDE.md about the pod), marks the setup done and sleeps.
+/// Arguments: seconds, zsh, tools, claude, kubectl (each 0/1); the rest comes from `KNS_*` env.
 pub const TOOLBOX_SETUP: &str = include_str!("toolbox-setup.sh");
 
 /// A DNS label (namespace) or subdomain (node name).
@@ -414,12 +424,29 @@ fn dns_name(s: &str, max: usize, dots: bool) -> bool {
         && s.ends_with(|c: char| c.is_ascii_alphanumeric())
 }
 
-/// The pod `toolbox_create` creates. Pure.
-///
-/// No service account token, no Service links, no privilege escalation, the runtime's seccomp
-/// profile; it runs as the image's user (root in most distro images, so a package manager works).
-/// `restartPolicy: Never` and `activeDeadlineSeconds` end it after its lifetime at the latest.
-pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
+pub const TOOLBOX_POD_LABEL: &str = "kns.dev/toolbox-pod";
+pub const TOOLBOX_NS_LABEL: &str = "kns.dev/toolbox-namespace";
+const MERGE_PATCH: &str = "application/merge-patch+json";
+
+fn access_name(a: ToolboxAccess) -> &'static str {
+    match a {
+        ToolboxAccess::None => "none",
+        ToolboxAccess::ReadNamespace => "readNamespace",
+        ToolboxAccess::ReadCluster => "readCluster",
+        ToolboxAccess::WriteNamespace => "writeNamespace",
+    }
+}
+
+fn mode_name(m: ClaudeMode) -> &'static str {
+    match m {
+        ClaudeMode::Default => "default",
+        ClaudeMode::AcceptEdits => "acceptEdits",
+        ClaudeMode::BypassPermissions => "bypassPermissions",
+    }
+}
+
+/// Checks a request before anything is created. Pure.
+pub fn check_toolbox(req: &ToolboxRequest) -> Result<()> {
     check_image(&req.image)?;
     if !dns_name(&req.namespace, 63, false) {
         return Err(BackendError::invalid("not a namespace name"));
@@ -427,17 +454,107 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
     if req.minutes == 0 || req.minutes > MAX_TOOLBOX_MINUTES {
         return Err(BackendError::invalid(format!("lifetime: 1 to {MAX_TOOLBOX_MINUTES} minutes")));
     }
-    let node = req.node.as_deref().map(str::trim).filter(|n| !n.is_empty());
-    if let Some(n) = node
+    if let Some(n) = req.node.as_deref().map(str::trim).filter(|n| !n.is_empty())
         && !dns_name(n, 253, true)
     {
         return Err(BackendError::invalid("not a node name"));
     }
+    if req.claude && req.claude_mode == ClaudeMode::BypassPermissions && req.access == ToolboxAccess::WriteNamespace {
+        return Err(BackendError::invalid("Claude Code without permission prompts only with no or read access to the cluster"));
+    }
+    Ok(())
+}
+
+/// The ServiceAccount and bindings a toolbox with cluster access gets, as (gvr, namespace, object).
+/// Namespaced ones are made dependents of the pod after it exists; the ClusterRoleBinding cannot
+/// be (a cluster-scoped object has no namespaced owner), so kns deletes it. Pure.
+///
+/// Reading is the built-in `view` ClusterRole: every namespaced object but Secrets (and RBAC).
+/// Writing adds a Role for the usual workload objects, never Secrets or RBAC; a pod it creates can
+/// still mount a Secret of the namespace, which the docs and the CLAUDE.md say.
+pub fn toolbox_rbac(name: &str, ns: &str, access: ToolboxAccess) -> Vec<(Gvr, Option<String>, Json)> {
+    if access == ToolboxAccess::None {
+        return Vec::new();
+    }
+    let labels = json!({
+        TOOLBOX_LABEL: "true",
+        TOOLBOX_POD_LABEL: name,
+        TOOLBOX_NS_LABEL: ns,
+        "app.kubernetes.io/managed-by": "kns",
+    });
+    let meta = |n: &str, namespaced: bool| {
+        let mut m = json!({ "name": n, "labels": labels });
+        if namespaced {
+            m["namespace"] = json!(ns);
+        }
+        m
+    };
+    let subject = json!([{ "kind": "ServiceAccount", "name": name, "namespace": ns }]);
+    let role_ref = |kind: &str, role: &str| json!({ "apiGroup": "rbac.authorization.k8s.io", "kind": kind, "name": role });
+    let rbac = |resource: &str| Gvr::new("rbac.authorization.k8s.io", "v1", resource);
+    let mut out = vec![(
+        Gvr::new("", "v1", "serviceaccounts"),
+        Some(ns.to_string()),
+        json!({ "apiVersion": "v1", "kind": "ServiceAccount", "metadata": meta(name, true), "automountServiceAccountToken": true }),
+    )];
+    if access == ToolboxAccess::ReadCluster {
+        let crb = format!("{name}-{ns}");
+        let crb: String = crb.chars().take(253).collect();
+        out.push((
+            rbac("clusterrolebindings"),
+            None,
+            json!({ "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding", "metadata": meta(&crb, false), "roleRef": role_ref("ClusterRole", "view"), "subjects": subject }),
+        ));
+        return out;
+    }
+    out.push((
+        rbac("rolebindings"),
+        Some(ns.to_string()),
+        json!({ "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": meta(&format!("{name}-view"), true), "roleRef": role_ref("ClusterRole", "view"), "subjects": subject }),
+    ));
+    if access == ToolboxAccess::WriteNamespace {
+        let all = json!(["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]);
+        let rules = json!([
+            { "apiGroups": [""], "resources": ["pods", "services", "endpoints", "configmaps", "persistentvolumeclaims", "events"], "verbs": all },
+            { "apiGroups": [""], "resources": ["pods/log"], "verbs": ["get", "list", "watch"] },
+            { "apiGroups": [""], "resources": ["pods/exec", "pods/portforward", "pods/attach"], "verbs": ["get", "create"] },
+            { "apiGroups": ["apps"], "resources": ["deployments", "statefulsets", "daemonsets", "replicasets", "deployments/scale", "statefulsets/scale", "replicasets/scale"], "verbs": all },
+            { "apiGroups": ["batch"], "resources": ["jobs", "cronjobs"], "verbs": all },
+            { "apiGroups": ["networking.k8s.io"], "resources": ["ingresses", "networkpolicies"], "verbs": all },
+            { "apiGroups": ["autoscaling"], "resources": ["horizontalpodautoscalers"], "verbs": all },
+            { "apiGroups": ["policy"], "resources": ["poddisruptionbudgets"], "verbs": all },
+        ]);
+        let role = format!("{name}-write");
+        out.push((
+            rbac("roles"),
+            Some(ns.to_string()),
+            json!({ "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": meta(&role, true), "rules": rules }),
+        ));
+        out.push((
+            rbac("rolebindings"),
+            Some(ns.to_string()),
+            json!({ "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": meta(&role, true), "roleRef": role_ref("Role", &role), "subjects": subject }),
+        ));
+    }
+    out
+}
+
+/// The pod `toolbox_create` creates. Pure.
+///
+/// No Service links, no privilege escalation, the runtime's seccomp profile; a service account
+/// token only with cluster access (its own ServiceAccount, see `toolbox_rbac`). It runs as the
+/// image's user (root in most distro images, so a package manager works). `restartPolicy: Never`
+/// and `activeDeadlineSeconds` end it after its lifetime at the latest. `expires` (RFC3339) and
+/// the context name are for the CLAUDE.md.
+pub fn toolbox_pod(name: &str, req: &ToolboxRequest, expires: &str) -> Result<Json> {
+    check_toolbox(req)?;
+    let node = req.node.as_deref().map(str::trim).filter(|n| !n.is_empty());
     let seconds = u64::from(req.minutes) * 60;
-    let setup = req.zsh || req.tools;
+    let api = req.access != ToolboxAccess::None;
+    let setup = req.zsh || req.tools || req.claude || api;
     let flag = |on: bool| if on { "1" } else { "0" };
     let command = if setup {
-        json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", seconds.to_string(), flag(req.zsh), flag(req.tools)])
+        json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", seconds.to_string(), flag(req.zsh), flag(req.tools), flag(req.claude), flag(api)])
     } else {
         json!(["sleep", seconds.to_string()])
     };
@@ -450,6 +567,12 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
         "env": [
             { "name": "KNS_TOOLBOX", "value": "1" },
             { "name": "KNS_NAMESPACE", "valueFrom": { "fieldRef": { "fieldPath": "metadata.namespace" } } },
+            { "name": "KNS_POD", "valueFrom": { "fieldRef": { "fieldPath": "metadata.name" } } },
+            { "name": "KNS_CONTEXT", "value": cleaned(&req.context) },
+            { "name": "KNS_IMAGE", "value": req.image },
+            { "name": "KNS_EXPIRES", "value": expires },
+            { "name": "KNS_ACCESS", "value": access_name(req.access) },
+            { "name": "KNS_CLAUDE_MODE", "value": mode_name(req.claude_mode) },
         ],
         "resources": {
             "requests": { "cpu": "50m", "memory": "128Mi" },
@@ -458,6 +581,12 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
         },
         "securityContext": { "allowPrivilegeEscalation": false },
     });
+    if req.claude && req.claude_mode == ClaudeMode::BypassPermissions
+        && let Some(env) = container["env"].as_array_mut()
+    {
+        // Claude Code refuses to skip permission prompts as root outside a sandbox; this pod is one
+        env.push(json!({ "name": "IS_SANDBOX", "value": "1" }));
+    }
     if setup {
         container["volumeMounts"] = json!([{ "name": "kns", "mountPath": TOOLBOX_DIR }]);
     }
@@ -465,7 +594,7 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
         "containers": [container],
         "restartPolicy": "Never",
         "activeDeadlineSeconds": seconds,
-        "automountServiceAccountToken": false,
+        "automountServiceAccountToken": api,
         "enableServiceLinks": false,
         "terminationGracePeriodSeconds": 1,
         "securityContext": { "seccompProfile": { "type": "RuntimeDefault" } },
@@ -475,6 +604,9 @@ pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
     }
     if let Some(n) = node {
         spec["nodeName"] = json!(n);
+    }
+    if api {
+        spec["serviceAccountName"] = json!(name);
     }
     Ok(json!({
         "apiVersion": "v1",
@@ -518,17 +650,85 @@ fn pending_reason(pod: &Json) -> String {
         .unwrap_or_default()
 }
 
+/// Deletes what `toolbox_rbac` made for a pod (best effort: on a failed start).
+async fn delete_rbac(session: &crate::session::Session, made: &[(Gvr, Option<String>, String)]) {
+    for (gvr, ns, n) in made.iter().rev() {
+        let _ = session.send(Method::DELETE, &api_path(gvr, ns.as_deref(), Some(n)), Some(JSON), None).await;
+    }
+}
+
+/// ClusterRoleBindings of toolboxes whose pod is gone or has ended (cluster-scoped, so the
+/// garbage collector does not take them with the pod). Best effort: listing may be forbidden.
+async fn sweep_cluster_bindings(session: &crate::session::Session, only_pod: Option<(&str, &str)>) {
+    let gvr = Gvr::new("rbac.authorization.k8s.io", "v1", "clusterrolebindings");
+    let selector = match only_pod {
+        Some((ns, pod)) => format!("{TOOLBOX_LABEL}=true,{TOOLBOX_POD_LABEL}={pod},{TOOLBOX_NS_LABEL}={ns}"),
+        None => format!("{TOOLBOX_LABEL}=true"),
+    };
+    let Ok(list) = session.get(&with_query(&api_path(&gvr, None, None), &[("labelSelector", &selector)])).await else { return };
+    for crb in list["items"].as_array().into_iter().flatten() {
+        let (Some(name), Some(pod), Some(ns)) = (
+            crb["metadata"]["name"].as_str(),
+            crb["metadata"]["labels"][TOOLBOX_POD_LABEL].as_str(),
+            crb["metadata"]["labels"][TOOLBOX_NS_LABEL].as_str(),
+        ) else {
+            continue;
+        };
+        let stale = only_pod.is_some()
+            || match session.get(&api_path(&pods_gvr(), Some(ns), Some(pod))).await {
+                Ok(p) => matches!(p["status"]["phase"].as_str(), Some("Succeeded" | "Failed")) || !p["metadata"]["deletionTimestamp"].is_null(),
+                Err(e) => e.code == 404,
+            };
+        if stale {
+            let _ = session.send(Method::DELETE, &api_path(&gvr, None, Some(name)), Some(JSON), None).await;
+        }
+    }
+}
+
 pub async fn toolbox_create(state: &AppState, req: &ToolboxRequest) -> Result<DebugPod> {
     deny_read_only(state, &req.context)?;
+    check_toolbox(req)?;
+    if matches!(req.access, ToolboxAccess::ReadCluster | ToolboxAccess::WriteNamespace) && ctxflags::effective(state, &req.context)?.protected {
+        return Err(BackendError::new(0, "Protected", format!("{} is protected: a toolbox there may only read its namespace", req.context)));
+    }
     let name = format!("{TOOLBOX_PREFIX}{}", suffix());
-    let pod = toolbox_pod(&name, req)?;
+    let expires = jiff::Timestamp::now()
+        .checked_add(jiff::SignedDuration::from_secs(i64::from(req.minutes) * 60))
+        .map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_default();
+    let pod = toolbox_pod(&name, req, &expires)?;
     let session = state.session(&req.context).await?;
+
+    // the ServiceAccount must exist before the pod that names it
+    let mut made: Vec<(Gvr, Option<String>, String)> = Vec::new();
+    for (gvr, ns, obj) in toolbox_rbac(&name, &req.namespace, req.access) {
+        let n = obj["metadata"]["name"].as_str().unwrap_or_default().to_string();
+        if let Err(e) = session.send_json(Method::POST, &api_path(&gvr, ns.as_deref(), None), JSON, &obj).await {
+            delete_rbac(&session, &made).await;
+            return Err(BackendError::new(e.code, "ToolboxFailed", format!("{} {n}: {}", gvr.resource, e.message)));
+        }
+        made.push((gvr, ns, n));
+    }
     let gvr = pods_gvr();
-    session.send_json(Method::POST, &api_path(&gvr, Some(&req.namespace), None), JSON, &pod).await?;
+    let created = match session.send_json(Method::POST, &api_path(&gvr, Some(&req.namespace), None), JSON, &pod).await {
+        Ok(p) => p,
+        Err(e) => {
+            delete_rbac(&session, &made).await;
+            return Err(e);
+        }
+    };
+    // the namespaced RBAC objects go with the pod
+    if let Some(uid) = created["metadata"]["uid"].as_str() {
+        let owner = json!({ "metadata": { "ownerReferences": [{ "apiVersion": "v1", "kind": "Pod", "name": name, "uid": uid }] } });
+        for (g, ns, n) in made.iter().filter(|(_, ns, _)| ns.is_some()) {
+            let _ = session.send_json(Method::PATCH, &api_path(g, ns.as_deref(), Some(n)), MERGE_PATCH, &owner).await;
+        }
+    }
     let path = api_path(&gvr, Some(&req.namespace), Some(&name));
     let fail = |message: String| async {
         // a pod that cannot run is of no use: do not leave it behind
         let _ = session.send(Method::DELETE, &path, Some(JSON), None).await;
+        delete_rbac(&session, &made).await;
         Err(BackendError::new(0, "ToolboxFailed", message))
     };
     let started = Instant::now();
@@ -760,12 +960,23 @@ mod tests {
     }
 
     fn toolbox_req(zsh: bool) -> ToolboxRequest {
-        ToolboxRequest { context: "c".into(), namespace: "team-a".into(), image: "ubuntu:24.04".into(), minutes: 60, zsh, tools: zsh, node: None }
+        ToolboxRequest {
+            context: "c".into(),
+            namespace: "team-a".into(),
+            image: "ubuntu:24.04".into(),
+            minutes: 60,
+            zsh,
+            tools: zsh,
+            claude: false,
+            claude_mode: ClaudeMode::Default,
+            access: ToolboxAccess::None,
+            node: None,
+        }
     }
 
     #[test]
     fn toolbox_pod_is_listed_and_contained() {
-        let pod = toolbox_pod("kns-toolbox-abcde", &toolbox_req(false)).expect("pod");
+        let pod = toolbox_pod("kns-toolbox-abcde", &toolbox_req(false), "2026-12-16 10:00 UTC").expect("pod");
         assert_eq!(pod["metadata"]["labels"][DEBUG_LABEL], "true");
         assert_eq!(pod["metadata"]["labels"][TOOLBOX_LABEL], "true");
         assert_eq!(pod["metadata"]["namespace"], "team-a");
@@ -789,9 +1000,9 @@ mod tests {
         let mut req = toolbox_req(true);
         req.node = Some("node-1.example".into());
         req.minutes = 240;
-        let pod = toolbox_pod("kns-toolbox-abcde", &req).expect("pod");
+        let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
         let c = &pod["spec"]["containers"][0];
-        assert_eq!(c["command"], json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", "14400", "1", "1"]));
+        assert_eq!(c["command"], json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", "14400", "1", "1", "0", "0"]));
         assert_eq!(c["env"][1]["valueFrom"]["fieldRef"]["fieldPath"], "metadata.namespace");
         assert_eq!(c["volumeMounts"][0]["mountPath"], TOOLBOX_DIR);
         assert_eq!(pod["spec"]["volumes"][0]["emptyDir"], json!({}));
@@ -799,7 +1010,7 @@ mod tests {
         assert!(TOOLBOX_SETUP.contains("touch /kns/ready") && TOOLBOX_SETUP.ends_with("exec sleep \"$1\"\n"));
         // tools without zsh still run the setup
         req.zsh = false;
-        let pod = toolbox_pod("kns-toolbox-abcde", &req).expect("pod");
+        let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
         assert_eq!(pod["spec"]["containers"][0]["command"][6], "1");
         assert_eq!(pod["spec"]["containers"][0]["command"][5], "0");
     }
@@ -809,7 +1020,7 @@ mod tests {
         let bad = |f: fn(&mut ToolboxRequest)| {
             let mut r = toolbox_req(false);
             f(&mut r);
-            toolbox_pod("x", &r).is_err()
+            toolbox_pod("x", &r, "x").is_err()
         };
         assert!(bad(|r| r.image = "a b".into()));
         assert!(bad(|r| r.namespace = "Team".into()));
@@ -817,7 +1028,57 @@ mod tests {
         assert!(bad(|r| r.minutes = 0));
         assert!(bad(|r| r.minutes = MAX_TOOLBOX_MINUTES + 1));
         assert!(bad(|r| r.node = Some("no de".into())));
+        assert!(bad(|r| {
+            r.claude = true;
+            r.claude_mode = ClaudeMode::BypassPermissions;
+            r.access = ToolboxAccess::WriteNamespace;
+        }));
         assert!(!bad(|r| r.node = Some("  ".into())));
+    }
+
+    #[test]
+    fn toolbox_with_claude_and_access() {
+        let mut req = toolbox_req(false);
+        req.claude = true;
+        req.claude_mode = ClaudeMode::BypassPermissions;
+        req.access = ToolboxAccess::ReadNamespace;
+        let pod = toolbox_pod("kns-toolbox-abcde", &req, "2026-12-16 10:00 UTC").expect("pod");
+        let spec = &pod["spec"];
+        assert_eq!(spec["serviceAccountName"], "kns-toolbox-abcde");
+        assert_eq!(spec["automountServiceAccountToken"], true);
+        let c = &spec["containers"][0];
+        assert_eq!(c["command"].as_array().unwrap()[5..], [json!("0"), json!("0"), json!("1"), json!("1")]);
+        let env = c["env"].as_array().unwrap();
+        let var = |n: &str| env.iter().find(|e| e["name"] == n).map(|e| e["value"].clone());
+        assert_eq!(var("KNS_ACCESS"), Some(json!("readNamespace")));
+        assert_eq!(var("KNS_CLAUDE_MODE"), Some(json!("bypassPermissions")));
+        assert_eq!(var("KNS_EXPIRES"), Some(json!("2026-12-16 10:00 UTC")));
+        assert_eq!(var("IS_SANDBOX"), Some(json!("1")));
+        // no access: no token, no account
+        req.access = ToolboxAccess::None;
+        let pod = toolbox_pod("kns-toolbox-abcde", &req, "x").expect("pod");
+        assert_eq!(pod["spec"]["automountServiceAccountToken"], false);
+        assert!(pod["spec"].get("serviceAccountName").is_none());
+    }
+
+    #[test]
+    fn toolbox_rbac_per_access() {
+        let kinds = |a| toolbox_rbac("kns-toolbox-abcde", "shop", a).iter().map(|(_, _, o)| o["kind"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert!(kinds(ToolboxAccess::None).is_empty());
+        assert_eq!(kinds(ToolboxAccess::ReadNamespace), ["ServiceAccount", "RoleBinding"]);
+        assert_eq!(kinds(ToolboxAccess::ReadCluster), ["ServiceAccount", "ClusterRoleBinding"]);
+        assert_eq!(kinds(ToolboxAccess::WriteNamespace), ["ServiceAccount", "RoleBinding", "Role", "RoleBinding"]);
+        let read = toolbox_rbac("kns-toolbox-abcde", "shop", ToolboxAccess::ReadCluster);
+        let crb = &read[1].2;
+        assert_eq!(crb["roleRef"]["name"], "view");
+        assert_eq!(crb["metadata"]["name"], "kns-toolbox-abcde-shop");
+        assert_eq!(crb["metadata"]["labels"][TOOLBOX_POD_LABEL], "kns-toolbox-abcde");
+        assert_eq!(crb["subjects"][0]["namespace"], "shop");
+        assert!(read[1].1.is_none(), "cluster-scoped");
+        let write = toolbox_rbac("kns-toolbox-abcde", "shop", ToolboxAccess::WriteNamespace);
+        let rules = write[2].2["rules"].to_string();
+        assert!(!rules.contains("secrets") && !rules.contains("rbac") && !rules.contains("serviceaccounts"), "{rules}");
+        assert_eq!(write[3].2["roleRef"]["kind"], "Role");
     }
 
     #[test]

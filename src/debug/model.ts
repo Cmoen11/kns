@@ -1,6 +1,6 @@
 // Pure logic of feature F (docs/plan-features.md §3 F): image references, shell quoting, the
 // kubectl template map, the mirrord command and snippet matching. No stores, no DOM.
-import type { Gvr } from "../ipc/types";
+import type { ClaudeMode, Gvr, ToolboxAccess } from "../ipc/types";
 import type { ObjectRef, ViewState } from "../types";
 
 // ── images ─────────────────────────────────────────────────────────────────
@@ -364,6 +364,23 @@ export const TOOLBOX_LIFETIMES: readonly { minutes: number; label: string }[] = 
   { minutes: 240, label: "4 hours" },
   { minutes: 480, label: "8 hours" },
 ];
+
+/** Cluster access choices of a toolbox; the last two are not offered in a protected context. */
+export const TOOLBOX_ACCESS: readonly { value: ToolboxAccess; label: string; protectedOk: boolean }[] = [
+  { value: "none", label: "None: no token in the pod", protectedOk: true },
+  { value: "readNamespace", label: "Read this namespace (view, no Secrets)", protectedOk: true },
+  { value: "readCluster", label: "Read every namespace (view, no Secrets)", protectedOk: false },
+  { value: "writeNamespace", label: "Read and write this namespace (no Secrets)", protectedOk: false },
+];
+
+export const CLAUDE_MODES: readonly { value: ClaudeMode; label: string }[] = [
+  { value: "default", label: "Ask before commands and edits (default)" },
+  { value: "acceptEdits", label: "Accept file edits, ask before commands" },
+  { value: "bypassPermissions", label: "No prompts (bypassPermissions)" },
+];
+
+/** Bypass mode is refused with write access (in Rust too). */
+export const claudeModeAllowed = (mode: ClaudeMode, access: ToolboxAccess): boolean => !(mode === "bypassPermissions" && access === "writeNamespace");
 
 const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const DNS_SUBDOMAIN = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;

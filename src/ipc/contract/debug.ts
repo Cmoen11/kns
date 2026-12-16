@@ -25,6 +25,16 @@ export interface DebugPod {
   createdAt: string;
 }
 
+/**
+ * What a toolbox pod may do with the Kubernetes API, through a ServiceAccount kns creates for it.
+ * Reading is the built-in `view` ClusterRole (never Secrets); `writeNamespace` adds writes to
+ * workloads, pods, Services, ConfigMaps … in the namespace (no Secrets directly).
+ */
+export type ToolboxAccess = "none" | "readNamespace" | "readCluster" | "writeNamespace";
+
+/** Claude Code's `permissions.defaultMode` in the toolbox. */
+export type ClaudeMode = "default" | "acceptEdits" | "bypassPermissions";
+
 /** A standalone shell pod from a distro image (`:toolbox`). */
 export interface ToolboxRequest {
   context: string;
@@ -37,6 +47,10 @@ export interface ToolboxRequest {
   zsh: boolean;
   /** install the common tools (curl, dig, ping, nc, tcpdump, jq, psql, ...) */
   tools: boolean;
+  /** install Claude Code (it logs in inside the pod) with a CLAUDE.md about the pod */
+  claude: boolean;
+  claudeMode: ClaudeMode;
+  access: ToolboxAccess;
   /** pin it to a node */
   node?: string;
 }

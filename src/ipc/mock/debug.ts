@@ -57,6 +57,10 @@ export const debugMock: DebugBackend = {
     const ro = readOnly(req.context);
     if (ro) return ro;
     if (!req.image.trim() || /\s/.test(req.image)) return fail("Invalid", "not an image reference");
+    if (req.claude && req.claudeMode === "bypassPermissions" && req.access === "writeNamespace")
+      return fail("Invalid", "Claude Code without permission prompts only with no or read access to the cluster");
+    if (mockContextFlags(req.context).protected && (req.access === "readCluster" || req.access === "writeNamespace"))
+      return fail("Protected", `${req.context} is protected: a toolbox there may only read its namespace`);
     if (req.image.startsWith("nope")) return delay(null, 1500).then(() => fail("ToolboxFailed", `kns-toolbox-${suffix()}: ImagePullBackOff: ${req.image} not found. The pod was deleted.`));
     const pod: DebugPod = { context: req.context, namespace: req.namespace, name: `kns-toolbox-${suffix()}`, source: req.image, kind: "toolbox", container: "toolbox", createdAt: nowIso() };
     pods.push(pod);

@@ -5,7 +5,7 @@ import type { TableView } from "../types";
 import {
   BUILT_IN_SNIPPETS, commandLine, findSnippet, floatingTag, fullImage, KUBECTL_TEMPLATES, kubectlFor, kubectlForView, mirrordCommand,
   NO_KUBECTL, parseSnippetArgs, resourceArg, runSummary, sanitizeTools, shq, snippetFits, snippetsFor, toolboxImageArg, validImage,
-  validNamespace, validNodeName, type KubeTarget,
+  validNamespace, validNodeName, claudeModeAllowed, TOOLBOX_ACCESS, type KubeTarget,
 } from "./model";
 
 const g = (resource: string, group = "", version = "v1"): Gvr => ({ group, version, resource });
@@ -209,5 +209,17 @@ describe("toolbox", () => {
     expect(validNodeName("")).toBe(true);
     expect(validNodeName("ip-10-0-1-2.eu-west-1.compute.internal")).toBe(true);
     expect(validNodeName("no de")).toBe(false);
+  });
+});
+
+describe("toolbox access and Claude mode", () => {
+  it("never pairs bypass mode with write access", () => {
+    expect(claudeModeAllowed("bypassPermissions", "writeNamespace")).toBe(false);
+    expect(claudeModeAllowed("bypassPermissions", "readCluster")).toBe(true);
+    expect(claudeModeAllowed("acceptEdits", "writeNamespace")).toBe(true);
+  });
+
+  it("offers only namespace reads in a protected context", () => {
+    expect(TOOLBOX_ACCESS.filter((a) => a.protectedOk).map((a) => a.value)).toEqual(["none", "readNamespace"]);
   });
 });

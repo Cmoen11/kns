@@ -359,11 +359,21 @@ export async function toolboxFlow(args: readonly string[], newPane: "right" | "d
   const ref: ObjRef = { ...placeholder, namespace: choice.namespace };
   const targets = targetsFor(ref);
   // the dialog is the confirmation on an ordinary context; a protected one asks for the typed name
+  // the dialog is the confirmation for a pod without cluster access; reading cluster-wide asks
+  // again, writing asks for the typed name
+  const grant =
+    choice.access === "writeNamespace"
+      ? ` It may write in ${choice.namespace} (no Secrets).`
+      : choice.access === "readCluster"
+        ? " It may read every namespace (no Secrets)."
+        : choice.access === "readNamespace"
+          ? ` It may read ${choice.namespace} (no Secrets).`
+          : "";
   const ok = await confirmWrite(targets, {
     verb: "create",
-    tier: 0,
+    tier: choice.access === "writeNamespace" ? 2 : choice.access === "readCluster" ? 1 : 0,
     confirmLabel: "Create toolbox",
-    body: `Creates a toolbox pod (${choice.image}) in ${choice.namespace}, deleted after ${choice.minutes / 60} h at the latest.`,
+    body: `Creates a toolbox pod (${choice.image}) in ${choice.namespace}, deleted after ${choice.minutes / 60} h at the latest.${grant}${choice.claude ? " With Claude Code." : ""}`,
   });
   if (!ok) return;
   noteImage(choice.image);
