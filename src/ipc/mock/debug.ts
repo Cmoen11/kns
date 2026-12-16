@@ -52,11 +52,21 @@ export const debugMock: DebugBackend = {
     pods.push(pod);
     return delay(pod, 400);
   },
+  toolboxCreate: (req) => {
+    if (req.context === "staging") return fail("Forbidden", `pods is forbidden for user dev in ${req.namespace}`, 403);
+    const ro = readOnly(req.context);
+    if (ro) return ro;
+    if (!req.image.trim() || /\s/.test(req.image)) return fail("Invalid", "not an image reference");
+    if (req.image.startsWith("nope")) return delay(null, 1500).then(() => fail("ToolboxFailed", `kns-toolbox-${suffix()}: ImagePullBackOff: ${req.image} not found. The pod was deleted.`));
+    const pod: DebugPod = { context: req.context, namespace: req.namespace, name: `kns-toolbox-${suffix()}`, source: req.image, kind: "toolbox", container: "toolbox", createdAt: nowIso() };
+    pods.push(pod);
+    return delay(pod, 1200);
+  },
   debugPodsList: (context) => delay(pods.filter((p) => p.context === context)),
   debugPodDelete: (ref) => {
     const ro = readOnly(ref.context);
     if (ro) return ro;
-    const i = pods.findIndex((p) => p.kind === "copy" && p.context === ref.context && p.namespace === ref.namespace && p.name === ref.name);
+    const i = pods.findIndex((p) => p.kind !== "ephemeral" && p.context === ref.context && p.namespace === ref.namespace && p.name === ref.name);
     if (i < 0) return fail("Invalid", `${ref.name} is not a kns debug copy (no kns.dev/debug=true label)`);
     pods.splice(i, 1);
     return delay(undefined, 200);

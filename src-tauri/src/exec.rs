@@ -40,7 +40,9 @@ const MAX_STDIN_QUEUE: usize = 1024 * 1024;
 /// Ctrl-C, Ctrl-D: ends the foreground job, then the shell.
 const HANG_UP: &[u8] = b"\x03\x04";
 const HANG_UP_PAUSE: Duration = Duration::from_millis(200);
-const SHELL: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
+/// A kns toolbox pod brings its own launcher (it waits for the zsh setup, then picks zsh).
+const SHELL: &str =
+    "[ -n \"${KNS_TOOLBOX:-}\" ] && [ -x /kns/shell ] && exec /kns/shell; command -v bash >/dev/null 2>&1 && exec bash || exec sh";
 
 /// Input side of a running session.
 pub struct ExecHandle {

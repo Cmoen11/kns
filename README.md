@@ -30,7 +30,7 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 - `H` timeline of events, restarts and rollouts; `:journal on` keeps events past the API server's TTL; `:trap` saves a redacted incident bundle when a pod dies.
 - `:reach web:80` checks Service, endpoints, ports, NetworkPolicies and DNS, then optionally probes from inside the pod; `:relations` shows owners up to the Flux source, traffic and what an object uses.
 - `D` diffs two marked rows; `:diff prev` and `:diff applied`; `O` field owners and `:drift` in YAML (fields a Flux reconcile will fight over).
-- `B` debug container, `:x` exec snippets, `:kubectl` copies the equivalent kubectl command.
+- `B` debug container, `:toolbox` a shell in a pod of its own from a distro image (Ubuntu, Debian, Alpine, Fedora, netshoot) with zsh and Oh My Zsh, `:x` exec snippets, `:kubectl` copies the equivalent kubectl command.
 - Flux: `R` reconcile, `T` suspend/resume, `Mod+Shift+R` reconcile with source.
 - HTTP routes: `:routes` draws every way in over HTTP and gRPC as host and path → Ingress, Gateway API HTTPRoute or GRPCRoute → Service and port → pods, with canary splits, redirects, and a red cross where a request stops (missing Service, wrong port, no ready pods).
 - Pod traffic: `:traffic` on a pod or deployment shows who it talks to, in and out (Services, pods by workload, nodes, external addresses) and what it listens on, from its socket table read every few seconds.

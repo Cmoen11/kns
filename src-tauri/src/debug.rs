@@ -5,6 +5,9 @@
 //!   it goes away with the pod.
 //! - `debug_copy`: a sleeping copy of a pod (every label dropped, probes removed, `restartPolicy:
 //!   Never`, 1 h `activeDeadlineSeconds`), labelled `kns.dev/debug=true`.
+//! - `toolbox_create`: a standalone pod (`kns-toolbox-xxxxx`) from a distro image that sleeps for
+//!   its lifetime, optionally installing zsh and Oh My Zsh first; also labelled `kns.dev/debug=true`
+//!   so it is listed, opened and deleted like a copy.
 //! - `snippet_run`: one `sh -c` exec without a TTY; the output is cleaned and redacted here, so
 //!   the webview never sees a secret value a snippet like `env | sort` prints.
 //!
@@ -24,7 +27,9 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::{
     ctxflags,
-    ipc::{BackendError, DebugPod, DebugPodKind, DebugRequest, Gvr, Json, ObjRef, Result, SnippetOutput, SnippetRunRequest},
+    ipc::{
+        BackendError, DebugPod, DebugPodKind, DebugRequest, Gvr, Json, ObjRef, Result, SnippetOutput, SnippetRunRequest, ToolboxRequest,
+    },
     redact::{MAX_LINE, Redactor, clean_untrusted},
     session::{JSON, api_path, timed, with_query},
     state::{AppState, lock},
@@ -308,6 +313,7 @@ pub fn sanitize_copy(pod: &Json, name: &str, image: Option<&str>, target: Option
 fn copy_entry(context: &str, pod: &Json) -> Option<DebugPod> {
     let meta = &pod["metadata"];
     let text = |v: &Json| v.as_str().map(str::to_string);
+    let toolbox = meta["labels"][TOOLBOX_LABEL].as_str() == Some("true");
     Some(DebugPod {
         context: context.to_string(),
         namespace: text(&meta["namespace"])?,
@@ -315,7 +321,7 @@ fn copy_entry(context: &str, pod: &Json) -> Option<DebugPod> {
         source: text(&meta["annotations"][SOURCE_ANNOTATION])
             .or_else(|| text(&meta["labels"][SOURCE_LABEL]))
             .unwrap_or_default(),
-        kind: DebugPodKind::Copy,
+        kind: if toolbox { DebugPodKind::Toolbox } else { DebugPodKind::Copy },
         container: text(&meta["annotations"][CONTAINER_ANNOTATION]),
         created_at: text(&meta["creationTimestamp"]).unwrap_or_default(),
     })
@@ -381,6 +387,204 @@ pub async fn debug_pod_delete(state: &AppState, obj: &ObjRef) -> Result<()> {
     }
     session.send(Method::DELETE, &path, Some(JSON), None).await?;
     Ok(())
+}
+
+// ───────────────────────── toolbox pods ─────────────────────────
+
+pub const TOOLBOX_LABEL: &str = "kns.dev/toolbox";
+pub const TOOLBOX_PREFIX: &str = "kns-toolbox-";
+pub const TOOLBOX_CONTAINER: &str = "toolbox";
+/// Where the setup writes its log, the ready mark and the shell launcher (an emptyDir).
+pub const TOOLBOX_DIR: &str = "/kns";
+pub const MAX_TOOLBOX_MINUTES: u32 = 24 * 60;
+/// A distro image may still be pulling: longer than an ephemeral container's wait.
+const WAIT_TOOLBOX: Duration = Duration::from_secs(180);
+
+/// The container's command with `zsh`: writes the shell launcher, installs zsh and git with the
+/// image's package manager, clones Oh My Zsh, marks the setup done and sleeps for `$1` seconds.
+/// Every step may fail (no root, no egress): the launcher then falls back to bash or sh.
+pub const TOOLBOX_SETUP: &str = r#"mkdir -p /kns
+cat > /kns/shell <<'KNS'
+#!/bin/sh
+export TERM="${TERM:-xterm-256color}"
+if [ ! -e /kns/ready ]; then
+  echo "kns: installing zsh and Oh My Zsh in this pod (first start only)..."
+  tail -n +1 -f /kns/setup.log 2>/dev/null &
+  t=$!
+  while [ ! -e /kns/ready ]; do sleep 1; done
+  kill "$t" 2>/dev/null
+  echo
+fi
+if command -v zsh >/dev/null 2>&1 && [ -f "${HOME:-/root}/.zshrc" ]; then exec zsh; fi
+if command -v bash >/dev/null 2>&1; then exec bash; fi
+exec sh
+KNS
+chmod 755 /kns/shell
+(
+  if ! command -v zsh >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold zsh git ca-certificates
+    elif command -v apk >/dev/null 2>&1; then
+      apk add --no-cache zsh git ca-certificates
+    elif command -v dnf >/dev/null 2>&1; then
+      dnf install -y zsh git-core
+    elif command -v microdnf >/dev/null 2>&1; then
+      microdnf install -y zsh git-core
+    elif command -v yum >/dev/null 2>&1; then
+      yum install -y zsh git
+    elif command -v zypper >/dev/null 2>&1; then
+      zypper -n install zsh git-core
+    elif command -v pacman >/dev/null 2>&1; then
+      pacman -Sy --noconfirm zsh git
+    else
+      echo "no package manager found: zsh is not installed"
+    fi
+  fi
+  home="${HOME:-/root}"
+  if command -v zsh >/dev/null 2>&1 && [ ! -d "$home/.oh-my-zsh" ]; then
+    git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "$home/.oh-my-zsh" &&
+      { echo "zstyle ':omz:update' mode disabled"; cat "$home/.oh-my-zsh/templates/zshrc.zsh-template"; } > "$home/.zshrc"
+  fi
+) > /kns/setup.log 2>&1
+touch /kns/ready
+exec sleep "$1"
+"#;
+
+/// A DNS label (namespace) or subdomain (node name).
+fn dns_name(s: &str, max: usize, dots: bool) -> bool {
+    !s.is_empty()
+        && s.len() <= max
+        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || (dots && c == '.'))
+        && s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.ends_with(|c: char| c.is_ascii_alphanumeric())
+}
+
+/// The pod `toolbox_create` creates. Pure.
+///
+/// No service account token, no Service links, no privilege escalation, the runtime's seccomp
+/// profile; it runs as the image's user (root in most distro images, so a package manager works).
+/// `restartPolicy: Never` and `activeDeadlineSeconds` end it after its lifetime at the latest.
+pub fn toolbox_pod(name: &str, req: &ToolboxRequest) -> Result<Json> {
+    check_image(&req.image)?;
+    if !dns_name(&req.namespace, 63, false) {
+        return Err(BackendError::invalid("not a namespace name"));
+    }
+    if req.minutes == 0 || req.minutes > MAX_TOOLBOX_MINUTES {
+        return Err(BackendError::invalid(format!("lifetime: 1 to {MAX_TOOLBOX_MINUTES} minutes")));
+    }
+    let node = req.node.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    if let Some(n) = node
+        && !dns_name(n, 253, true)
+    {
+        return Err(BackendError::invalid("not a node name"));
+    }
+    let seconds = u64::from(req.minutes) * 60;
+    let command = if req.zsh {
+        json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", seconds.to_string()])
+    } else {
+        json!(["sleep", seconds.to_string()])
+    };
+    let mut container = json!({
+        "name": TOOLBOX_CONTAINER,
+        "image": req.image,
+        "command": command,
+        "stdin": true,
+        "tty": true,
+        "env": [{ "name": "KNS_TOOLBOX", "value": "1" }],
+        "resources": {
+            "requests": { "cpu": "50m", "memory": "128Mi" },
+            "limits": { "memory": "1Gi" },
+        },
+        "securityContext": { "allowPrivilegeEscalation": false },
+    });
+    if req.zsh {
+        container["volumeMounts"] = json!([{ "name": "kns", "mountPath": TOOLBOX_DIR }]);
+    }
+    let mut spec = json!({
+        "containers": [container],
+        "restartPolicy": "Never",
+        "activeDeadlineSeconds": seconds,
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "terminationGracePeriodSeconds": 1,
+        "securityContext": { "seccompProfile": { "type": "RuntimeDefault" } },
+    });
+    if req.zsh {
+        spec["volumes"] = json!([{ "name": "kns", "emptyDir": {} }]);
+    }
+    if let Some(n) = node {
+        spec["nodeName"] = json!(n);
+    }
+    Ok(json!({
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+            "name": name,
+            "namespace": req.namespace,
+            "labels": {
+                DEBUG_LABEL: "true",
+                TOOLBOX_LABEL: "true",
+                "app.kubernetes.io/managed-by": "kns",
+            },
+            "annotations": { SOURCE_ANNOTATION: req.image, CONTAINER_ANNOTATION: TOOLBOX_CONTAINER },
+        },
+        "spec": spec,
+    }))
+}
+
+/// Why a toolbox pod will not run, or None while it may still start.
+fn toolbox_failure(pod: &Json) -> Option<String> {
+    let status = &pod["status"];
+    if let Some(phase @ ("Failed" | "Succeeded")) = status["phase"].as_str() {
+        let reason = status["reason"].as_str().or(status["message"].as_str()).unwrap_or_default();
+        return Some(format!("the pod ended ({phase}{}{})", if reason.is_empty() { "" } else { ": " }, cleaned(reason)));
+    }
+    let waiting = status["containerStatuses"].as_array()?.iter().find_map(|c| c["state"]["waiting"].as_object())?;
+    let reason = waiting.get("reason").and_then(Json::as_str).unwrap_or_default();
+    FATAL_WAITING.contains(&reason).then(|| {
+        let message = waiting.get("message").and_then(Json::as_str).unwrap_or_default();
+        format!("{reason}: {}", cleaned(message))
+    })
+}
+
+/// Why the pod is still pending (unschedulable and the like), for the timeout message.
+fn pending_reason(pod: &Json) -> String {
+    pod["status"]["conditions"]
+        .as_array()
+        .and_then(|cs| cs.iter().find(|c| c["status"].as_str() == Some("False") && c["message"].is_string()))
+        .and_then(|c| c["message"].as_str())
+        .map(|m| format!(": {}", cleaned(m)))
+        .unwrap_or_default()
+}
+
+pub async fn toolbox_create(state: &AppState, req: &ToolboxRequest) -> Result<DebugPod> {
+    deny_read_only(state, &req.context)?;
+    let name = format!("{TOOLBOX_PREFIX}{}", suffix());
+    let pod = toolbox_pod(&name, req)?;
+    let session = state.session(&req.context).await?;
+    let gvr = pods_gvr();
+    session.send_json(Method::POST, &api_path(&gvr, Some(&req.namespace), None), JSON, &pod).await?;
+    let path = api_path(&gvr, Some(&req.namespace), Some(&name));
+    let fail = |message: String| async {
+        // a pod that cannot run is of no use: do not leave it behind
+        let _ = session.send(Method::DELETE, &path, Some(JSON), None).await;
+        Err(BackendError::new(0, "ToolboxFailed", message))
+    };
+    let started = Instant::now();
+    loop {
+        let pod = session.get(&path).await?;
+        if pod["status"]["phase"].as_str() == Some("Running") {
+            return copy_entry(&req.context, &pod).ok_or_else(|| BackendError::internal("the API server answered without the pod"));
+        }
+        if let Some(why) = toolbox_failure(&pod) {
+            return fail(format!("{name}: {why}. The pod was deleted.")).await;
+        }
+        if started.elapsed() >= WAIT_TOOLBOX {
+            return fail(format!("{name} is not running after {}s{}. The pod was deleted.", WAIT_TOOLBOX.as_secs(), pending_reason(&pod))).await;
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 // ───────────────────────── snippets ─────────────────────────
@@ -487,7 +691,7 @@ pub async fn snippet_run(state: &AppState, req: &SnippetRunRequest) -> Result<Sn
 }
 
 pub mod cmd {
-    use crate::ipc::{DebugPod, DebugRequest, ObjRef, Result, SnippetOutput, SnippetRunRequest};
+    use crate::ipc::{DebugPod, DebugRequest, ObjRef, Result, SnippetOutput, SnippetRunRequest, ToolboxRequest};
     use crate::state::AppState;
 
     #[tauri::command]
@@ -503,6 +707,12 @@ pub mod cmd {
         target: Option<String>,
     ) -> Result<DebugPod> {
         super::debug_copy(&state, &obj_ref, image.as_deref(), target.as_deref()).await
+    }
+
+    /// A toolbox pod from a distro image; returns once it runs.
+    #[tauri::command]
+    pub async fn toolbox_create(state: tauri::State<'_, AppState>, req: ToolboxRequest) -> Result<DebugPod> {
+        super::toolbox_create(&state, &req).await
     }
 
     #[tauri::command]
@@ -587,6 +797,73 @@ mod tests {
         assert_eq!(label_value(&format!("{}-x", "b".repeat(70))).len(), 63);
         assert_eq!(label_value("-a.b-"), "a.b");
         assert_eq!(suffix().len(), 5);
+    }
+
+    fn toolbox_req(zsh: bool) -> ToolboxRequest {
+        ToolboxRequest { context: "c".into(), namespace: "team-a".into(), image: "ubuntu:24.04".into(), minutes: 60, zsh, node: None }
+    }
+
+    #[test]
+    fn toolbox_pod_is_listed_and_contained() {
+        let pod = toolbox_pod("kns-toolbox-abcde", &toolbox_req(false)).expect("pod");
+        assert_eq!(pod["metadata"]["labels"][DEBUG_LABEL], "true");
+        assert_eq!(pod["metadata"]["labels"][TOOLBOX_LABEL], "true");
+        assert_eq!(pod["metadata"]["namespace"], "team-a");
+        let spec = &pod["spec"];
+        assert_eq!(spec["activeDeadlineSeconds"], 3600);
+        assert_eq!(spec["restartPolicy"], "Never");
+        assert_eq!(spec["automountServiceAccountToken"], false);
+        assert_eq!(spec["enableServiceLinks"], false);
+        assert!(spec.get("nodeName").is_none() && spec.get("volumes").is_none());
+        let c = &spec["containers"][0];
+        assert_eq!(c["command"], json!(["sleep", "3600"]));
+        assert_eq!(c["securityContext"]["allowPrivilegeEscalation"], false);
+        let entry = copy_entry("c", &pod).expect("entry");
+        assert_eq!(entry.kind, DebugPodKind::Toolbox);
+        assert_eq!(entry.container.as_deref(), Some(TOOLBOX_CONTAINER));
+        assert_eq!(entry.source, "ubuntu:24.04");
+    }
+
+    #[test]
+    fn toolbox_with_zsh_runs_the_setup() {
+        let mut req = toolbox_req(true);
+        req.node = Some("node-1.example".into());
+        req.minutes = 240;
+        let pod = toolbox_pod("kns-toolbox-abcde", &req).expect("pod");
+        let c = &pod["spec"]["containers"][0];
+        assert_eq!(c["command"], json!(["sh", "-c", TOOLBOX_SETUP, "kns-toolbox", "14400"]));
+        assert_eq!(c["volumeMounts"][0]["mountPath"], TOOLBOX_DIR);
+        assert_eq!(pod["spec"]["volumes"][0]["emptyDir"], json!({}));
+        assert_eq!(pod["spec"]["nodeName"], "node-1.example");
+        assert!(TOOLBOX_SETUP.contains("touch /kns/ready") && TOOLBOX_SETUP.ends_with("exec sleep \"$1\"\n"));
+    }
+
+    #[test]
+    fn toolbox_refuses_bad_input() {
+        let bad = |f: fn(&mut ToolboxRequest)| {
+            let mut r = toolbox_req(false);
+            f(&mut r);
+            toolbox_pod("x", &r).is_err()
+        };
+        assert!(bad(|r| r.image = "a b".into()));
+        assert!(bad(|r| r.namespace = "Team".into()));
+        assert!(bad(|r| r.namespace = "-a".into()));
+        assert!(bad(|r| r.minutes = 0));
+        assert!(bad(|r| r.minutes = MAX_TOOLBOX_MINUTES + 1));
+        assert!(bad(|r| r.node = Some("no de".into())));
+        assert!(!bad(|r| r.node = Some("  ".into())));
+    }
+
+    #[test]
+    fn toolbox_failures() {
+        assert_eq!(toolbox_failure(&json!({ "status": { "phase": "Pending" } })), None);
+        let pull = json!({ "status": { "phase": "Pending", "containerStatuses": [{ "state": { "waiting": { "reason": "ImagePullBackOff", "message": "not found" } } }] } });
+        assert_eq!(toolbox_failure(&pull).as_deref(), Some("ImagePullBackOff: not found"));
+        let creating = json!({ "status": { "containerStatuses": [{ "state": { "waiting": { "reason": "ContainerCreating" } } }] } });
+        assert_eq!(toolbox_failure(&creating), None);
+        assert!(toolbox_failure(&json!({ "status": { "phase": "Failed", "reason": "DeadlineExceeded" } })).unwrap().contains("DeadlineExceeded"));
+        let unsched = json!({ "status": { "conditions": [{ "type": "PodScheduled", "status": "False", "message": "0/3 nodes are available" }] } });
+        assert_eq!(pending_reason(&unsched), ": 0/3 nodes are available");
     }
 
     #[test]

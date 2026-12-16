@@ -4,7 +4,8 @@ import type { Gvr } from "../ipc/types";
 import type { TableView } from "../types";
 import {
   BUILT_IN_SNIPPETS, commandLine, findSnippet, floatingTag, fullImage, KUBECTL_TEMPLATES, kubectlFor, kubectlForView, mirrordCommand,
-  NO_KUBECTL, parseSnippetArgs, resourceArg, runSummary, sanitizeTools, shq, snippetFits, snippetsFor, validImage, type KubeTarget,
+  NO_KUBECTL, parseSnippetArgs, resourceArg, runSummary, sanitizeTools, shq, snippetFits, snippetsFor, toolboxImageArg, validImage,
+  validNamespace, validNodeName, type KubeTarget,
 } from "./model";
 
 const g = (resource: string, group = "", version = "v1"): Gvr => ({ group, version, resource });
@@ -188,5 +189,25 @@ describe("snippets", () => {
     expect(s.snippets).toEqual([{ id: "ok", title: "OK", command: "echo ok", images: ["postgres"] }]);
     expect(s.recentImages).toEqual(["busybox:1.37.0"]);
     expect(sanitizeTools(null)).toEqual({ snippets: [], recentImages: [] });
+  });
+});
+
+describe("toolbox", () => {
+  it("picks a preset by distro name, else takes the image as typed", () => {
+    expect(toolboxImageArg([])).toBeUndefined();
+    expect(toolboxImageArg(["fedora"])).toBe("fedora:43");
+    expect(toolboxImageArg(["ubuntu"])).toBe("ubuntu:24.04");
+    expect(toolboxImageArg(["netshoot"])).toBe("nicolaka/netshoot:v0.13");
+    expect(toolboxImageArg(["rockylinux:9"])).toBe("rockylinux:9");
+    expect(toolboxImageArg(["ubuntu:22.04"])).toBe("ubuntu:22.04");
+  });
+
+  it("checks namespace and node names", () => {
+    expect(validNamespace("team-a")).toBe(true);
+    expect(validNamespace("Team")).toBe(false);
+    expect(validNamespace("-a")).toBe(false);
+    expect(validNodeName("")).toBe(true);
+    expect(validNodeName("ip-10-0-1-2.eu-west-1.compute.internal")).toBe(true);
+    expect(validNodeName("no de")).toBe(false);
   });
 });

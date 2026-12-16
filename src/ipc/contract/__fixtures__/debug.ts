@@ -34,8 +34,25 @@ export const debugPods = [
     "name": "crashy-debug-x1",
     "namespace": "default",
     "source": "crashy"
+  },
+  {
+    "container": "toolbox",
+    "context": "default",
+    "createdAt": "2026-11-22T10:00:00Z",
+    "kind": "toolbox",
+    "name": "kns-toolbox-ab1c2",
+    "namespace": "default",
+    "source": "ubuntu:24.04"
   }
 ] satisfies T.DebugPod[];
+
+export const toolboxRequest = {
+  "context": "default",
+  "image": "ubuntu:24.04",
+  "minutes": 60,
+  "namespace": "default",
+  "zsh": true
+} satisfies T.ToolboxRequest;
 
 export const snippetRunRequest = {
   "command": "env | sort",

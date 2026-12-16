@@ -31,6 +31,7 @@ pub const MUTATING: &[&str] = &[
     "trigger_cron_job",
     "debug_container",
     "debug_copy",
+    "toolbox_create",
     "debug_pod_delete",
     "snippet_run",
 ];
@@ -244,6 +245,7 @@ pub async fn call(state: &AppState, conn: &Conn, sub: &Json, method: &str, p: &J
             let target: Option<String> = arg(p, "target")?;
             ok(debug::debug_copy(s, &arg(p, "objRef")?, image.as_deref(), target.as_deref()).await)
         }
+        "toolbox_create" => ok(debug::toolbox_create(s, &arg(p, "req")?).await),
         "debug_pods_list" => ok(debug::debug_pods_list(s, &arg::<String>(p, "context")?).await),
         "debug_pod_delete" => ok(debug::debug_pod_delete(s, &arg(p, "objRef")?).await),
         "snippet_run" => ok(debug::snippet_run(s, &arg(p, "req")?).await),
@@ -314,7 +316,7 @@ pub const METHODS: &[&str] = &[
     "forward_conn_info", "forward_conn_copy", "volumes_list", "volumes_export",
     "diagnose", "timeline", "journal_set", "journal_status", "trap_arm", "trap_list", "trap_disarm", "bundle_get",
     "pod_metrics_history", "reach", "reach_probe", "relations",
-    "field_owners", "revisions", "debug_container", "debug_copy", "debug_pods_list", "debug_pod_delete", "snippet_run", "context_pack",
+    "field_owners", "revisions", "debug_container", "debug_copy", "toolbox_create", "debug_pods_list", "debug_pod_delete", "snippet_run", "context_pack",
     "mcp_status", "mcp_set_enabled", "mcp_set_port", "mcp_client_revoke", "mcp_policy_set", "mcp_audit_tail",
     "subscribe_ns_health", "catalog_load", "catalog_open", "github_status", "github_env_images", "github_compare",
     "traffic_sample", "route_map", "data_stores", "update_status", "update_check",

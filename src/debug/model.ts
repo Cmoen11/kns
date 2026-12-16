@@ -352,3 +352,32 @@ export function sanitizeTools(data: unknown): ToolsState {
     .slice(0, MAX_RECENT);
   return { snippets, recentImages };
 }
+
+// ── toolbox pods (:toolbox) ────────────────────────────────────────────────
+
+/** Distro images offered by `:toolbox`, pinned; recently used images come after them. */
+export const TOOLBOX_IMAGES: readonly string[] = ["ubuntu:24.04", "debian:13-slim", "alpine:3.22", "fedora:43", "nicolaka/netshoot:v0.13"];
+
+/** Lifetimes offered (minutes); the backend takes 1 to 1440. */
+export const TOOLBOX_LIFETIMES: readonly { minutes: number; label: string }[] = [
+  { minutes: 60, label: "1 hour" },
+  { minutes: 240, label: "4 hours" },
+  { minutes: 480, label: "8 hours" },
+];
+
+const DNS_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const DNS_SUBDOMAIN = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+export const validNamespace = (s: string): boolean => DNS_LABEL.test(s);
+export const validNodeName = (s: string): boolean => s === "" || DNS_SUBDOMAIN.test(s);
+
+/**
+ * The image `:toolbox <word>` asks for: a preset whose name starts with the word (`:toolbox fedora`
+ * → `fedora:43`), else the word itself when it is an image reference; undefined without a word.
+ */
+export function toolboxImageArg(args: readonly string[], presets: readonly string[] = TOOLBOX_IMAGES): string | undefined {
+  const word = args[0]?.trim();
+  if (!word) return undefined;
+  const preset = presets.find((p) => p === word || p.startsWith(`${word}:`) || p.split("/").pop()?.startsWith(`${word}:`));
+  if (preset) return preset;
+  return validImage(word) ? word : undefined;
+}

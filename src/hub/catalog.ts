@@ -389,8 +389,8 @@ const entries: ToolEntry[] = [
       safety: "A cluster write; ephemeral containers cannot be removed until the pod is deleted. Needs patch on pods/ephemeralcontainers.",
       example: "`B` on pod/web in kns-spike, pick netshoot, then `curl localhost`.",
     },
-    actions: ["pod.debug"],
-    commands: [":debug", ":debug copy"],
+    actions: ["pod.debug", "debug.toolbox"],
+    commands: [":debug", ":debug copy", ":toolbox", ":toolbox <image>"],
     try: { action: "pod.debug", needs: "pod", writes: true },
   }),
   tool({

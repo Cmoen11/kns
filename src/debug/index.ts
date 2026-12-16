@@ -11,19 +11,25 @@ import type { PanelRow } from "../sidepanels/model";
 import { registerTextSource } from "../views/text";
 import "./actions";
 import "./debug.css";
-import { DEBUG_OVERLAY, deleteAllCopies, deleteDebugCopy, openDebugShell, SNIPPET_OVERLAY, trackLastActions } from "./flows";
+import { DEBUG_OVERLAY, deleteAllCopies, deleteDebugCopy, openDebugShell, SNIPPET_OVERLAY, TOOLBOX_OVERLAY, trackLastActions } from "./flows";
 import { runDoc } from "./runs";
 import { refreshDebugPods, useDebugPods } from "./store";
 
 const NO_ROWS: GroupRows = { rows: [] };
 
+function podDetail(p: DebugPod): string {
+  if (p.kind === "toolbox") return `toolbox · ${p.source || "?"} · ${p.namespace} · x deletes`;
+  if (p.kind === "copy") return `copy of ${p.source || "?"} · ${p.namespace} · x deletes`;
+  return `ephemeral · ${p.namespace} · goes away with the pod`;
+}
+
 function podRow(p: DebugPod): PanelRow {
-  const copy = p.kind === "copy";
+  const copy = p.kind !== "ephemeral";
   return {
     key: `debug:${p.kind}:${p.namespace}/${p.name}/${p.container ?? ""}`,
     section: "debug",
     label: copy ? p.name : `${p.name} · ${p.container ?? "debug"}`,
-    detail: copy ? `copy of ${p.source || "?"} · ${p.namespace} · x deletes` : `ephemeral · ${p.namespace} · goes away with the pod`,
+    detail: podDetail(p),
     since: p.createdAt ? Date.parse(p.createdAt) || undefined : undefined,
     glyph: "ok",
     activate: () => openDebugShell(p),
@@ -41,7 +47,7 @@ function useDebugRows(): GroupRows {
   const pods = useDebugPods((s) => (s.context === context ? s.pods : null));
   return useMemo(() => {
     if (!pods || pods.length === 0) return NO_ROWS;
-    const copies = pods.filter((p) => p.kind === "copy");
+    const copies = pods.filter((p) => p.kind !== "ephemeral");
     return { rows: pods.map(podRow), stopAll: copies.length ? () => deleteAllCopies(pods) : undefined };
   }, [pods]);
 }
@@ -57,6 +63,7 @@ function refine(id: "debug" | "snippets" | "kubectl" | "mirrord", patch: Partial
 export function register(): void {
   registerOverlay(DEBUG_OVERLAY, () => import("./DebugDialog"));
   registerOverlay(SNIPPET_OVERLAY, () => import("./SnippetDialog"));
+  registerOverlay(TOOLBOX_OVERLAY, () => import("./ToolboxDialog"));
   registerActivityGroup({ id: "debug", label: "Debug pods", order: 46, useRows: useDebugRows });
   registerTextSource("snippet", (src) => Promise.resolve(runDoc(src.runId)));
   registerToolStatus("debug", () => {
@@ -68,9 +75,9 @@ export function register(): void {
   refine("debug", {
     summary: "Attach a debug container with tools to a running pod, or debug a sleeping copy",
     help: {
-      answers: "`B` adds an ephemeral container (busybox or netshoot) that shares the target container's processes and opens a shell in it. `:debug copy` makes a sleeping copy of the pod instead, for a container that crashes before you can look.",
+      answers: "`B` adds an ephemeral container (busybox or netshoot) that shares the target container's processes and opens a shell in it. `:debug copy` makes a sleeping copy of the pod instead, for a container that crashes before you can look. `:toolbox` starts a pod of its own from a distro image (Ubuntu, Debian, Alpine, Fedora) with zsh and Oh My Zsh, and opens a shell in it.",
       notFor: "Changing the running workload: the copy has no labels, so no Service or ReplicaSet uses it.",
-      safety: "A cluster write (tier 2 on protected contexts, refused read-only). Ephemeral containers cannot be removed until the pod goes; copies are deleted from Activity → Debug pods or after 1 h.",
+      safety: "A cluster write (tier 2 on protected contexts, refused read-only). Ephemeral containers cannot be removed until the pod goes; copies and toolboxes are deleted from Activity → Debug pods or at the end of their lifetime.",
       example: "`B` on a `web` pod in kns-spike, pick netshoot, then `ps` shows nginx.",
     },
   });

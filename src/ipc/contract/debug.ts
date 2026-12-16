@@ -16,13 +16,27 @@ export interface DebugPod {
   context: string;
   namespace: string;
   name: string;
-  /** the pod it was made from */
+  /** the pod it was made from; a toolbox: its image */
   source: string;
-  kind: "ephemeral" | "copy";
+  kind: "ephemeral" | "copy" | "toolbox";
   /** ephemeral: the debug container's name; copy: the container a shell opens in */
   container?: string;
   /** RFC3339 */
   createdAt: string;
+}
+
+/** A standalone shell pod from a distro image (`:toolbox`). */
+export interface ToolboxRequest {
+  context: string;
+  namespace: string;
+  /** full image reference */
+  image: string;
+  /** lifetime: the pod sleeps this long, then `activeDeadlineSeconds` ends it */
+  minutes: number;
+  /** install zsh and Oh My Zsh when the pod starts (needs root and egress) */
+  zsh: boolean;
+  /** pin it to a node */
+  node?: string;
 }
 
 /** One exec snippet run: `sh -c <command>` in a container, no TTY, no stdin. */
@@ -54,8 +68,10 @@ export interface DebugBackend {
   debugContainer(req: DebugRequest): Promise<string>;
   /** A sleeping copy of the pod (labels dropped, probes removed, 1 h deadline). */
   debugCopy(ref: ObjRef, image?: string, target?: string): Promise<DebugPod>;
+  /** A toolbox pod: created, waited for until it runs (deleted again when it cannot start). */
+  toolboxCreate(req: ToolboxRequest): Promise<DebugPod>;
   debugPodsList(context: string): Promise<DebugPod[]>;
-  /** Deletes a debug copy; refuses any pod without the `kns.dev/debug=true` label. */
+  /** Deletes a debug copy or toolbox; refuses any pod without the `kns.dev/debug=true` label. */
   debugPodDelete(ref: ObjRef): Promise<void>;
   /** Runs one snippet and returns its redacted output. */
   snippetRun(req: SnippetRunRequest): Promise<SnippetOutput>;

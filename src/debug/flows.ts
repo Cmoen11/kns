@@ -1,26 +1,28 @@
 // Flows of feature F: debug container, debug copy, snippets, copy as kubectl, mirrord. Eager but
 // light: dialogs are lazy overlays, the shell opens through src/views/shell/open.ts.
 import {
-  backend, CORE_PODS, focusedContext, engine, flash, focusedPane, openView, paneView, showOverlay, toast, toasts, toObjRef,
+  backend, CORE_PODS, focusedContext, engine, flash, focusedPane, openView, paneNamespace, paneView, showOverlay, toast, toasts, toObjRef,
 } from "../foundation";
-import type { DebugPod, Json, ObjRef } from "../ipc/types";
+import type { DebugPod, Json, ObjRef, ToolboxRequest } from "../ipc/types";
 import { access } from "../actions/ops/access";
 import { errorText } from "../actions/ops/bulk";
 import { recordAction } from "../store/actionlog";
 import { targetsFor } from "../actions/ops/targets";
+import { contextFlags } from "../store/settings";
 import { confirmWrite, runOn } from "../actions/ops/write";
 import { onAnySelection } from "../store/selection";
 import type { ObjectRef } from "../types";
 import { openShell, selectionTarget, type Target } from "../views/shell/open";
 import {
-  findSnippet, kubectlFor, kubectlForView, KUBECTL_TEMPLATES, mirrordCommand, parseSnippetArgs, snippetFits,
-  type KubeExtra, type KubeTarget, type Snippet,
+  findSnippet, kubectlFor, kubectlForView, KUBECTL_TEMPLATES, mirrordCommand, parseSnippetArgs, snippetFits, TOOLBOX_IMAGES,
+  toolboxImageArg, type KubeExtra, type KubeTarget, type Snippet,
 } from "./model";
 import { addRun } from "./runs";
 import { forgetDebugPod, noteImage, refreshDebugPods, removeSnippet, saveSnippet, toolsStore } from "./store";
 
 export const DEBUG_OVERLAY = "debug.dialog";
 export const SNIPPET_OVERLAY = "debug.snippet";
+export const TOOLBOX_OVERLAY = "debug.toolbox";
 
 const isPodRef = (r: ObjectRef | undefined | null): boolean => !!r && r.gvr.group === "" && r.gvr.resource === "pods";
 
@@ -262,12 +264,13 @@ export function openDebugShell(p: DebugPod): void {
   void openShell("shell", { ref: { gvr: CORE_PODS, namespace: p.namespace, name: p.name }, container: p.container }, null);
 }
 
-/** Activity `x` on a copy (ephemeral containers cannot be removed, so their rows have no stop). */
+/** Activity `x` on a copy or toolbox (ephemeral containers cannot be removed, so their rows have no stop). */
 export async function deleteDebugCopy(p: DebugPod): Promise<boolean> {
-  if (p.kind !== "copy") return false;
+  if (p.kind === "ephemeral") return false;
   const ref: ObjRef = { context: p.context, gvr: CORE_PODS, namespace: p.namespace, name: p.name };
   const targets = targetsFor(ref);
-  const ok = await confirmWrite(targets, { verb: "delete", tier: 1, confirmLabel: "Delete", body: `Deletes the debug copy ${p.name} (made from ${p.source}).` });
+  const body = p.kind === "toolbox" ? `Deletes the toolbox pod ${p.name} (${p.source}).` : `Deletes the debug copy ${p.name} (made from ${p.source}).`;
+  const ok = await confirmWrite(targets, { verb: "delete", tier: 1, confirmLabel: "Delete", body });
   if (!ok) return false;
   const [r] = await runOn(targets, () => backend.debugPodDelete(ref), { verb: "delete" });
   if (!r.ok) {
@@ -280,9 +283,9 @@ export async function deleteDebugCopy(p: DebugPod): Promise<boolean> {
   return true;
 }
 
-/** Header X: every copy of the current context, one confirm. */
+/** Header X: every copy and toolbox of the current context, one confirm. */
 export async function deleteAllCopies(pods: readonly DebugPod[]): Promise<void> {
-  const copies = pods.filter((p) => p.kind === "copy");
+  const copies = pods.filter((p) => p.kind !== "ephemeral");
   if (copies.length === 0) return;
   if (copies.length === 1) {
     await deleteDebugCopy(copies[0]);
@@ -291,12 +294,89 @@ export async function deleteAllCopies(pods: readonly DebugPod[]): Promise<void> 
   const context = copies[0].context;
   const items: ObjRef[] = copies.map((p) => ({ context, gvr: CORE_PODS, namespace: p.namespace, name: p.name }));
   const targets = { ...targetsFor(items[0]), items };
-  if (!(await confirmWrite(targets, { verb: "delete", tier: 1, confirmLabel: "Delete", body: "Deletes every kns debug copy in this context." }))) return;
+  if (!(await confirmWrite(targets, { verb: "delete", tier: 1, confirmLabel: "Delete", body: "Deletes every kns debug copy and toolbox pod in this context." }))) return;
   const results = await runOn(targets, (ref) => backend.debugPodDelete(ref), { verb: "delete" });
   const failed = results.filter((r) => !r.ok);
   if (failed.length) toasts.error(`Could not delete ${failed.length} of ${results.length}: ${errorText(failed[0].error)}`);
-  else toast({ kind: "ok", text: `Deleted ${results.length} debug copies` });
+  else toast({ kind: "ok", text: `Deleted ${results.length} debug pods` });
   void refreshDebugPods(context);
+}
+
+// ── toolbox pods ───────────────────────────────────────────────────────────
+
+export type ToolboxChoice = Omit<ToolboxRequest, "context">;
+
+export interface ToolboxDialogProps {
+  context: string;
+  namespace: string;
+  image?: string;
+  images: readonly string[];
+  protected: boolean;
+  resolve: (choice: ToolboxChoice | null) => void;
+}
+
+let pendingToolbox: ((c: ToolboxChoice | null) => void) | null = null;
+
+function askToolbox(props: Omit<ToolboxDialogProps, "resolve">): Promise<ToolboxChoice | null> {
+  pendingToolbox?.(null);
+  return new Promise((resolve) => {
+    const done = (c: ToolboxChoice | null) => {
+      if (pendingToolbox === done) pendingToolbox = null;
+      resolve(c);
+    };
+    pendingToolbox = done;
+    showOverlay(TOOLBOX_OVERLAY, { ...props, resolve: done } satisfies ToolboxDialogProps);
+  });
+}
+
+/** The focused pane's namespace, else `default` (all namespaces, or a view without one). */
+function toolboxNamespace(): string {
+  const ns = paneNamespace();
+  return ns && ns !== "*" ? ns : "default";
+}
+
+/** `:toolbox [image]`: a pod from a distro image with a shell, beside the focused pane. */
+export async function toolboxFlow(args: readonly string[], newPane: "right" | "down" | null): Promise<void> {
+  const context = focusedContext();
+  if (!context) {
+    flash("connect to a context first", "warn");
+    return;
+  }
+  if (contextFlags(context).readOnly) {
+    toast({ kind: "warn", text: `${context} is read-only` });
+    return;
+  }
+  const recent = toolsStore.getState().recentImages;
+  const placeholder: ObjRef = { context, gvr: CORE_PODS, namespace: toolboxNamespace(), name: "kns-toolbox" };
+  const choice = await askToolbox({
+    context,
+    namespace: placeholder.namespace ?? "default",
+    image: toolboxImageArg(args),
+    images: [...TOOLBOX_IMAGES, ...recent.filter((i) => !TOOLBOX_IMAGES.includes(i))],
+    protected: targetsFor(placeholder).protected,
+  });
+  if (!choice) return;
+  const ref: ObjRef = { ...placeholder, namespace: choice.namespace };
+  const targets = targetsFor(ref);
+  // the dialog is the confirmation on an ordinary context; a protected one asks for the typed name
+  const ok = await confirmWrite(targets, {
+    verb: "create",
+    tier: 0,
+    confirmLabel: "Create toolbox",
+    body: `Creates a toolbox pod (${choice.image}) in ${choice.namespace}, deleted after ${choice.minutes / 60} h at the latest.`,
+  });
+  if (!ok) return;
+  noteImage(choice.image);
+  flash(`starting a ${choice.image} toolbox in ${choice.namespace} (waits until it runs)`);
+  const [r] = await runOn(targets, () => backend.toolboxCreate({ context, ...choice }), { verb: "create toolbox" });
+  void refreshDebugPods(context);
+  if (!r.ok || !r.value) {
+    toasts.error(`Toolbox failed: ${errorText(r.error)}`);
+    return;
+  }
+  const pod = r.value;
+  toast({ kind: "ok", text: `${pod.name} runs in ${pod.namespace}. Delete it from Activity → Debug pods.` });
+  await openShell("shell", { ref: { gvr: CORE_PODS, namespace: pod.namespace, name: pod.name }, container: pod.container }, newPane ?? "right");
 }
 
 // ── snippets ───────────────────────────────────────────────────────────────

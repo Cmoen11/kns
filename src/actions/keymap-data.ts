@@ -457,6 +457,7 @@ function rows() {
     a("relations.collapse", "relations", "h | Left", "collapse", { hint: 10 }),
     a("relations.expand", "relations", "l | Right", "expand", { hint: 11 }),
     a("pod.debug", "k.pods containers", "B", "debug container", { write: true, opens: "dialog", command: "debug" }),
+    a("debug.toolbox", "global", "", "toolbox shell", { write: true, opens: "dialog", command: "toolbox" }),
     a("res.kubectl", "global", "", "copy as kubectl", { command: "kubectl" }),
     a("snippet.run", "global", "", "run snippet", { command: "x" }),
     a("pod.mirrord", "k.pods", "", "copy mirrord command", { command: "mirrord" }),

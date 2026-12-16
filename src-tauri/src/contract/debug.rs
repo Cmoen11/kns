@@ -19,6 +19,22 @@ pub struct DebugRequest {
 pub enum DebugPodKind {
     Ephemeral,
     Copy,
+    Toolbox,
+}
+
+/// A standalone shell pod from a distro image (`:toolbox`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolboxRequest {
+    pub context: String,
+    pub namespace: String,
+    pub image: String,
+    /// lifetime; the pod sleeps this long and is ended by `activeDeadlineSeconds`
+    pub minutes: u32,
+    /// install zsh and Oh My Zsh when the pod starts (needs root and egress)
+    pub zsh: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,7 +110,28 @@ mod tests {
                     container: None,
                     created_at: "2026-11-22T10:00:00Z".into(),
                 },
+                DebugPod {
+                    context: "default".into(),
+                    namespace: "default".into(),
+                    name: "kns-toolbox-ab1c2".into(),
+                    source: "ubuntu:24.04".into(),
+                    kind: DebugPodKind::Toolbox,
+                    container: Some("toolbox".into()),
+                    created_at: "2026-11-22T10:00:00Z".into(),
+                },
             ],
+        );
+        f.add(
+            "toolboxRequest",
+            "ToolboxRequest",
+            &ToolboxRequest {
+                context: "default".into(),
+                namespace: "default".into(),
+                image: "ubuntu:24.04".into(),
+                minutes: 60,
+                zsh: true,
+                node: None,
+            },
         );
         f.add(
             "snippetRunRequest",

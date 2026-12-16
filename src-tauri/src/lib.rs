@@ -268,6 +268,7 @@ pub fn run() {
             // F
             debug::cmd::debug_container,
             debug::cmd::debug_copy,
+            debug::cmd::toolbox_create,
             debug::cmd::debug_pods_list,
             debug::cmd::debug_pod_delete,
             debug::cmd::snippet_run,
