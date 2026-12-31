@@ -24,7 +24,7 @@ export const SCOPES = [
   // layers (pushed on the scope stack)
   "newpane", "move", "resize", "copy",
   "filter.input", "search.input", "command",
-  "palette", "picker", "picker.fav", "picker.ns", "picker.ctx", "picker.dev", "help", "menu", "columns", "olist",
+  "palette", "picker", "picker.fav", "picker.ns", "picker.ctx", "picker.dev", "picker.logs", "help", "menu", "columns", "olist",
   "dialog", "dialog.discard", "settings.keymap",
   // side panels (src/sidepanels): live while DOM focus is inside the panel
   "side", "side.ctx", "side.activity",
@@ -82,6 +82,7 @@ export const LAYERS = {
   pickerNamespace: { scopes: ["picker.ns", "picker", "olist"], below: "chords" },
   pickerContext: { scopes: ["picker.ctx", "picker", "olist"], below: "chords" },
   pickerDev: { scopes: ["picker.dev", "picker", "olist"], below: "chords" },
+  pickerLogs: { scopes: ["picker.logs", "picker", "olist"], below: "chords" },
   picker: { scopes: ["picker", "olist"], below: "chords" },
   help: { scopes: ["help", "olist"], below: "chords" },
   menu: { scopes: ["menu", "olist"], below: "none" },

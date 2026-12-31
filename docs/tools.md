@@ -413,10 +413,16 @@ Logs of several marked objects in one pane, interleaved by time, each line tagge
 <a id="logs-structured"></a>
 ### Structured logs
 
-JSON and logfmt lines as columns (level, message, fields), so they line up. Plain lines stay as they are.
+Use `J` to switch between raw logs and aligned JSON or logfmt fields. Filtering works in either view and keeps the stream running.
 
-- **Keys:** `J` in a logs pane.
-- **Example:** `l` on `deploy/logsy`, then `J`.
+1. Click **Error** and **Warn** to see both levels. Shift-click a level to exclude it. Counts show how many buffered lines match each level given the other filters.
+2. Press `L` or click **Filters**. Choose a pod, container, namespace or field, then a value. Type to narrow either list. The picker shows up to 100 matching values at a time and searches all values. Press `Enter` to include or `Shift+Enter` to exclude. Repeat the same choice to remove it.
+3. To follow a request, select a line with `j` or `k`, press `L` and choose `traceId`. The selected line’s value appears first. You can also expand a structured line with `Enter` and click the funnel beside a field. Shift-click excludes that value.
+4. Remove a chip with its × or press `Shift+Backspace` to clear all these filters. The text search stays in place.
+
+Choices within a field are alternatives. Different fields must all match. For example, selecting status 500 and 503 and container main shows either status in main. Excluding status 200 also keeps lines with no status.
+
+In `/` search, use RE mode and press `Enter` after each expression, such as `level>=warn`, `.status=500` or `.path!=/healthz`. An ordinary text search highlights matches. Press `F` to show matching lines only.
 
 <a id="logs-patterns"></a>
 ### Log patterns

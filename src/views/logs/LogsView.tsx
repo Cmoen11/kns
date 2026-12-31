@@ -12,7 +12,7 @@ import { originalLine } from "./evidence";
 import { LogList } from "./LogList";
 import { MODE_LABEL } from "./match";
 import { SearchBar } from "./SearchBar";
-import { filterLabel } from "./structured";
+import { FilterBar } from "./FilterBar";
 import { LogSession } from "./session";
 import { acquireLogs, releaseLogs, type PaneLogs } from "./sessions";
 import { StreamManager } from "./streams";
@@ -57,7 +57,10 @@ function Empty({ s, connected, since, previous }: { s: LogSession; connected: bo
     return (
       <>
         No lines match the filter.{" "}
-        {s.fieldFilters.length > 0 ? <ActionHint action="filter.clear" label="remove the last field filter" /> : <ActionHint action="logs.filterLines" label="show all lines" />}
+        {s.fieldFilters.length > 0 ? <ActionHint action="filter.clear" label="remove the last filter" />
+          : s.searchOpen ? <ActionHint action="filter.cancel" label="cancel search" />
+          : s.matcher?.mode === "not" ? <ActionHint action="search.close" label="clear search" />
+          : <ActionHint action="logs.filterLines" label="show all lines" />}
       </>
     );
   }
@@ -132,10 +135,10 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
   const clearSearch = () => patchView(pane, "logs", { match: undefined, filterLines: false });
 
   const count = s.hiding
-    ? `${s.rowCount}/${s.ring.size}`
+    ? `${s.visibleLines}/${s.bufferedLines}`
     : s.matcher?.highlights
       ? `${s.hitIndex()}/${s.hits.length}`
-      : String(s.ring.size);
+      : String(s.bufferedLines);
 
   // Mouse parity (docs/frontend.md §17): every button is the action its key runs. Follow and the
   // search are session state, so the toolbar is declared here and not with the view kind.
@@ -177,12 +180,7 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
         {s.searchOpen ? (
           <SearchBar session={s} />
         ) : (
-          <>
-            {view.match && <FilterChip mode={MODE_LABEL[view.match.mode]} value={view.match.text} onRemove={clearSearch} />}
-            {s.fieldFilters.map((f, i) => (
-              <FilterChip key={filterLabel(f)} mode={f.kind === "level" ? "LEVEL" : "FIELD"} value={filterLabel(f)} onRemove={() => s.removeFieldFilter(i)} />
-            ))}
-          </>
+          view.match && <FilterChip mode={MODE_LABEL[view.match.mode]} value={view.match.text} onRemove={clearSearch} />
         )}
       </PaneSlot>
       <PaneSlot name="labels">
@@ -209,34 +207,37 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       <PaneSlot name="count">{count}</PaneSlot>
       <PaneToolbar items={toolbar} label="Logs" />
 
+      <FilterBar session={s} />
       {snippet && !s.searchOpen && !s.hits.length && (
         <div className="logs-evidence t-cell">
           <strong>No matching line in the current buffer · {snippet.ts}</strong>
           <div>{snippet.text}</div>
         </div>
       )}
-      <LogList session={s} wrap={view.wrap} timestamps={view.timestamps} />
+      <div className="logs-viewport">
+        <LogList session={s} wrap={view.wrap} timestamps={view.timestamps} />
 
-      {sourcePane ? (
-        <div className="logs-empty">
-          <EmptyState compact>waiting for a selection in pane {paneIndex(sourcePane) || "?"}</EmptyState>
-        </div>
-      ) : (
-        s.rowCount === 0 && (
+        {sourcePane ? (
           <div className="logs-empty">
-            <EmptyState compact>
-              <Empty s={s} connected={context !== null} since={view.since} previous={view.previous} />
-            </EmptyState>
+            <EmptyState compact>waiting for a selection in pane {paneIndex(sourcePane) || "?"}</EmptyState>
           </div>
-        )
-      )}
+        ) : (
+          s.rowCount === 0 && (
+            <div className="logs-empty">
+              <EmptyState compact>
+                <Empty s={s} connected={context !== null} since={view.since} previous={view.previous} />
+              </EmptyState>
+            </div>
+          )
+        )}
 
-      {!s.follow && !s.ended && s.rowCount > 0 && (
-        <button type="button" className="logs-jump" tabIndex={-1} {...tip("Jump to the latest line and follow")} onMouseDown={keepFocus} onClick={() => runAction("logs.resumeFollow", { pane })}>
-          <Icon name="follow" />
-          <Hint action="logs.resumeFollow" label={s.unread > 0 ? `${s.unread} new · latest` : "latest"} />
-        </button>
-      )}
+        {!s.follow && !s.ended && s.rowCount > 0 && (
+          <button type="button" className="logs-jump" tabIndex={-1} {...tip("Jump to the latest line and follow")} onMouseDown={keepFocus} onClick={() => runAction("logs.resumeFollow", { pane })}>
+            <Icon name="follow" />
+            <Hint action="logs.resumeFollow" label={s.unread > 0 ? `${s.unread} new · latest` : "latest"} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -75,6 +75,7 @@ registerActions({
   "picker.moveSlotDown": extra("slotDown"),
   "picker.toggleNsFavourite": extra("pin"),
   "picker.toggleProtected": extra("protect"),
+  "picker.logExclude": extra("exclude"),
   "menu.open": () => {
     // a pointer request (right-click, a "more" button) says where and what; it always opens
     const request = takeMenuRequest();

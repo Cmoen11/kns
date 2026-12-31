@@ -39,6 +39,7 @@ export function register(): void {
     },
   });
   registerOverlay(CONTAINER_OVERLAY, () => import("./ContainerPicker"));
+  registerOverlay("palette.logFilters", () => import("./FilterPicker"));
   setObjectsLogsOpener(openMerged);
   setToolBuilt("logs-merged");
 }

@@ -32,6 +32,7 @@ export function SearchBar({ session: s }: { session: LogSession }) {
       className="logs-search"
       label="Search"
       aria-label="Search log lines"
+      placeholder={s.draft.mode === "re" ? "Text, level>=warn or .status!=200" : undefined}
       chip={
         <span className="logs-mode" {...actionTip("filter.cycleMode", "Search mode")} onMouseDown={(e) => e.preventDefault()} onClick={() => s.setDraft({ mode: nextMode(s.draft.mode) })}>
           <FilterChip mode={MODE_LABEL[s.draft.mode]} />

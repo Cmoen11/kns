@@ -429,11 +429,11 @@ const entries: ToolEntry[] = [
   }),
   tool({
     id: "logs-structured", title: "Structured logs", group: "Logs",
-    summary: "JSON and logfmt lines as columns: level, message, fields",
+    summary: "Read JSON and logfmt fields and filter logs by level, source or value",
     help: {
-      answers: "`@logs.structured` in a logs pane parses JSON and logfmt lines into columns, so level and message line up. Plain lines stay as they are.",
+      answers: "Use `@logs.structured` to align fields and `@logs.filters` to filter by level, pod, container, namespace or field. The selected line’s value appears first. Use `@list.accept` to include a value or `@picker.logExclude` to exclude it. `@logs.clearFilters` removes the filters and keeps your text search.",
     },
-    actions: ["logs.structured"],
+    actions: ["logs.structured", "logs.filters", "picker.logExclude", "logs.clearFilters"],
     commands: [],
     try: { action: "logs.structured", needs: "logsPane" },
   }),

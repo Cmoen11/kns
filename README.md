@@ -30,7 +30,8 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `âŒ
 ![:why on a crash-looping pod, opened beside the pod list](docs/img/why.png)
 
 - `W` (`:why`) on a pod, workload, Service, Ingress, Job, CronJob or Flux object: deterministic findings with the evidence (status fields, events, log lines) you can follow.
-- `l` logs (follow, previous, search, merged logs of marked rows), `J` structured logs with field chips, `P` log patterns; `s` shell; `F` port-forward.
+- `l` logs (follow, previous, search, merged logs of marked rows), `J` structured logs, `P` log patterns, `s` shell, `F` port-forward.
+- In logs, click a level or press `L` to [filter by level, pod, container, namespace or field](docs/tools.md#logs-structured). Try `status` â†’ `500`, then pick a line and filter on its `traceId`. `Shift+Enter` excludes a value. `Shift+Backspace` clears the filters and keeps the text search.
 - `H` timeline of events, restarts and rollouts; `:journal on` keeps events past the API server's TTL; `:trap` saves a redacted incident bundle when a pod dies.
 - `:reach web:80` checks Service, endpoints, ports, NetworkPolicies and DNS, then optionally probes from inside the pod; `:relations` shows owners up to the Flux source, traffic and what an object uses.
 - `D` diffs two marked rows; `:diff prev` and `:diff applied`; `O` field owners and `:drift` in YAML (fields a Flux reconcile will fight over).

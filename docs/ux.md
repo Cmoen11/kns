@@ -736,6 +736,8 @@ Pane numbers appear in pane headers only while PANE mode is active; tab strips a
 | logs.copy / previous | `c` / `p` | same | logs (`c` copies the selection if one exists) | `c` / `p` |
 | logs.containerPicker | `o` | same | logs | none |
 | logs.expandLine | `Enter` | same | logs | none |
+| logs.filters / clearFilters | `L` / `Shift+Backspace` | same | logs | none |
+| picker.logExclude | `Shift+Enter` | same | log filter values | none |
 | logs.filterLines | `F`; `Shift+Enter` in the search input | same | logs | `/` filter |
 | search.next / previous | `n` / `N` | same | logs, doc view | `n` / `N` |
 | logs.resumeFollow | `End`, `G` | same | logs | none |
@@ -1423,6 +1425,8 @@ One CodeMirror 6 editor serves all of them. View and edit are the same editor; `
 - Follow is on by default. Scrolling up pauses; the header shows `PAUSED +128`. `End` or `G` resumes. A paused viewport never moves. When every stream of the target has ended the header says `ENDED`.
 - The viewport is a whole number of lines with 2px above the first; the slack sits at the bottom, so a followed list never shows half a line under the header.
 - Search (`/`) highlights without hiding lines. `Tab` picks `RE`, `NOT` or `FUZZY`. `Shift+Enter` in the input, or `F` afterwards, turns the search into filter-lines; the header then shows `FILTER`.
+- Filters (`L`) apply locally to the pane’s buffer and incoming lines. Click level counts or choose a field and value. The picker takes a snapshot at each step and puts the cursor line’s value first. `Enter` includes and `Shift+Enter` excludes. Shift-click excludes a level or an expanded field. `Shift+Backspace` clears these filters independently of search.
+- Exact values of one field are alternatives. Different fields, exclusions and level thresholds each narrow the result. Value counts ignore the exact choices for that field so alternatives remain available. Stream notices and marks remain visible and do not count as lines.
 - Buffer: `logBufferLines` per pane, default 10 000. When it wraps, a muted label-style row at the top says `older lines dropped`.
 - Mark (`m`): a 1px `--k-divider` rule with a timestamp. Gap marker after reattach: a muted label-style row.
 - Wrap is off by default. Long lines truncate; `Enter` on the cursor line expands it.

@@ -7,6 +7,8 @@ import {
   type ActionContext,
 } from "../../foundation";
 import type { LogSince, LogsView, PaneId } from "../../types";
+import { LAYERS } from "../../actions";
+import { open } from "../../palette/session";
 import { nextMode } from "./match";
 import { focusedPatterns, type FocusedPatterns } from "./patterns-model";
 import { templateRegex } from "./patterns";
@@ -146,6 +148,11 @@ registerActions({
     },
   ),
   "logs.structured": logs((f) => f.pl.session.setStructured(!f.pl.session.structured)),
+  "logs.filters": logs((f) => open("palette.logFilters", LAYERS.pickerLogs, { session: f.pl.session })),
+  "logs.clearFilters": logs(
+    (f) => f.pl.session.setFieldFilters([]),
+    (f) => f.pl.session.fieldFilters.length > 0 || "no field or level filters",
+  ),
   // always beside (in place would stop the source stream, ux §4.6); one patterns pane per source
   "logs.patterns": logs((f, ctx) => {
     const open = patternsPaneOf(f.pane);

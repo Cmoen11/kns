@@ -1,7 +1,7 @@
 // One row of the log list. The outer element only carries the position, so a shift of the whole
 // list (head dropped, follow) re-renders no line content; RowBody is memoized on primitives.
 import { memo, type ReactNode } from "react";
-import { CLIP_DELAY, tip } from "../../ui";
+import { CLIP_DELAY, Icon, keepFocus, tip } from "../../ui";
 import { detectLevel } from "./level";
 import type { Matcher } from "./match";
 import { buildSegments, TRUNCATE_SLACK, wrapSegments, type Seg } from "./segments";
@@ -95,7 +95,14 @@ const RowBody = memo(function RowBody({ entry, matcher, wrapped, cols, maxUnits,
         const hits = matcher?.highlights ? matcher.ranges(line) : null;
         const keyEnd = 2 + Math.max(pad, r.key.length);
         return (
-          <div className="logs-vline" key={i}>
+          <div className="logs-vline logs-field" key={i}>
+            <button
+              type="button" tabIndex={-1} data-filter-field={i}
+              aria-label={`Filter by ${r.key}=${r.value}`} onMouseDown={keepFocus}
+              {...tip(`${r.key}=${r.value}`, { plain: true, reason: "Click to filter · Shift+click to exclude" })}
+            >
+              <Icon name="filter" />
+            </button>
             {renderSegs(buildSegments(line, [{ start: 0, end: keyEnd, tone: "muted", underline: false }], null, hits, limit))}
           </div>
         );

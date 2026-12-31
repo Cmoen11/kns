@@ -6,6 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Mo
 import { runAction, usePaneId } from "../../ui";
 import { Row } from "./Row";
 import type { LogSession } from "./session";
+import { exactFilter } from "./structured";
 import { sourceLabel } from "./targets";
 import { CLOCK_CHARS } from "./time";
 
@@ -172,11 +173,18 @@ export function LogList({ session: s, wrap, timestamps }: LogListProps) {
   // mouse parity for the line cursor; a drag that selected text is left alone. A click on the
   // pod gutter is "go to pod of line" (logs.goToPod) for that line; Ctrl/⌘+click opens it beside.
   const onClick = (e: MouseEvent) => {
-    if (!window.getSelection()?.isCollapsed) return;
     const target = e.target as HTMLElement;
     const line = target.closest<HTMLElement>("[data-seq]");
     if (!line?.dataset.seq) return;
     const seq = Number(line.dataset.seq);
+    const field = target.closest<HTMLElement>("[data-filter-field]")?.dataset.filterField;
+    if (field !== undefined) {
+      // Filter on the original pair, even if its display was cleaned or truncated.
+      const pair = s.ring.get(seq)?.fields?.[Number(field)];
+      if (pair) s.addFieldFilter(exactFilter(`.${pair[0]}`, pair[1], e.shiftKey), true);
+      return;
+    }
+    if (!window.getSelection()?.isCollapsed) return;
     if (target.closest(".logs-src")) {
       const beside = e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null;
       runAction("logs.goToPod", { pane, before: () => s.setCursor(seq), newPane: beside });

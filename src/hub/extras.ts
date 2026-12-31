@@ -35,6 +35,7 @@ const WHERE: Record<string, string> = {
   hub: "in the Tools hub",
   list: "in a list",
   "picker.dev": "in the dev sets picker",
+  "picker.logs": "in the log filter picker",
 };
 
 /** Where an action with these scopes runs ("on a table row"); "" when nothing fits. */
@@ -84,7 +85,7 @@ export const TOOL_EXTRAS: Readonly<Partial<Record<ToolId, ToolExtra>>> = {
   },
   debug: { mouse: ["Activity panel → Debug pods: open a shell, delete a copy"] },
   "logs-merged": { how: "Mark rows with `Space`, then `l`: one logs pane over all of them." },
-  "logs-structured": { mouse: ["Logs toolbar: the structured toggle"] },
+  "logs-structured": { mouse: ["Click a level or choose Filters", "Click the funnel beside an expanded field", "Shift-click to exclude a level or field value"] },
   "logs-patterns": { mouse: ["Logs toolbar: the patterns button", "Patterns view: double-click a pattern filters the logs"] },
   diff: { mouse: ["Diff toolbar: split/unified, managed fields, next and previous change"] },
   owners: { mouse: ["YAML view toolbar: the owners toggle"] },

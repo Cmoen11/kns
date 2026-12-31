@@ -287,6 +287,8 @@ function rows() {
     a("logs.previous", "logs", "p", "previous", { hint: 13 }),
     a("logs.containerPicker", "logs", "o", "container", { opens: "dialog" }),
     a("logs.expandLine", "logs", "Enter", "expand line"),
+    a("logs.filters", "logs", "L", "log filters", { opens: "dialog", hint: 9 }),
+    a("logs.clearFilters", "logs", "Shift+Backspace", "clear log filters"),
     a("logs.filterLines", "logs search.input", "F | Shift+Enter", "filter lines", { when: "a logs pane" }),
     a("logs.resumeFollow", "logs", "End | G", "follow"),
     a("search.next", "logs doc", "n", "next match"),
@@ -374,6 +376,7 @@ function rows() {
     a("picker.moveSlotDown", "picker.fav", "Shift+Down", "slot down"),
     a("picker.toggleNsFavourite", "picker.ns", "Mod+D", "favourite"),
     a("picker.toggleProtected", "picker.ctx", "Mod+T", "protected"),
+    a("picker.logExclude", "picker.logs", "Shift+Enter", "exclude value"),
 
     (g("Dialog"), a("dialog.confirm", "dialog", "Enter", "confirm")),
     a("dialog.cancel", "dialog", "Esc", "cancel"),

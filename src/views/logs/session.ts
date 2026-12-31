@@ -5,11 +5,11 @@
 import type { LogLevel } from "../../ipc/types";
 import { parseAnsi, type AnsiSpan } from "./ansi";
 import { Heights } from "./heights";
-import type { LevelHit } from "./level";
+import { detectLevel, type LevelHit } from "./level";
 import { compileMatcher, sameQuery, type Matcher, type Query } from "./match";
 import { Ring, SeqList } from "./ring";
 import { EXPAND_MAX_UNITS, unitsFor, WRAP_MAX_UNITS } from "./segments";
-import { chipPredicate, displayLine, expandedUnits, isParsed, sameFilter, type FieldFilter } from "./structured";
+import { chipPredicate, displayLine, effectiveLevel, expandedUnits, facetOf, isParsed, sameFilter, threshold, valueOf, type FieldFilter, type LevelValue } from "./structured";
 import { gutterMode, gutterWidth, markerFor, sourceKey, type GutterMode } from "./targets";
 import { formatClock } from "./time";
 
@@ -33,8 +33,10 @@ export interface Entry {
   src: number;
   text: string;
   spans: AnsiSpan[] | null;
-  /** computed on first render; undefined = not looked at yet */
+  /** Cached tint detection, also used for levels missing from the parser. */
   level?: LevelHit | null;
+  /** Bucket to decrement on eviction. Undefined if another filter hid this line. */
+  countedLevel?: LevelValue;
   /** from the backend's parser (structured mode, level chips, patterns) */
   plevel?: LogLevel;
   msg?: string;
@@ -109,9 +111,13 @@ export class LogSession {
   filtering = false;
   /** structured mode (`J`): parsed lines show as LEVEL message fields */
   structured = false;
-  /** field chips (`level>=warn`, `.traceId=abc`): lines must pass all of them */
+  /** Filters live in this pane only. Exact levels have their own predicate so the
+   * other levels remain available when one is selected. */
   fieldFilters: readonly FieldFilter[] = [];
-  private chips: ((e: Entry) => boolean) | null = null;
+  private chips: ReturnType<typeof chipPredicate> = null;
+  private levels: ReturnType<typeof chipPredicate> = null;
+  readonly levelCounts = new Map<LevelValue, number>();
+  private markers = 0;
   /** lines ever appended (the patterns view re-mines when it moved) */
   linesIn = 0;
 
@@ -218,6 +224,9 @@ export class LogSession {
   get rowCount(): number {
     return this.rows ? this.rows.length : this.ring.size;
   }
+  /** Stream notices and user marks are always visible, but never count as matching lines. */
+  get visibleLines(): number { return this.rowCount - this.markers; }
+  get bufferedLines(): number { return this.ring.size - this.markers; }
   seqAtRow(row: number): number {
     return this.rows ? this.rows.at(row) : this.ring.first + row;
   }
@@ -248,7 +257,7 @@ export class LogSession {
   }
   /** Rows are a subset of the buffer: a filter-lines search or a field chip. */
   get hiding(): boolean {
-    return this.filtering || this.chips !== null;
+    return this.filtering || this.fieldFilters.length > 0;
   }
 
   /** `J`: structured on / off. Heights change, the viewport keeps its line. */
@@ -262,10 +271,16 @@ export class LogSession {
     this.onState();
   }
 
-  /** Adds a field chip (a duplicate is ignored). */
-  addFieldFilter(f: FieldFilter): void {
-    if (this.fieldFilters.some((x) => sameFilter(x, f))) return;
-    this.setFieldFilters([...this.fieldFilters, f]);
+  /** Repeating typed chips is harmless. Picking a value again deselects it.
+   * Switching include/exclude replaces the opposite chip in a single reindex. */
+  addFieldFilter(f: FieldFilter, toggle = false): void {
+    const i = this.fieldFilters.findIndex((x) => sameFilter(x, f));
+    if (i >= 0) {
+      if (toggle) this.removeFieldFilter(i);
+      return;
+    }
+    const keep = this.fieldFilters.filter((x) => facetOf(x) !== facetOf(f) || valueOf(x) !== valueOf(f) || threshold(x) !== threshold(f));
+    this.setFieldFilters([...keep, f]);
   }
   /** Removes the chip at `index`, or the last one. */
   removeFieldFilter(index = this.fieldFilters.length - 1): void {
@@ -275,7 +290,9 @@ export class LogSession {
   setFieldFilters(filters: readonly FieldFilter[]): void {
     const keep = this.keepSeq();
     this.fieldFilters = filters;
-    this.chips = chipPredicate(filters);
+    const exactLevel = (f: FieldFilter) => f.kind === "level" && !threshold(f);
+    this.levels = chipPredicate(filters.filter(exactLevel));
+    this.chips = chipPredicate(filters.filter((f) => !exactLevel(f)));
     this.reindex();
     this.restore(keep);
     this.touch();
@@ -349,19 +366,38 @@ export class LogSession {
     const dropped = this.ring.push(e);
     if (dropped) this.onDrop(dropped);
     if (e.kind === LINE) this.linesIn++;
-    if (e.kind === LINE && this.chips && !this.chips(e)) return;
-    const m = this.matcher;
-    const pass = e.kind === LINE && m !== null && m.test(e.text);
-    if (pass && m?.highlights) this.hits.push(e.seq);
-    if (e.kind === LINE && this.filtering && !pass) return;
+    if (this.indexEntry(e) && !this.follow) this.unread++;
+  }
+
+  /** Same path for live appends and refiltering. No buffer scan on a stream frame. */
+  private indexEntry(e: Entry): boolean {
+    if (e.kind !== LINE) this.markers++;
+    else {
+      e.countedLevel = undefined;
+      if (!e.plevel && e.level === undefined) e.level = detectLevel(e.text);
+      if (this.chips && !this.chips(e, this.sources[e.src])) return false;
+      const m = this.matcher;
+      if (this.filtering && !m?.test(e.text)) return false;
+      const level = effectiveLevel(e) ?? "none";
+      e.countedLevel = level;
+      this.levelCounts.set(level, (this.levelCounts.get(level) ?? 0) + 1);
+      if (this.levels && !this.levels(e)) return false;
+      if (m?.highlights && (this.filtering || m.test(e.text))) this.hits.push(e.seq);
+    }
     this.rows?.push(e.seq);
     this.heights.push(this.unitsOf(e));
-    if (!this.follow) this.unread++;
+    return true;
   }
 
   private onDrop(old: Entry): void {
     this.droppedTotal++;
     this.expanded.delete(old.seq);
+    if (old.kind !== LINE) this.markers--;
+    if (old.countedLevel) {
+      const n = this.levelCounts.get(old.countedLevel)!;
+      if (n === 1) this.levelCounts.delete(old.countedLevel);
+      else this.levelCounts.set(old.countedLevel, n - 1);
+    }
     if (this.hits.first() === old.seq) this.hits.shift();
     if (this.rows) {
       if (this.rows.first() !== old.seq) return;
@@ -475,21 +511,18 @@ export class LogSession {
     this.onState();
   }
 
-  private reindex(): void {
-    const m = this.matcher;
+  private clearIndex(): void {
     this.hits.clear();
     this.rows = this.hiding ? new SeqList() : null;
     this.heights.clear();
+    this.markers = 0;
+    this.levelCounts.clear();
     this.pendingDropped = 0;
-    const chips = this.chips;
-    this.ring.forEach((e, seq) => {
-      if (e.kind === LINE && chips && !chips(e)) return;
-      const pass = e.kind === LINE && m !== null && m.test(e.text);
-      if (pass && m?.highlights) this.hits.push(seq);
-      if (e.kind === LINE && this.filtering && !pass) return;
-      this.rows?.push(seq);
-      this.heights.push(this.unitsOf(e));
-    });
+  }
+
+  private reindex(): void {
+    this.clearIndex();
+    this.ring.forEach((e) => this.indexEntry(e));
     if (this.currentHit !== null && !this.hits.has(this.currentHit)) this.currentHit = null;
   }
 
@@ -624,15 +657,12 @@ export class LogSession {
   clear(): void {
     this.ring.clear();
     this.queue = [];
-    this.hits.clear();
-    this.rows = this.hiding ? new SeqList() : null;
-    this.heights.clear();
+    this.clearIndex();
     this.expanded.clear();
     this.cursor = this.anchor = this.currentHit = null;
     this.unread = 0;
     this.droppedTotal = 0;
     this.skipped = 0;
-    this.pendingDropped = 0;
     this.scroll = null;
     this.touch();
     this.onState();

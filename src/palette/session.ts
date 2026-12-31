@@ -37,7 +37,7 @@ export interface Snapshot {
   pane: PaneId | null;
 }
 
-export const OVERLAYS = ["palette", "palette.picker", "palette.menu", "palette.save"] as const;
+export const OVERLAYS = ["palette", "palette.picker", "palette.logFilters", "palette.menu", "palette.save"] as const;
 export type OverlayName = (typeof OVERLAYS)[number];
 
 export interface BarState {
@@ -131,7 +131,7 @@ function begin(first: ScopeLayer): void {
 export function open(name: OverlayName, first: ScopeLayer, props?: unknown): void {
   dismiss();
   begin(first);
-  if (name === "palette" || name === "palette.picker") collectAhead();
+  if (name === "palette" || name === "palette.picker" || name === "palette.logFilters") collectAhead();
   else ahead = "";
   showOverlay(name, props);
 }
