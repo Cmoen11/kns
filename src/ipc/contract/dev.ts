@@ -106,6 +106,8 @@ export interface EnvRow {
   /** literal/configMap only, redacted */
   value?: string;
   masked: boolean;
+  /** Only for manual previews. No value could be read from this Secret or ConfigMap. */
+  unavailable?: boolean;
   hits: Hit[];
 }
 

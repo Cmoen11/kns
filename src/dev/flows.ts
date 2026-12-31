@@ -1,9 +1,9 @@
 // What the dev-set and env actions do (docs/plan-features.md §3 B-dev). Eager and small: dialogs
 // are lazy overlays, opened with a resolve callback.
-import { backend, confirm, contextFlags, focusedContext, flash, getSettings, openView, recordAction, showOverlay, toast, toasts } from "../foundation";
+import { backend, confirm, contextFlags, focusedContext, flash, getSettings, openInContext, openView, recordAction, showOverlay, toast, toasts } from "../foundation";
 import type { DevSet, DevSetDraft, EnvExportRequest, EnvExportResult, EnvFormat, EnvReport, EnvSpec, ObjRef, VolumesExportRequest } from "../ipc/types";
 import { getForwards, refreshForwards } from "../views/shell/forwards";
-import { approved, draftFromForwards, secretKeysOf } from "./model";
+import { approved, draftFromForwards, overridesFor, secretKeysOf, specOf } from "./model";
 import { devSetById, errorText, refreshDevSets } from "./store";
 
 export const OVERLAY = {
@@ -125,7 +125,7 @@ export async function deleteSet(set: DevSet): Promise<void> {
 export function editSet(set: DevSet, newPane: "right" | "down" | null): void {
   if (set.env) {
     const w = set.env.workload;
-    openView({ kind: "env", ref: { gvr: w.gvr, namespace: w.namespace, name: w.name }, container: set.env.container, devSet: set.id }, { newPane });
+    openInContext({ kind: "env", ref: { gvr: w.gvr, namespace: w.namespace, name: w.name }, container: set.env.container, devSet: set.id }, set.context, { newPane });
   } else {
     openView({ kind: "devsets", selected: set.id }, { newPane });
   }
@@ -188,17 +188,18 @@ export function saveRunning(name?: string): void {
 // ── export ──
 
 export interface ExportProps {
-  /** `deploy/orders` */
+  /** `shop/deployments/orders` */
   workload: string;
   context: string;
-  keys: number;
-  secretKeys: number;
+  report: EnvReport;
+  set?: DevSet;
+  spec: EnvSpec;
   /** copy-as: clipboard only */
   clipboardOnly: boolean;
   /** protected context: type the workload name */
   typeToConfirm?: string;
   /** `confirmText`: the typed workload name on a protected context (Rust checks it) */
-  onExport: (format: EnvFormat, destination: "file" | "clipboard", confirmText?: string) => void;
+  onExport: (included: ReadonlySet<string>, format: EnvFormat, destination: "file" | "clipboard", confirmText?: string) => void;
   /** B2: the workload whose mounted ConfigMap / Secret volumes can go to a folder (export only) */
   volumesOf?: { ref: ObjRef; container?: string };
   onExportVolumes?: (ids: string[], confirmText?: string) => void;
@@ -209,7 +210,7 @@ export interface ExportProps {
 function reportExport(r: EnvExportResult): void {
   if (r.cancelled) return flash("export cancelled");
   for (const w of r.warnings ?? []) toast({ kind: "warn", text: w });
-  const what = `${r.keys} key${r.keys === 1 ? "" : "s"} (${r.secretKeys} secret)`;
+  const what = `${r.keys} key${r.keys === 1 ? "" : "s"} (${r.secretKeys} secret${r.secretKeys === 1 ? "" : "s"})`;
   if (r.path) toast({ kind: "ok", text: `Wrote ${what} to ${r.path}` });
   else if (r.clearSeconds !== undefined) {
     toast({ kind: "ok", text: `copied ${what}, ${r.historyExcluded ? "kept out of clipboard history, " : ""}clears in ${r.clearSeconds}s` });
@@ -262,26 +263,24 @@ export async function runVolumesExport(req: VolumesExportRequest, workloadName: 
 }
 
 /** The export dialog for an env view's state. */
-export function openExport(args: { spec: EnvSpec; context: string; devSet?: string; report: EnvReport; clipboardOnly: boolean }): void {
-  const { spec, context, report } = args;
+export function openExport(args: { spec: EnvSpec; context: string; set?: DevSet; report: EnvReport; clipboardOnly: boolean }): void {
+  const { spec, context, report, set } = args;
   const w = spec.workload;
-  const included = report.rows.filter((r) => r.source !== "field" && r.source !== "resourceField" && (spec.include ? spec.include.includes(r.key) : true));
-  const secretKeys = included.filter((r) => r.source === "secret" && (spec.includeSecrets ?? []).includes(r.key)).length;
-  const keys = included.filter((r) => r.source !== "secret").length + secretKeys + (spec.overrides ?? []).filter((o) => !included.some((r) => r.key === o.key)).length;
   showOverlay(OVERLAY.export, {
-    workload: `${w.gvr.resource}/${w.name}`,
+    workload: `${w.namespace}/${w.gvr.resource}/${w.name}`,
     context,
-    keys,
-    secretKeys,
+    report, set, spec,
     clipboardOnly: args.clipboardOnly,
     typeToConfirm: contextFlags(context).protected ? w.name : undefined,
     volumesOf: args.clipboardOnly ? undefined : { ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container },
     onExportVolumes: (volumes, confirmText) =>
       void runVolumesExport({ ref: { context, gvr: w.gvr, namespace: w.namespace, name: w.name }, container: report.container, volumes, confirmText }, w.name),
-    onExport: (format, destination, confirmText) => {
-      const s = { ...spec, format };
-      const req: EnvExportRequest = args.devSet
-        ? { devSet: args.devSet, spec: s, rewrites: [], destination, clearSeconds: getSettings().clipboardClearSeconds, confirmText }
+    onExport: (included, format, destination, confirmText) => {
+      if (set && devSetById(set.id)?.hash !== set.hash) return flash("The set changed. Reopen it to review the export.", "warn");
+      // Pin the list to this preview even when all keys are ticked. Rust reloads the workload.
+      const s = { ...specOf(report, w, included, format, overridesFor(report, included, set)), include: [...included] };
+      const req: EnvExportRequest = set
+        ? { devSet: set.id, spec: s, rewrites: [], destination, clearSeconds: getSettings().clipboardClearSeconds, confirmText }
         : {
             spec: s,
             context,

@@ -8,7 +8,17 @@ import type { PaneId } from "../../types";
 import type { SearchMode } from "./search-match";
 import type { FluxOwner } from "./yaml-helpers";
 
+export interface ReviewTarget {
+  context: string;
+  kind: string;
+  name: string;
+  namespace?: string;
+}
+
 export interface ReviewState {
+  target: ReviewTarget;
+  details?: boolean;
+  position?: string;
   dryRun: "running" | "ok" | "error";
   /** the API error of the dry run or the apply */
   message: string | null;
@@ -156,6 +166,8 @@ export interface DocController {
 }
 
 export const controllers = new Map<PaneId, DocController>();
+export type ReviewController = Pick<DocController, "move" | "page" | "edge"> & { change(dir: 1 | -1): void };
+export const reviewControllers = new Map<PaneId, ReviewController>();
 
 /** When a pane's doc entry was opened in edit mode by an action (as opposed to restored from disk). */
 export const freshEdits = new Map<PaneId, number>();

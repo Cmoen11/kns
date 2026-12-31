@@ -13,7 +13,15 @@ A tool this build does not have yet is marked "coming" in the hub, without keys 
 <a id="getting-started"></a>
 ## Getting started
 
-Two paths a new user can follow from the hub: the **Start here** buttons at the top of the hub list (also `:tools start-local-dev`, `:tools start-agent`, or Home → Tools → "Start: …") open the entry that carries the path. Each step names its keys and has a button that does it on what you have selected; a step that would change something only opens its dialog. Steps tick themselves off as you go (connected, a forward running, the env view open, a dev set up; the MCP server on, the agent's first call).
+Choose a path from the hub using the **Start here** buttons at the top of the hub list (also `:tools start-investigate`, `:tools start-local-dev`, `:tools start-agent`, or Home → Tools → "Start: …") to open the matching entry. Each step names its keys and has a button that does it on what you have selected; a step that would change something only opens its dialog. Steps tick themselves off as you go (connected, a forward running, the env view open, a dev set up; the MCP server on, the agent's first call).
+
+<a id="start-investigate"></a>
+### Investigate a failing workload
+
+1. Click the failing count for the intended cluster or run `:faults`. Use `!` to cycle severity in the queue. On a regular table it still filters only that table.
+2. Select the workload and press `W` for its diagnosis. On a regular table, use `+ W` to keep the table focused and follow the cursor in a second pane.
+3. In the queue use `l` for a log preview or `p` for the previous run. Press `Esc` to return to the diagnosis on the same row.
+4. In the full timeline (`H` on a table row), select a restart and use `t` to pin the time. Compare events, available log lines and the last observed rollout. Press `t` again to return to now.
 
 <a id="start-local-dev"></a>
 ### Local development against a service
@@ -47,7 +55,7 @@ More in [Working with agents](#agents), including the dev-config recipe and the 
 <a id="palette"></a>
 ### Command palette
 
-Find and run anything: resources, actions, favourites, contexts and panes, by part of the name.
+Search visible objects in the current context and other accessible namespaces. Try `shop/orders`, `orders shop` or `deploy orders`. With `logs orders` or `why shop/orders`, select a specific result to read its logs or diagnosis. The scope tells you where kns looked. A replaced or inaccessible object needs a new selection.
 
 - **Keys:** `Mod+K` (also `Mod+Shift+P`, `leader p`). `:` opens the command bar; `>` in the palette lists actions with their keys.
 - **Mouse:** the search field in the titlebar.
@@ -73,7 +81,7 @@ Every view lives in a pane. Split, zoom, move, close, and open anything beside t
 Stream the logs of a pod or a workload, with search, time range and wrap.
 
 - **Keys:** `l` on a row; `p` shows the previous container's logs after a restart. In the logs pane `/` searches.
-- **Mouse:** the logs button on a hovered row, or right-click a row.
+- **Mouse:** Logs in the table toolbar, or right-click a row.
 - **Example:** `l` on `deploy/logsy` in `kns-spike`.
 
 <a id="shell"></a>
@@ -83,16 +91,16 @@ A terminal inside a container, in a pane. The session lives as long as its pane.
 
 - **Keys:** `s` on a pod (attach: `a`).
 - **Safety:** commands run in the container with its permissions. Closing the pane asks before it ends the session.
-- **Mouse:** the shell button on a hovered pod row.
+- **Mouse:** Shell in the pods toolbar or the row menu.
 
 <a id="describe-edit"></a>
 ### Describe, YAML and edit
 
 Read an object as describe text or YAML, and edit it with a review before anything is applied.
 
-- **Keys:** `d` describe, `y` YAML, `e` edit. Saving an edit shows a diff and a server dry run; `Enter` applies.
+- **Keys:** `d` describe, `y` YAML, `e` edit. Saving an edit shows a diff and a server dry run. Check the cluster, namespace, target and any GitOps warning. `n` and `N` move between changes, `i` opens the complete review details and `o` opens the Git source when available. `Enter` applies after a successful dry run.
 - **Safety:** apply is a cluster write. Protected contexts ask you to type the name; read-only contexts refuse.
-- **Mouse:** row buttons and the right-click menu; the format switch in the doc toolbar.
+- **Mouse:** the row menu and the table toolbar’s More menu; the format switch in the doc toolbar.
 
 <a id="port-forward"></a>
 ### Port-forward
@@ -101,7 +109,7 @@ Reach a pod, Service or workload port on localhost. A forward to a Service or wo
 
 - **Keys:** `F` on a row starts a forward (pick the Service/workload or one pod, a named port, pin the local port, a label); `:pf` lists the running ones; there `o` opens one in the browser, `c` copies the address, `Delete` stops it.
 - **Safety:** forwards bind to loopback only, but anything on your machine can use them while they run. A pinned port that is taken fails loudly instead of moving.
-- **Mouse:** the port-forward row button or right-click a row; the activity panel lists running forwards (one header per dev set) with open, copy and stop buttons.
+- **Mouse:** the row menu or the table toolbar’s More menu; the activity panel lists running forwards (one header per dev set) with open, copy and stop buttons.
 - **Example:** forward `svc/web` port 80 in `kns-spike`, then open it in the browser from the activity panel.
 
 <a id="favourites"></a>
@@ -110,7 +118,8 @@ Reach a pod, Service or workload port on localhost. A forward to a Service or wo
 Save a table view or the whole layout under a name and a slot, and recall it.
 
 - **Keys:** `'` opens the picker, `Mod+Shift+S` saves the view, `Mod+Shift+L` saves the layout; `Ctrl+1..9` recalls a view, `Alt+1..9` a layout.
-- **Commands:** `:layout save`.
+- Use `:layout save` and `:layout <name>`. To start a reusable layout, select a Deployment, StatefulSet, DaemonSet, ReplicaSet or Job and run `:inspect`.
+- **Reuse with the selected workload** in the save dialog keeps pane sizes, sort, the faults filter and the timeline range. Use a single context with one pods table and a diagnosis, a timeline, or both. At recall, select the new workload, preview the cluster and pane targets, then choose Open layout. The pods table follows the new owner's UID, Why follows the pod cursor and the timeline stays on the workload. `Esc` in the unfiltered pods table returns to the workload list. The template drops old text filters and excludes shells, exports and edits.
 - **Mouse:** the favourites button in the titlebar; the titlebar ⋯ menu.
 
 <a id="filter"></a>
@@ -120,19 +129,20 @@ Narrow a table by text, regex or labels, or show only the rows with problems.
 
 - **Keys:** `/` filters the focused table (`Tab` switches fuzzy, regex and label modes); `!` keeps only rows that are not healthy.
 - **Mouse:** the filter and faults buttons in the table's toolbar; a click on a filter chip removes it.
+- Marks outside a filter stay outside bulk actions. `Esc` clears marks first. To keep the marks, click Remove last filter.
 - **Example:** pods in `kns-spike`, `!`: `crashy`, `oomy` and `pullfail` stay.
 
 <a id="ns-health"></a>
 ### Namespace health
 
-Which namespaces have failing pods or degraded workloads, without opening them. Every namespace row in the context sidebar shows a badge (status glyph and count) when something in it is faulty; healthy namespaces stay quiet. "all namespaces" shows the total, and the titlebar says "3 failing" (or "2 warnings") for the whole context.
+The titlebar and namespace badges separate errors from warnings. Each count opens those objects in the cluster that supplied the count. If your pane is on another cluster, the queue opens beside it.
 
-- **What counts:** pods in an error state (CrashLoopBackOff, Error, ImagePull*, OOMKilled, Failed, none of the containers ready), pods in a warn state (Pending or creating for over 60s, some containers not ready, 5+ restarts), and deployments, statefulsets and daemonsets with replicas not ready. It is the table's FAULTS rule (`!`): every counted object is a row of a faults view. A table holds one kind, so `!` opens pods (or the faulty workload kind when no pod is faulty), and a badge that also counts a degraded deployment is one higher than the pods listed; the tooltip says what is in it. Warning events are not counted.
-- **Keys:** in the sidebar (`Mod+Shift+E`), `!` on a namespace row opens that namespace with FAULTS on (pods, or the workload kind when only workloads are faulty); `s` sorts namespaces with problems first. Anywhere: `:faults` (every namespace) or `:faults <namespace>`.
-- **Mouse:** a click on a badge opens its faults view (`Ctrl+click` beside); the tooltip says what is wrong ("2 pods failing, 1 deployment degraded"). A click on the titlebar summary opens the faults of every namespace.
-- **Settings:** Namespace health (on / off; off stops the watch), Namespaces with problems first.
-- **Cost:** one cluster-wide watch of pods, deployments, statefulsets and daemonsets per connected context (server-side table rows, the same as a table pane), counted in Rust; only the counts per namespace reach the window, at most once a second. Without permission to list pods in every namespace the badges stay away and the sidebar says "health unknown".
-- **Example:** badge `3` on `kns-spike`; `!` on it: `crashy`, `oomy` and `pullfail`.
+- **Scope.** `:faults` opens both severities in the focused context. `:faults shop` limits the queue to one namespace. In the sidebar, `!` opens a namespace’s queue. In a regular table, `!` still toggles that table’s faults filter.
+- **Counts.** The queue combines pods, Deployments, StatefulSets and DaemonSets. Warning events are excluded. `!` cycles severity, `t` cycles resource kind and `/` filters. The queue uses live data, so the counts can change as objects recover.
+- **Preview.** Follow the selected object with `W` for Why, `l` for a log snapshot, `p` for a previous run or `H` for recent events and changes. `Esc` returns to Why. `Enter` opens the full view. `i` hides or restores the preview.
+- **Ownership.** `o` groups objects by owner. `Space` expands or collapses a group. Pods of a Deployment are linked via ReplicaSet UIDs. Unknown owners remain separate.
+- **Since baseline.** Press `b` on complete live data and `v` to compare or return to the full queue. Status, restarts and available revision metadata distinguish new, changed, continuing and recovered objects. Missing or stale objects have an unknown outcome. Up to four scope-specific baselines stay in memory until the app exits.
+- **Coverage.** The titlebar receives counts. The queue shares table watches and reads ReplicaSets when grouping. A limited or partial result names its scope or missing data. If listing across namespaces is forbidden, choose a namespace you can access.
 
 <a id="action-log"></a>
 ### Recent (action log)
@@ -161,8 +171,9 @@ Findings with evidence for a pod, a workload or a Service, worst first. kns read
 
 - **Not for:** application bugs that leave Kubernetes healthy; read the logs for those. When kns finds nothing it says "no known cause" instead of guessing.
 - **Keys:** `W` on a row (`+W` opens it beside and follows the cursor); `Enter` on a finding follows its evidence; `c` copies the findings.
-- **Commands:** `:why`.
-- **Mouse:** the why button on a hovered row, or right-click a row.
+- `:why` opens the diagnosis. `:investigate` opens a following diagnosis beside the table.
+- The action label shows where `Enter` leads. `p` runs the suggested next check when one is available. `i` toggles full log lines and summaries. If a log search has no match, the original redacted line stays visible above the buffer.
+- **Mouse:** Why or Investigate beside in the table toolbar, or right-click a row.
 - **Example:** `W` on `deploy/crashy`: CrashLoopBackOff, exit code 1, the last log lines. `W` on `svc/db`: no endpoints, selector matches no pods.
 - **Previous logs:** when the kubelet no longer has the previous run (it answers "unable to retrieve container logs for …" as the log text) or the call fails, the evidence uses the current run's tail, or leaves the log row out; that kubelet text is never shown as a log line (packs and trap bundles say so in a note).
 
@@ -206,6 +217,7 @@ Events, restarts, rollouts and status changes of an object and what it owns, on 
 - **What it merges:** the object's events and those of its owners (ReplicaSet, Deployment, Job, CronJob), its pods and their nodes; each ReplicaSet of a Deployment with its image change (`rollout`); pod lifecycle (created, scheduled, ready, container starts and terminations with exit code, `pod`); HPA scale events (`hpa`); the Flux Kustomization's applied revision (`flux`); and rows from the event journal (`journal`) when it is on. Text is cleaned and redacted in Rust.
 - **Not for:** history the API no longer has (events live about an hour) unless the event journal was on; long-term trends.
 - **Keys:** `H` on a row opens it in place, `+H` beside (pinned: it does not follow the cursor). In the timeline `j`/`k` move, `Enter` describes the row's object, `l` opens the logs of the row's pod around that time (the smallest window that reaches back to it, timestamps on, searched on that minute; a "terminated" row opens the previous run), `Mod+R` re-reads.
+- **Pin a time.** Press `t` or click Pin time to show events and a bounded log sample within two minutes of the selection. The last observed ReplicaSet rollout at or before that time is shown separately. Order alone cannot establish the cause. An empty sample can mean the logs have rotated. Press `t` or `Esc` to return to now.
 - **Commands:** `:timeline` (last hour), `:timeline 3h`, `:timeline 2d`, `:timeline 180` (minutes, up to 7 days), typed on the row. The window is set when the timeline opens; for another window, go back and run `:timeline <window>` on the row again. A timeline does not follow the cursor.
 - **Mouse:** right-click a row → timeline; in the timeline a click selects, double-click or the row's open button describes, Ctrl+click opens beside; the toolbar has refresh and logs.
 - **Example:** `H` on `deploy/web` in `kns-spike` after `kubectl set image`: the new ReplicaSet row names the image change, followed by the old pods terminating and the new ones starting.
@@ -289,6 +301,7 @@ Browse the Postgres or MySQL/MariaDB database that runs in a pod, or the managed
 - **Commands:** `:db` on any pod, workload or Service row (or in a pod's containers view); also in the palette ("open database"). **In the view:** click a table on the left; click a column header to sort (again for descending, a third time for none); click a cell to see its whole value (JSON pretty-printed) and copy it; double-click a table to put a `SELECT` in the SQL tab. `Mod+Enter` runs the highlighted part, or the statement under the cursor, in the SQL tab. The SQL tab completes keywords, schemas, tables and their columns (with types; also after an alias, `o.`) as you type, or on `Ctrl+Space`: `Enter` or `Tab` takes a suggestion, `Esc` closes the list; `Mod+R` reloads; `:db writes` turns writes on or off.
 - **How it finds the server:** the container whose image is a database server (`postgres`, `bitnami/postgresql`, `cloudnative-pg/postgresql`, `timescaledb`, `postgis`, `pgvector`, `spilo`, `mysql`, `mariadb`, `percona-server`; not exporters, poolers, operators or admin UIs), else one with the engine's env (`POSTGRES_*`, `MYSQL_*`, `MARIADB_*`), else one listening on 5432 / 3306. A workload or Service is opened through a running pod, the primary when the pod is labelled as one (CloudNativePG, Zalando, Crunchy, Bitnami).
 - **How it logs in:** from the container's env as Kubernetes resolves it, Secret references included: `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` (and Bitnami's `POSTGRESQL_*`, `PGUSER` / `PGPASSWORD`), `MYSQL_USER` / `MYSQL_PASSWORD` / `MYSQL_ROOT_PASSWORD` (and `MARIADB_*`), `*_FILE` pointing into a mounted Secret; and the Secrets Postgres operators write (CloudNativePG `<cluster>-app` and `-superuser`, Zalando and Crunchy user secrets). The users are tried in order; when none works the view asks for a user and password. Pick another user in the bar ("connect as"), another Postgres database in the database picker.
+- The endpoint role (Writer or Reader), SQL client write setting and relay pod are separate. Connecting to a writer still starts with client writes off.
 - **Databases outside the pod:** when the object has no database server (or next to one), kns reads the env of the app's containers (up to 4) for databases it uses: connection URLs in any key (`DATABASE_URL`, `postgres://`, `mysql://`, `jdbc:postgresql://`, `jdbc:mysql://`, the AWS JDBC wrapper, Go DSNs), `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD`, split keys (`DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME`, `PGHOST` / `PGUSER` / …, `MYSQL_HOST` / …, `<ANY>_DB_HOST`, also with a role after it: `DB_CLUSTER_ENDPOINT_READ_WRITE`, `DB_HOST_RO`), libpq and ADO.NET strings. Names are read in any form: `DB_HOST`, `db.host`, `db-host`, `dbHost`, `spring.datasource.url`; the view shows them as the env writes them. When nothing names the engine (an Aurora endpoint under a plain key, no port, no driver class or dialect in the env), the server's greeting decides when kns connects: MySQL greets first, Postgres waits. When the env has a password but no user (`DB_PASSWORD`, `DB_ADMIN_PASSWORD`), type the user and pick the password from the env. The host says where it runs: **Amazon Aurora** (cluster writer, `cluster-ro-` reader, custom endpoints), **RDS Proxy**, **RDS** instances, a Service in the cluster (an ExternalName Service is followed to its host), localhost (a sidecar), or another host. An ExternalName Service whose target is a database opens the same way (no env: type the user and password, or open the app that uses it). With several (a writer and a reader, a server pod and a managed database), the bar picks between them. Credentials come from the same env (the password only ever goes to the host the env names it for); apps that sign in with **IAM database authentication** are marked: kns does not mint IAM tokens, log in as a user with a password.
 - **How kns reaches it** (the view asks, best way first):
   - **relay pod**: managed endpoints usually live in a private VPC that only the cluster reaches. kns starts a short-lived pod `kns-relay-xxxxx` in the app's namespace (`alpine/socat`, non-root, read-only root, no capabilities or service account token, 10m/16Mi requested, 250m/64Mi limit, ends itself after 8 hours, labels `app.kubernetes.io/managed-by=kns` and `kns.dev/relay`) that forwards to the host, and port-forwards to it. Connections to one target share one relay; it is deleted when the last one closes (a failed login keeps it a minute for the next try), relays still running when kns quits are deleted on the way out, and relays an earlier run of kns left behind (a crash) are deleted when the next one starts in that namespace. Starting one is a cluster write: the view asks first (namespace and target), and it is refused in a read-only context. The relay does not carry the app's labels or service account: a NetworkPolicy or a security group for pods may block it (socat's log is shown when the connection fails). Needs `create pods`, `delete pods`, `get pods/log`.
@@ -355,7 +368,7 @@ After a restart, scale or Flux reconcile you run in kns succeeds, Activity → R
 
 Adds an ephemeral container with tools (busybox, netshoot) to a running pod and opens a shell in it, sharing the target container's processes; or makes a sleeping copy of the pod for a container that crashes before you can look.
 
-- **Keys:** `B` on a pod (pods table or containers view). **Commands:** `:debug`, `:debug copy`. **Mouse:** the bug button in the pane toolbar or the row bar, or "debug container" in the row menu; the hub's Try.
+- **Keys:** `B` on a pod (pods table or containers view). **Commands:** `:debug`, `:debug copy`. **Mouse:** "debug container" in the row menu; the hub's Try.
 - **Dialog:** image (presets from Settings → debug images and the ones you used last, editable; the full reference it pulls is shown, e.g. `docker.io/library/busybox:1.37.0`), the container to share processes with. Enter adds it, waits until it runs (up to 60 s) and opens a shell titled `kns-debug-xxxxx`.
 - **Copy:** `:debug copy` creates `<pod>-debug-xxxxx` in the same namespace: every label dropped (so no Service or ReplicaSet picks it up), owner references, node and probes removed, the chosen container runs `sleep 3600` instead of its command, `restartPolicy: Never`, `activeDeadlineSeconds: 3600`, labelled `kns.dev/debug=true`. With a debug image it gets an extra `kns-debug` container sharing the process namespace.
 - **Activity → Debug pods:** the copies in this context and the debug containers this kns run added. Enter opens a shell; `x` deletes a copy (confirm); `X` deletes every copy. Ephemeral containers have no stop: they cannot be removed.
@@ -455,7 +468,8 @@ A named group of forwards (and an env file) you start and stop together, on stab
 
 - **Keys:** `E` on a workload; `Space` includes or excludes a key, `x` reveals a value, `Mod+S` exports, `c` copies as…, `s` saves it as a dev set.
 - **Commands:** `:env`.
-- **Safety:** secret values stay masked until you reveal or tick them. A written `.env` file holds what you ticked, and anything running as you can read it. A path inside a git work tree that is not git-ignored needs you to type the workload name; Rust compares the typed text before it writes (an agent's export is refused there). On a protected context every export (file or clipboard) asks for the workload name in the dialog, and Rust checks it too.
+- **Manual export.** Secrets start excluded. Select individual keys by name. Check the plaintext count, active rewrites, overrides and file or clipboard destination before confirming. Older sets without an explicit list require review. Saved choices, agent requests and mounted volumes have separate selections.
+- **Safety:** a selected key may still look masked in the table. The export contains its plaintext value. A written `.env` file holds what you ticked, and anything running as you can read it. A path inside a git work tree that is not git-ignored needs you to type the workload name; Rust compares the typed text before it writes (an agent's export is refused there). On a protected context every export (file or clipboard) asks for the workload name in the dialog, and Rust checks it too.
 - **Example:** `E` on `deploy/envdemo`, then `s` to save it as a dev set.
 - **Mounted files:** in the export dialog (`Mod+S`), "Mounted files" writes the container's ConfigMap and Secret volumes (projected sources too) to a folder you pick: each volume in its own subfolder, `items` applied. Secret volumes start unticked. The same guards as the `.env`: inside a git work tree the folder must be git-ignored (or you type the workload name), replacing existing files asks first, a cloud-synced folder warns, files are mode 0600 on macOS, and a protected context asks for the workload name. Humans only: no agent request can ask for it.
 - **Port annotations:** `k9scli.io/auto-port-forwards` and `k9scli.io/port-forwards` (`[container::][local:]port`, comma separated; the format is from memory of k9s, `[verify]` against the k9s docs) on a pod, its workload template, or the Service preselect the port in the `F` dialog and set the local port of a dependency's suggested forward (the Kafka LOCAL listener still wins). On Windows the `F` dialog also offers "own address 127.0.1.x", so a service keeps its own port.
@@ -499,7 +513,7 @@ A compact markdown pack of up to 10 objects for a coding agent: per object the w
 - **What it packs:** the marked rows, else the cursor row; the pod of a containers view; the object of a describe, YAML, why or env view; the object(s) of a logs pane.
 - **Keys:** `leader c` opens the preview in place (Ctrl+click on a "copy for agent" button opens it beside). In the preview `j`/`k` move between sections, `Space` drops a section (again puts it back), `Enter` folds one, `c` copies what is left, `Mod+S` saves it as a `.md` file through the system save dialog.
 - **Commands:** `:pack`.
-- **Mouse:** "copy for agent" in the row bar, the row menu and the bulk bar; in the preview the copy and Save buttons in the pane header and the remove button on each section.
+- **Mouse:** "copy for agent" in the row menu and the bulk bar; in the preview the copy and Save buttons in the pane header and the remove button on each section.
 - **Size line:** `14 KB · ~3.6k tokens · redacted 7 values (4 key, 2 url, 1 jwt)`, recounted for the sections you keep. The legend under it names what each rule masked (hover for the meaning).
 - **Safety:** redaction is best effort: an unknown resource can keep a secret under an innocent-looking key. kns says how many values it masked, never that the text is safe; read the preview before you paste. Packs are kept 10 minutes, in memory only.
 - **Agents:** the MCP tool `make_pack` builds the same pack (50 log lines per container, smaller blocks) within the agent's policy and namespace allowlist.

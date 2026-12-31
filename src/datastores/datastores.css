@@ -3,10 +3,19 @@
    columns. No animation. */
 
 .ds {
-  --ds-cols: 7ch minmax(9ch, 0.55fr) minmax(18ch, 2.2fr) minmax(8ch, 0.5fr) minmax(8ch, 0.6fr) minmax(14ch, 1.4fr);
+  container-type: inline-size;
+  --ds-role: 0px;
+  --ds-kind: calc(5 * var(--k-type-mono));
+  --ds-provider: calc(8 * var(--k-type-mono));
   display: flex; flex-direction: column; height: 100%; min-height: 0;
   background: var(--k-bg-pane); color: var(--k-text-2);
 }
+.ds[data-roles] { --ds-role: calc(5 * var(--k-type-mono)); }
+.ds-row, .ds-cols {
+  --ds-cols: var(--ds-kind) var(--ds-provider) var(--ds-role) minmax(0, 2.2fr) minmax(0, 0.7fr) minmax(0, 0.6fr) minmax(0, 1.35fr);
+}
+.ds:not([data-roles]) .ds-role { visibility: hidden; padding: 0; }
+.ds-row .ds-role { color: var(--k-text); }
 .ds .muted { color: var(--k-text-muted); }
 
 .ds-head {
@@ -63,7 +72,13 @@
 .ds-badge[data-provider="sidecar"], .ds-badge[data-provider="external"] { border-style: dashed; }
 
 .ds-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--k-text); font-family: var(--k-font-mono); font-size: var(--k-type-mono); unicode-bidi: isolate; }
-.ds-endpoint .muted { font-family: var(--k-font-mono); font-size: var(--k-type-mono); }
+.ds-endpoint { gap: 0; }
+.ds-endpoint .ds-tag { margin-inline-start: var(--k-luft-1); }
+.ds-endpoint .ds-host { display: flex; }
+.ds-host-start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ds-host-end { flex: none; max-width: 38%; overflow: hidden; direction: rtl; unicode-bidi: isolate; }
+.ds-dhead .ds-host { overflow-wrap: anywhere; }
+.ds-endpoint .muted { flex: none; font-family: var(--k-font-mono); font-size: var(--k-type-mono); }
 .ds-tag {
   flex: none; padding-inline: var(--k-luft-05); border-radius: var(--k-radius);
   background: var(--k-bg-chip); color: var(--k-text-3); font-size: var(--k-type-label-s);
@@ -88,3 +103,23 @@
 .ds-uname { color: var(--k-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
 .ds-ukeys { display: flex; flex-wrap: wrap; gap: var(--k-luft-05); align-items: center; }
 .ds-ucred { color: var(--k-text-3); overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+/* Free up space for the endpoint's role and port first. The full name and metadata wrap in Detail. */
+@container (max-width: 890px) {
+  .ds-row, .ds-cols { --ds-cols: var(--ds-kind) var(--ds-provider) var(--ds-role) minmax(0, 2.2fr) minmax(0, 0.6fr) minmax(0, 1fr); }
+  .ds .ds-region, .ds .ds-head-time { display: none; }
+}
+@container (max-width: 685px) {
+  .ds-row, .ds-cols { --ds-cols: var(--ds-kind) var(--ds-provider) var(--ds-role) minmax(0, 2.3fr) minmax(0, 1fr); }
+  .ds .ds-dbs, .ds-endpoint .ds-tag { display: none; }
+  .ds-users-list { display: flex; flex-direction: column; align-items: stretch; }
+  .ds-user { display: grid; gap: var(--k-luft-05); padding-block: var(--k-luft-05); }
+}
+@container (max-width: 490px) {
+  .ds-row, .ds-cols { --ds-cols: var(--ds-kind) var(--ds-provider) var(--ds-role) minmax(0, 1fr); }
+  .ds .ds-users, .ds-head .muted { display: none; }
+}
+@container (max-width: 355px) {
+  .ds-row, .ds-cols { --ds-cols: var(--ds-kind) var(--ds-role) minmax(0, 1fr); }
+  .ds .ds-provider { display: none; }
+}

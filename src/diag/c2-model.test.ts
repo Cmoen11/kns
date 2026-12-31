@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineRow, Trap } from "../ipc/types";
 import { appendSample, GAP, mergeSeed, SLOT_MS, sparkPeak, sparkText } from "./spark";
-import { logsTarget, nextSince, parseSince, rowTarget, sinceLabel, timeLabel } from "./timeline-model";
+import { atTime, logsTarget, nextSince, parseSince, rowTarget, sinceLabel, timeLabel } from "./timeline-model";
 import { journalStatusText, parseJournalArg, rowBundle, trapDetail, trapRows, trapStatusText, untilFor } from "./traps-model";
 
 const pod = { group: "", version: "v1", resource: "pods" };
@@ -15,6 +15,20 @@ const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
 });
 
 describe("timeline model", () => {
+  it("pins a two minute radius and chooses the closest preceding rollout in the same cluster and namespace", () => {
+    const pinned = row();
+    const before = row({ source: "replicaSet", at: "2026-11-22T10:03:30Z" });
+    const older = row({ source: "replicaSet", at: "2026-11-22T09:30:00Z" });
+    const after = row({ source: "replicaSet", at: "2026-11-22T10:05:31Z" });
+    const foreign = row({ source: "replicaSet", ref: { ...pinned.ref!, context: "other" } });
+    const otherNs = row({ source: "replicaSet", ref: { ...pinned.ref!, namespace: "other" } });
+    const frame = atTime([foreign, before, older, pinned, after], pinned, "c", "ns");
+    expect(frame.nearby).toEqual([before, pinned, after]);
+    expect(frame.revision).toEqual(before);
+    expect(atTime([otherNs, foreign, after], pinned, "c", "ns").revision).toBeUndefined();
+    expect(logsTarget(pinned, { ...pinned.ref!, uid: "u" })?.target).toMatchObject({ ref: { uid: "u" } });
+  });
+
   it("parses :timeline windows", () => {
     expect(parseSince([])).toBe(60);
     expect(parseSince(["180"])).toBe(180);

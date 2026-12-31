@@ -122,7 +122,7 @@ interface HeaderProps {
 }
 
 const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips, setToolbar, setLabels, setCount }: HeaderProps) {
-  // the pane number shows only in PANE mode (§11.1)
+  const multiple = useWorkspace((ws) => ws?.root.kind === "split");
   const leader = useEngineValue((e) => e.snapshot().leader);
   const link = useWorkspace((ws) => ws?.panes[id]?.link);
   const sourceIndex = useWorkspace((ws) => (ws && link?.source ? leafIds(ws.root).indexOf(link.source) + 1 : 0));
@@ -151,7 +151,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
   const watch = status.watch ? WATCH[status.watch] : null;
   return (
     <header className="pane-header" onContextMenu={onContextMenu} onPointerDown={(e) => startHeaderDrag(e.nativeEvent, id, e.currentTarget)}>
-      {leader && <span className="pane-index t-ui">{index}</span>}
+      {(leader || multiple) && <span className="pane-index t-ui">{index}</span>}
       <span className="pane-nav pane-reveal">
         <ActionButton action="history.back" keep />
         <ActionButton action="history.forward" keep />
@@ -194,8 +194,7 @@ const PaneHeader = memo(function PaneHeader({ id, index, view, zoomed, setChips,
       {draft && <span className="pane-tag t-label" dir="ltr">{draft}</span>}
       {sourceIndex > 0 && link && (
         <span className="pane-link">
-          <span className="t-ui">← {sourceIndex}</span>
-          {link.follow && <span className="pane-tag t-label">FOLLOW</span>}
+          <span className="t-ui"><span className="pane-tag">{link.follow ? "Following pane " : "From pane "}</span><span className="pane-arrow">{link.follow ? "↤" : "←"} </span>{sourceIndex}</span>
         </span>
       )}
       <span className="pane-slot pane-labels t-label" ref={setLabels} />
@@ -277,6 +276,9 @@ export const Pane = memo(function Pane({ id, index, focused, visible, zoomed }: 
       data-focused={focused || undefined}
       data-protected={(mixed && protectedCtx) || undefined}
       data-context={mixed ? context : undefined}
+      onFocus={(e) => {
+        if (e.currentTarget === e.target) e.currentTarget.querySelector<HTMLElement>(".tbl-scroll[role=grid]")?.focus({ preventScroll: true });
+      }}
       onPointerDownCapture={focused ? undefined : () => focusPane(id)}
     >
       {/* PaneContext: every ActionButton below (also through the header portals) acts on this pane */}

@@ -28,6 +28,7 @@ const STATUS_WORD = { idle: "idle", connecting: "connecting", connected: "connec
 /** Why the focused pane cannot take a namespace (the same rule as the namespace picker), or null. */
 function namespaceBlocker(): string | null {
   const v = paneView();
+  if (v?.kind === "faults") return null;
   if (v?.kind !== "table") return "this view has no namespace";
   if (resourceFor(v.gvr)?.namespaced === false) return `${v.gvr.resource} are cluster-scoped`;
   return null;
@@ -101,7 +102,7 @@ export default function ContextSidebar() {
   // the focused pane's namespace, or null when it has none
   const namespace = useWorkspace((ws) => {
     const v = ws ? viewOf(ws, ws.focused) : undefined;
-    return v?.kind === "table" ? v.namespace : null;
+    return v?.kind === "table" || v?.kind === "faults" ? v.namespace : null;
   });
   const slots = useFav((s) => s.nsSlots[active ?? ""]);
   const favourites = useFav((s) => s.favorites);
@@ -116,6 +117,8 @@ export default function ContextSidebar() {
   const byNs = useHealth((s) => (sortByHealth ? s.byNs : null));
   const healthState = useHealth((s) => s.snapshot?.state ?? null);
   const healthMessage = useHealth((s) => s.snapshot?.message);
+  const healthNotice = healthState === "partial" ? "partial" : healthState === "reconnecting" ? "stale"
+    : healthState === "forbidden" || healthState === "error" ? "health unknown" : null;
 
   // the kubeconfig may have changed since startup (the context picker does the same)
   useEffect(() => {
@@ -206,14 +209,14 @@ export default function ContextSidebar() {
           ? "syncing"
           : systemHidden
             ? "system hidden"
-            : healthOn && (healthState === "forbidden" || healthState === "error")
-              ? "health unknown"
+            : healthOn && healthNotice
+              ? healthNotice
               : undefined,
       trailingTip: forbidden && names.length > 0
         ? "The cluster does not let you list namespaces: these are your team's (catalog) and the ones you used"
         : systemHidden
           ? `Hiding ${hiddenCount} system namespace${hiddenCount === 1 ? "" : "s"}; H to show · / to search`
-          : healthOn && (healthState === "forbidden" || healthState === "error")
+          : healthOn && healthNotice
             ? `Namespace health: ${healthState}${healthMessage ? ` (${healthMessage})` : ""}`
             : undefined,
     });
@@ -249,7 +252,7 @@ export default function ContextSidebar() {
     ];
     section("favourites", "Favourites", favItems);
     return out;
-  }, [contexts, active, status, flags, tabs, known, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, hideSystem, byNs, healthState, healthMessage, sortByHealth, signingIn, loginNeeded]);
+  }, [contexts, active, status, flags, tabs, known, synced, forbidden, namespace, slots, favourites, layouts, collapsed, filter, healthOn, hideSystem, byNs, healthState, healthMessage, healthNotice, sortByHealth, signingIn, loginNeeded]);
 
   return (
     <>

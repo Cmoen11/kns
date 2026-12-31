@@ -9,6 +9,7 @@
 // the endpoint in the database or OpenSearch view (preselected), `c` copies host:port, `a` this
 // namespace / all, `/` filter. Every name is cluster text, rendered as text only.
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { endpointRole } from "../database/endpoint";
 import { fallbackNamespaces } from "../catalog/namespaces";
 import { backend, engine, focusPane, focusedPane, LAYERS, openInContext, PaneSlot, useScopeLayer, usePaneContext, type ViewProps } from "../foundation";
 import type { DataStore, DataStoreMap } from "../ipc/types";
@@ -33,6 +34,9 @@ function FilterBar({ value, onChange }: { value: string; onChange: (v: string) =
 
 function Row({ s, index, focus, allNs }: { s: DataStore; index: number; focus: boolean; allNs: boolean }) {
   const n = users(s).length;
+  const role = endpointRole(s.provider);
+  const host = t(s.host);
+  const tail = host.length > 12 ? host.slice(-Math.min(13, Math.floor(host.length / 3))) : "";
   const ns = allNs ? [...new Set([s.server?.workload.namespace, ...s.usedBy.map((u) => u.workload.namespace)].filter(Boolean))] : [];
   return (
     <div className="ds-row row t-cell" data-index={index} data-focus={focus || undefined} role="row" aria-selected={focus}>
@@ -40,19 +44,23 @@ function Row({ s, index, focus, allNs }: { s: DataStore; index: number; focus: b
         <Icon name={s.kind === "sql" ? "columns" : "search"} />
         <span className="ds-engine" title={s.engineGuessed ? "the env does not say PostgreSQL or MySQL: the server tells when you open it" : undefined}>{s.engineGuessed ? "sql" : s.engine === "postgres" ? "pg" : s.engine === "mysql" ? "mysql" : s.engine === "opensearch" ? "os" : "es"}</span>
       </span>
-      <span className="ds-cell">
+      <span className="ds-cell ds-provider">
         <span className="ds-badge" data-provider={s.provider} data-managed={isManaged(s.provider) || undefined} {...tip(s.label, { plain: true })}>
-          {providerBadge(s.provider)}
+          {role ? "Aurora" : providerBadge(s.provider)}
         </span>
       </span>
+      <span className="ds-cell ds-role">{role}</span>
       <span className="ds-cell ds-endpoint" {...tip(`${s.label}\n${endpoint(s)}${s.viaService ? `\nthrough ExternalName Service ${s.viaService}` : ""}`, { plain: true, delay: CLIP_DELAY })}>
-        <span className="ds-host" dir="ltr">{t(s.host)}</span>
-        <span className="muted">:{s.port}</span>
+        <span className="ds-host" dir="ltr">
+          <span className="ds-host-start">{host.slice(0, host.length - tail.length)}</span>
+          {tail && <span className="ds-host-end"><bdi dir="ltr">{tail}</bdi></span>}
+        </span>
+        <span className="muted ds-port">:{s.port}</span>
         {s.inVpc === true && <span className="ds-tag">VPC</span>}
         {s.inVpc === false && <span className="ds-tag">public</span>}
         {s.iamAuth && <span className="ds-tag">IAM</span>}
       </span>
-      <span className="ds-cell muted">{s.region ? t(s.region) : ""}</span>
+      <span className="ds-cell ds-region muted">{s.region ? t(s.region) : ""}</span>
       <span className="ds-cell ds-dbs">{(s.databases ?? []).map((d) => t(d)).join(", ")}</span>
       <span className="ds-cell ds-users" {...tip(users(s).map((w) => workloadLabel(w, true)).join("\n") || undefined, { plain: true })}>
         <span className="ds-count" data-zero={n === 0 || undefined}>{n}</span>
@@ -240,7 +248,7 @@ export default function DataStoresView({ pane, view, focused, visible }: ViewPro
   if (load.state === "error") return <div className="ds">{head}<EmptyState compact title="Could not read the data stores">{t(load.message)}</EmptyState></div>;
 
   return (
-    <div className="ds" data-active={focused || undefined}>
+    <div className="ds" data-active={focused || undefined} data-roles={map?.stores.some((s) => endpointRole(s.provider)) || undefined}>
       <PaneSlot name="count">{filter ? `${rows.length}/${map?.stores.length ?? 0}` : rows.length}</PaneSlot>
       {chips}
       {head}
@@ -261,11 +269,12 @@ export default function DataStoresView({ pane, view, focused, visible }: ViewPro
         <>
           <div className="ds-cols t-colhead" aria-hidden="true">
             <span className="ds-cell">kind</span>
-            <span className="ds-cell">provider</span>
+            <span className="ds-cell ds-provider">provider</span>
+            <span className="ds-cell ds-role">role</span>
             <span className="ds-cell">endpoint</span>
-            <span className="ds-cell">region</span>
-            <span className="ds-cell">databases</span>
-            <span className="ds-cell">used by</span>
+            <span className="ds-cell ds-region">region</span>
+            <span className="ds-cell ds-dbs">databases</span>
+            <span className="ds-cell ds-users">used by</span>
           </div>
           <div ref={scroll} className="ds-scroll" tabIndex={-1} role="grid" aria-label="Data stores" onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={(e) => void pick(e)}>
             {groups.map((g) => (

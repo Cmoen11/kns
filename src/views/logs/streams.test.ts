@@ -30,7 +30,8 @@ function setup() {
   const tables: { query: TableQuery; emit: (e: TableEvent) => void; closed: boolean }[] = [];
   const deps: StreamDeps = {
     backend: {
-      podsFor: (ref: ObjRef) => {
+      podsFor: (ref: ObjRef, expectedUid?: string) => {
+        if (expectedUid && expectedUid !== "original") return Promise.reject({ code: 409, reason: "ObjectReplaced", message: "replaced" });
         if (pods instanceof Error) return Promise.reject({ code: 0, reason: "Network", message: pods.message });
         return Promise.resolve(ref.gvr.resource === "pods" ? pods.filter((p) => p.name === ref.name) : pods);
       },
@@ -73,6 +74,19 @@ describe("StreamManager", () => {
     vi.setSystemTime(new Date("2024-01-01T00:00:30Z"));
   });
   afterEach(() => vi.useRealTimers());
+
+  it("refuses a reused name and rechecks an explicitly reselected UID", async () => {
+    const t = setup();
+    const cfg = cfgFor("pods", "a");
+    if (cfg.target.by !== "object") throw new Error();
+    cfg.target.ref.uid = "gone";
+    t.streams.configure(cfg);
+    await t.settle();
+    expect(t.opened).toHaveLength(0);
+    t.streams.configure({ ...cfg, target: { by: "object", ref: { ...cfg.target.ref, uid: "original" } } });
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+  });
 
   it("opens one stream per container and feeds the session", async () => {
     const t = setup();
@@ -186,6 +200,18 @@ describe("StreamManager", () => {
     await t.settle(2000);
     expect(t.opened).toHaveLength(3);
     expect(t.opened[2].query.targets[0].container).toBe("main");
+  });
+
+  it("stops retrying when the pod name now belongs to a different UID", async () => {
+    const t = setup();
+    t.setPods([pod("a", { uid: "gone" })]);
+    t.streams.configure(cfgFor("pods", "a"));
+    await t.settle();
+    t.opened[0].emit({ type: "end", pod: "a", container: "main" });
+    await t.settle(60_000);
+    expect(t.opened).toHaveLength(1);
+    expect(t.texts()).toContain("replaced");
+    expect(t.watches[t.watches.length - 1]).toBe("error");
   });
 
   it("previous logs are a one-shot read: no reattach after end or error", async () => {

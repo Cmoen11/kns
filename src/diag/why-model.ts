@@ -1,6 +1,7 @@
 // The `why` view's pure model (docs/plan-features.md §3 C1): which kinds have rules, the flat row
 // list (a finding, then its evidence), where Enter on evidence goes, and the copy text.
 // No DOM, no stores: tested in why-model.test.ts.
+import { rememberEvidence } from "../views/logs/evidence";
 import type { Diagnosis, Evidence, Finding, ObjRef } from "../ipc/types";
 import type { DiffView, DocView, Gvr, LogsView, ObjectRef, ViewState } from "../types";
 
@@ -114,7 +115,10 @@ export function evidenceTarget(e: Evidence, base: ObjRef, env: EvidenceEnv): Vie
         timestamps: true,
         filterLines: false,
       };
-      if (text) view.match = { mode: "re", text: escapeRe(text) };
+      if (text) {
+        view.match = { mode: "re", text: escapeRe(text) };
+        rememberEvidence(view.match, e);
+      }
       return view;
     }
     case "event": {
@@ -199,4 +203,47 @@ export function countLabel(d: Diagnosis | null): string {
   if (!d) return "";
   const n = d.findings.filter((f) => f.severity !== "info").length;
   return n === 0 ? (d.findings.length ? `${d.findings.length} note${d.findings.length === 1 ? "" : "s"}` : "no cause") : `${n} finding${n === 1 ? "" : "s"}`;
+}
+
+/** One read-only next step based on evidence. Never redirect to a different pod by guesswork. */
+export function suggestedStep(d: Diagnosis | null, active?: WhyRow): { label: string; view: LogsView | Extract<ViewState, { kind: "table" }> } | null {
+  if (!d || !active || active.type === "next") return null;
+  const finding = d.findings[active.finding];
+  if (!finding) return null;
+  const previous = finding.evidence.find((e) => e.type === "logLine" && e.previous);
+  const reason = [finding.title, finding.detail, ...finding.evidence.map((e) =>
+    e.type === "event" ? e.event.reason : e.type === "field" ? e.value : "")].join(" ");
+  const pod = d.ref.gvr.resource === "pods";
+  if (previous?.type === "logLine" || (pod && /CrashLoop|OOMKilled|last exit|restarts?:/i.test(reason))) {
+    const name = previous?.type === "logLine" ? previous.pod : d.ref.name;
+    const container = previous?.type === "logLine" ? previous.container : "*";
+    if (!name) return null;
+    return {
+      label: `Previous logs · ${container === "*" ? name : container}`,
+      view: { kind: "logs", target: { by: "object", ref: { gvr: { group: "", version: "v1", resource: "pods" }, namespace: d.ref.namespace, name } },
+        container, since: "tail", previous: true, wrap: true, timestamps: true, filterLines: false },
+    };
+  }
+  const label = /image.?pull|errimagepull|failed to pull/i.test(reason) ? "Image pull events"
+    : /pending|schedul/i.test(reason) ? "Scheduling events" : "";
+  if (!label) return null;
+  const event = finding.evidence.find((e) => e.type === "event" && e.event.objectName);
+  const name = event?.type === "event" ? event.event.objectName : d.ref.name;
+  return { label, view: { kind: "table", gvr: EVENTS_GVR, namespace: d.ref.namespace ?? "*", filters: [{ mode: "fuzzy", text: name }], faultsOnly: false, sort: null, wide: false } };
+}
+
+export function targetLabel(v: ViewState): string {
+  if (v.kind === "logs") return v.previous ? "Previous logs" : "Open logs";
+  if (v.kind === "doc") return v.format === "yaml" ? "Open YAML" : "Describe";
+  if (v.kind === "table") return "Open events";
+  return v.kind === "diff" ? "Compare revisions" : "Open";
+}
+
+export function logSummary(text: string): string {
+  try {
+    const data = JSON.parse(text);
+    const msg = data?.msg ?? data?.message;
+    if (typeof msg === "string" && msg.trim()) return typeof data.level === "string" ? `${data.level} · ${msg}` : msg;
+  } catch { /* plain text */ }
+  return text;
 }

@@ -93,8 +93,36 @@ export interface RankOptions<T> {
   text: (item: T) => string;
   /** extra texts that may also match (short names, kind); a hit there has no positions */
   keywords?: (item: T) => readonly string[] | undefined;
+  /** Object rows only. Match the visible namespace/name path and allow words in different fields. */
+  scope?: (item: T) => string | undefined;
   /** added to the score of a matching item (recency) */
   bonus?: (item: T) => number;
+}
+
+function fieldMatch(q: string, text: string, keys: readonly string[]): FuzzyMatch | null {
+  let best = fuzzyMatch(q, text);
+  for (const key of keys) {
+    const m = fuzzyMatch(q, key);
+    if (m && (!best || m.score - 5 > best.score)) best = { score: m.score - 5, positions: [] };
+  }
+  return best;
+}
+
+function objectMatch(words: string[], name: string, scope: string, keys: readonly string[]): FuzzyMatch | null {
+  let score = 0;
+  const positions = new Set<number>();
+  for (const word of words) {
+    const slash = word.indexOf("/");
+    // An explicit namespace is a constraint. Never expand a typo to another namespace.
+    if (slash >= 0 && (!scope || word.slice(0, slash) !== scope.toLowerCase())) return null;
+    const target = word.slice(slash + 1);
+    const match = slash >= 0 ? fuzzyMatch(target, name) : fieldMatch(target, name, keys);
+    if (!match) return null;
+    // Exact names and paths outrank incidental mentions in help, even after recency.
+    score += match.score + (target === name.toLowerCase() ? 40 : 0) + (slash >= 0 ? 80 : 0);
+    for (const i of match.positions) positions.add(i);
+  }
+  return { score, positions: [...positions].sort((a, b) => a - b) };
 }
 
 /**
@@ -104,14 +132,12 @@ export interface RankOptions<T> {
 export function rank<T>(items: readonly T[], query: string, opts: RankOptions<T>): Ranked<T>[] {
   const q = query.trim();
   if (q.length === 0) return items.map((item) => ({ item, score: 0, positions: [] }));
+  const words = q.toLowerCase().split(/\s+/);
   const out: (Ranked<T> & { i: number })[] = [];
   items.forEach((item, i) => {
-    let best = fuzzyMatch(q, opts.text(item));
-    for (const k of opts.keywords?.(item) ?? []) {
-      const m = fuzzyMatch(q, k);
-      // a keyword hit ranks slightly below the same hit on the label
-      if (m && (!best || m.score - 5 > best.score)) best = { score: m.score - 5, positions: [] };
-    }
+    const scope = opts.scope?.(item);
+    const keys = opts.keywords?.(item) ?? [];
+    const best = scope === undefined ? fieldMatch(q, opts.text(item), keys) : objectMatch(words, opts.text(item), scope, keys);
     if (!best) return;
     out.push({ item, score: best.score + (opts.bonus?.(item) ?? 0), positions: best.positions, i });
   });

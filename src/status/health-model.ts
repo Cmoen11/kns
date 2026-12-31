@@ -10,6 +10,10 @@ export function nsCount(h: NsHealth | undefined): number {
   return h.podsFailing + h.podsWarn + h.workloads.reduce((n, w) => n + w.down + w.degraded, 0);
 }
 
+export function nsFailing(h: NsHealth): number {
+  return h.podsFailing + h.workloads.reduce((n, w) => n + w.down, 0);
+}
+
 export function nsSeverity(h: NsHealth | undefined): Severity | null {
   if (!h || nsCount(h) === 0) return null;
   return h.podsFailing > 0 || h.workloads.some((w) => w.down > 0) ? "error" : "warn";
@@ -31,12 +35,6 @@ export function healthText(h: NsHealth | undefined): string {
   return parts.length > 0 ? parts.join(", ") : "healthy";
 }
 
-/** The resource a badge click opens with FAULTS on: pods when a pod is faulty, else the first workload kind. */
-export function faultsResource(h: NsHealth | undefined): "pods" | WorkloadKind {
-  if (!h || h.podsFailing + h.podsWarn > 0) return "pods";
-  return h.workloads.find((w) => w.down + w.degraded > 0)?.kind ?? "pods";
-}
-
 export interface HealthTotals {
   /** namespaces with a fault */
   namespaces: number;
@@ -54,7 +52,7 @@ export function totals(s: NsHealthSnapshot | null): HealthTotals {
     if (c === 0) continue;
     out.namespaces++;
     out.count += c;
-    out.failing += h.podsFailing + h.workloads.reduce((x, w) => x + w.down, 0);
+    out.failing += nsFailing(h);
   }
   out.severity = out.count === 0 ? null : out.failing > 0 ? "error" : "warn";
   return out;

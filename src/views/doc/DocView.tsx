@@ -1,7 +1,7 @@
 // The doc view (docs/ux.md §13.1, §13.2): one CodeMirror editor for describe, YAML, JSON and
 // secrets in view, edit and review. This module is the lazy chunk; everything CodeMirror lives
 // behind it. React renders only the chrome around the editor; the document never enters React.
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { LAYERS } from "../../actions";
 import { PaneSlot, useScopeLayer, useWorkspace, type ViewProps } from "../../foundation";
 import type { DocView as DocViewState, PaneId } from "../../types";
@@ -9,7 +9,9 @@ import { ActionButton, ActionHint, BarInput, Button, EmptyState, FilterChip, Gly
 import { useOwners } from "../../diff/owners-state";
 import { Controller } from "./controller";
 import { Review } from "./Review";
-import { controllers, useDocUi } from "./session";
+import { useCatalog } from "../../catalog/store";
+import { gitRepository, ownerWarning } from "./review-model";
+import { controllers, useDocUi, type ReviewState } from "./session";
 import "./doc.css";
 
 function SearchBar({ pane }: { pane: PaneId }) {
@@ -56,75 +58,69 @@ function DiscardDialog({ pane, secret }: { pane: PaneId; secret: boolean }) {
   );
 }
 
-function ReviewLines({ pane }: { pane: PaneId }) {
-  const dryRun = useDocUi(pane, (s) => s.review?.dryRun);
-  const message = useDocUi(pane, (s) => s.review?.message ?? null);
-  const warnings = useDocUi(pane, (s) => s.review?.warnings);
-  const conflict = useDocUi(pane, (s) => s.review?.conflict ?? null);
-  const flux = useDocUi(pane, (s) => s.review?.flux ?? null);
-  const argo = useDocUi(pane, (s) => s.review?.argo ?? null);
-  const applying = useDocUi(pane, (s) => s.review?.applying ?? false);
+function ReviewLines({ review, messages }: { review: ReviewState; messages: RefObject<HTMLDivElement | null> }) {
+  const { dryRun, message, warnings, conflict, flux, argo, applying, target, details, position } = review;
+  const repo = useCatalog((s) => gitRepository(s.catalog, target.namespace, review));
+  const warning = ownerWarning(review);
+  const owner = flux ? `${flux.resource === "kustomizations" ? "Kustomization" : "HelmRelease"} ${flux.namespace}/${flux.name}` : argo;
+  useEffect(() => {
+    if (messages.current) messages.current.scrollTop = 0;
+  }, [messages, details, message]);
   return (
-    <div className="doc-lines t-ui" role="status">
-      {applying ? (
-        <div className="doc-line">applying</div>
-      ) : dryRun === "running" ? (
-        <div className="doc-line">dry run running</div>
-      ) : dryRun === "ok" ? (
-        <div className="doc-line">
-          <Glyph state="ok" />
-          <span>dry run ok</span>
-        </div>
-      ) : (
-        <div className="doc-line" data-state="error">
-          <Glyph state="error" />
-          <span className="doc-line-text">{message ?? "dry run failed"}</span>
-        </div>
-      )}
-      {/* the conflict banner: what happened, then the one way on (its key and a button) */}
-      {conflict === "version" && (
-        <div className="doc-line doc-conflict" data-state="warn">
-          <Glyph state="warn" />
-          <span className="t-label">Conflict</span>
-          <span className="doc-line-text">The object changed on the server while you edited. Nothing was applied.</span>
-          <span className="doc-line-hint"><ActionHint action="review.rebase" label="rebase onto the new version" /></span>
-        </div>
-      )}
-      {conflict === "fieldManager" && (
-        <div className="doc-line doc-conflict" data-state="warn">
-          <Glyph state="warn" />
-          <span className="t-label">Conflict</span>
-          <span className="doc-line-text">Another field manager owns fields this edit changes.</span>
-          <span className="doc-line-hint"><ActionHint action="review.apply" label="take them over (asks first)" /></span>
-        </div>
-      )}
-      {warnings?.map((w, i) => (
-        <div className="doc-line" data-state="warn" key={i}>
-          <Glyph state="warn" />
-          <span className="doc-line-text">{w}</span>
-        </div>
-      ))}
-      {flux && (
-        <div className="doc-line" data-state="warn">
-          <Glyph state="warn" />
-          <span className="doc-line-text">
-            Managed by Flux ({flux.resource === "kustomizations" ? "Kustomization" : "HelmRelease"} {flux.namespace}/{flux.name}): this change will be reverted
-          </span>
-          <span className="doc-line-hint"><ActionHint action="review.suspendFlux" label="suspend it first" /></span>
-        </div>
-      )}
-      {argo && (
-        <div className="doc-line" data-state="warn">
-          <Glyph state="warn" />
-          <span className="doc-line-text">
-            Managed by Argo CD ({argo}): the app shows OutOfSync, and its next sync (at once with self-heal) reverts this change. Change it in Git to keep it.
+    <div className="doc-lines doc-result t-ui-multi" data-details={details || undefined}>
+      <div ref={messages} className="doc-messages selectable" role="status">
+        <div className="doc-line doc-target">
+          <span>{[target.context, target.namespace, `${target.kind} ${target.name}`].filter(Boolean).join(" / ")}</span>
+          <span className="doc-outcome">
+            {!applying && dryRun !== "running" && <Glyph state={dryRun === "ok" ? "ok" : "error"} />}
+            {applying ? "Applying…" : dryRun === "running" ? "Dry run…" : dryRun === "ok" ? "Dry run OK" : "Failed"}
           </span>
         </div>
-      )}
-      {/* the two ways out of REVIEW, always on screen (the header toolbar is revealed on hover) */}
+        {warning && (
+          <div className="doc-line" data-state="warn">
+            <Glyph state="warn" />
+            <span className="doc-line-text">
+              {warning} {repo ? <ActionButton action="review.git" label="Change in Git" icon="open" showLabel showKeys /> : "Change it in Git to keep it."}
+            </span>
+          </div>
+        )}
+        {details && owner && <div className="doc-line"><span className="doc-line-text">Managed by {owner}{repo && ` · ${repo}`}</span></div>}
+        {details && !warnings.length && dryRun === "ok" && <div className="doc-line">The server returned no warnings.</div>}
+        {flux && <div className="doc-line"><ActionHint action="review.suspendFlux" label="suspend Flux first" /></div>}
+        {conflict && (
+          <div className="doc-line doc-conflict" data-state="warn">
+            <Glyph state="warn" />
+            <span className="doc-line-text">
+              {conflict === "version" ? (
+                <>The object changed on the server. Nothing was applied. <ActionHint action="review.rebase" label="rebase onto the new version" /></>
+              ) : (
+                <>Another field manager owns fields this edit changes. <ActionHint action="review.apply" label="take them over (asks first)" /></>
+              )}
+            </span>
+          </div>
+        )}
+        {dryRun === "error" && (
+          <div className="doc-line" data-state="error">
+            <Glyph state="error" />
+            <span className="doc-line-text">{message ?? "Dry run failed"}</span>
+          </div>
+        )}
+        {warnings.map((w, i) => (
+          <div className="doc-line" data-state="warn" key={i}>
+            <Glyph state="warn" />
+            <span className="doc-line-text">{w}</span>
+          </div>
+        ))}
+      </div>
       <div className="doc-line doc-review-acts">
-        <ActionButton action="review.apply" className="doc-act" icon="check" label="Apply" showLabel showKeys keep />
+        <ActionButton action="review.apply" className="doc-act" icon="check" label={conflict === "fieldManager" ? "Force apply…" : "Apply"} showLabel showKeys keep />
         <ActionButton action="review.back" className="doc-act" icon="back" label="Back to edit" showLabel showKeys keep />
+        <ActionButton action="review.details" className="doc-act" label="Details" active={!!details} showLabel showKeys keep />
+        <span className="doc-change-nav">
+          <span role="status">{position}</span>
+          <ActionButton action="review.previousChange" className="doc-act" icon="up" showKeys keep />
+          <ActionButton action="review.nextChange" className="doc-act" icon="caret" showKeys keep />
+        </span>
       </div>
     </div>
   );
@@ -221,6 +217,7 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
 
 export default function DocView({ pane, view, focused, visible }: ViewProps<"doc">) {
   const host = useRef<HTMLDivElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
   const ctl = useRef<Controller | null>(null);
   const latest = useRef({ view, focused, visible });
   latest.current = { view, focused, visible };
@@ -276,7 +273,7 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
       </PaneSlot>
       <PaneSlot name="count">{query && !inReview ? `${matches === 0 ? 0 : current + 1}/${matches}` : null}</PaneSlot>
 
-      {inReview && <ReviewLines pane={pane} />}
+      {inReview && <ReviewLines review={review} messages={messages} />}
       {apiError && !inReview && (
         <div className="doc-lines t-ui" role="alert">
           <div className="doc-line" data-state="error">
@@ -286,7 +283,7 @@ export default function DocView({ pane, view, focused, visible }: ViewProps<"doc
         </div>
       )}
       <div className="doc-editor" ref={host} hidden={inReview || loadError !== null} />
-      {inReview && <Review before={review.before} after={review.after} format={view.format} wrap={view.wrap} split={review.split} />}
+      {inReview && <Review pane={pane} messages={messages} before={review.before} after={review.after} format={view.format} wrap={view.wrap} split={review.split} />}
       {loadError !== null && <EmptyState compact>{loadError}</EmptyState>}
       {loading && loadError === null && <div className="doc-loading t-ui">loading</div>}
       {discardAsk && <DiscardDialog pane={pane} secret={view.format === "secret"} />}

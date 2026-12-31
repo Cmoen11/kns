@@ -1,6 +1,7 @@
 // YAML/JSON helpers for the doc view: error-to-line mapping, conflict classification, Flux owner
 // detection and the secret document. Pure; no CodeMirror, no backend.
 import { LineCounter, isMap, isScalar, isSeq, parseDocument, stringify, type Node } from "yaml";
+import type { ReviewTarget } from "./session";
 import type { BackendError, Json } from "../../ipc/types";
 import { argoOwner, argoOwnerText } from "../../actions/ops/argo";
 
@@ -239,4 +240,21 @@ export function maskSecretPair(before: Record<string, string>, after: Record<str
   const side = (mine: Record<string, string>, other: Record<string, string>, tag: string) =>
     Object.keys(mine).sort().map((k) => `${k}: ${MASK}${k in other && other[k] !== mine[k] ? ` (${tag})` : ""}`).join("\n") + "\n";
   return { before: side(before, after, "current"), after: side(after, before, "changed") };
+}
+
+
+/** Apply targets the submitted manifest, which can differ from the object we opened. Keep only
+ * identifiers, including when the manifest is a Secret. The server's dry run resolves defaults. */
+export function manifestTarget(text: string, fallback: ReviewTarget): ReviewTarget {
+  const doc = parseDocument(text);
+  const id = (path: string[], otherwise?: string) => {
+    const value = doc.getIn(path);
+    return typeof value === "string" && value ? value : otherwise;
+  };
+  return {
+    context: fallback.context,
+    kind: id(["kind"]) ?? fallback.kind,
+    name: id(["metadata", "name"]) ?? fallback.name,
+    namespace: id(["metadata", "namespace"], fallback.namespace ? "(context default)" : undefined),
+  };
 }

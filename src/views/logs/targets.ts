@@ -35,7 +35,7 @@ export function streamConfig(view: LogsView, context: string | null): StreamConf
   return { context, target: view.target, container: view.container, since: view.since, previous: view.previous };
 }
 
-const refKey = (r: ObjectRef): string => `${r.gvr.group}|${r.gvr.resource}|${r.namespace ?? ""}|${r.name}`;
+const refKey = (r: ObjectRef): string => `${r.gvr.group}|${r.gvr.resource}|${r.namespace ?? ""}|${r.name}|${r.uid ?? ""}`;
 
 const targetKey = (t: StreamConfig["target"]): string =>
   t.by === "object"
@@ -89,6 +89,7 @@ export const settingsKey = (c: StreamConfig): string => [c.context, c.container,
 export type ContainerKind = "container" | "init" | "ephemeral";
 
 export interface SourceSpec {
+  uid?: string;
   namespace: string;
   pod: string;
   container: string;
@@ -112,7 +113,7 @@ export function expandSources(pods: readonly PodRef[], container: string, maxPod
   const sources: SourceSpec[] = [];
   for (const pod of used) {
     for (const c of containersOf(pod)) {
-      if (container === "*" || c.name === container) sources.push({ namespace: pod.namespace, pod: pod.name, container: c.name, kind: c.kind });
+      if (container === "*" || c.name === container) sources.push({ uid: pod.uid, namespace: pod.namespace, pod: pod.name, container: c.name, kind: c.kind });
     }
   }
   return { sources, skippedPods: sorted.length - used.length };

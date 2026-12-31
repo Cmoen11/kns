@@ -1,6 +1,4 @@
-// Getting-started paths of the Tools hub (docs/plan-features.md §3 I, final pass): "local
-// development against a service" and "connect an agent", as ordered steps a new user follows from
-// the hub. They live on existing entries (env, mcp), so no new ToolId; each step names its keys and
+// Getting-started paths of the Tools hub. They live on existing entries. Each step names its keys and
 // command and has a "Do it" button that runs the step's action through the same Try resolution
 // (current object, the pane that holds it). Steps that would change something only open their
 // action's own dialog. docs/tools.md#start-local-dev and #start-agent hold the same text.
@@ -12,7 +10,7 @@ export type GuideCheck = "connected" | "forward" | "envOpen" | "devSetUp" | "mcp
 
 export interface GuideStep {
   title: string;
-  /** one or two sentences; `code` spans allowed */
+  /** Inline `code` or `@action.id` for a live keybinding. */
   body: string;
   /** the button: runs `action` like a Try (needs decides where) */
   run?: { action: ActionId; needs: TryNeeds; label: string; writes?: boolean };
@@ -23,7 +21,7 @@ export interface GuideStep {
 }
 
 export interface Guide {
-  id: "start-local-dev" | "start-agent";
+  id: "start-investigate" | "start-local-dev" | "start-agent";
   /** the hub entry that shows it */
   tool: ToolId;
   title: string;
@@ -33,6 +31,34 @@ export interface Guide {
 
 export const GUIDES: readonly Guide[] = [
   {
+    id: "start-investigate",
+    tool: "why",
+    title: "Investigate a failing workload",
+    summary: "Choose a fault, check Why and the logs, then return to the same row",
+    steps: [
+      {
+        title: "Choose a fault",
+        body: "Open the affected objects and select a row. If you already have a workload selected, continue below.",
+        run: { action: "health.faults", needs: "none", label: "Open faults" },
+        command: ":faults",
+      },
+      {
+        title: "Check the explanation",
+        body: "In Faults, `@faults.why` shows the diagnosis. Check the exit reason and the evidence before opening a log.",
+        run: { action: "res.why", needs: "row", label: "Why" },
+      },
+      {
+        title: "Read the logs",
+        body: "In Faults, use `@faults.logs` for current logs. After a restart, try `@faults.previous` for the previous container.",
+        run: { action: "res.logs", needs: "row", label: "Logs" },
+      },
+      {
+        title: "Return to the object",
+        body: "From the log preview, `@filter.clear` restores the diagnosis on the same row. From a full view, `@history.back` returns to the previous view.",
+      },
+    ],
+  },
+  {
     id: "start-local-dev",
     tool: "env",
     title: "Local development against a service",
@@ -40,13 +66,13 @@ export const GUIDES: readonly Guide[] = [
     steps: [
       {
         title: "Find the service",
-        body: "Connect to the context and open the Services or Deployments of its namespace: `Ctrl+K` and type `svc` or `deploy`, or `:svc <namespace>`. Put the cursor on the row.",
+        body: "Use `@palette.open` and type `svc` or `deploy`. You can also run `:svc <namespace>` and select a row.",
         run: { action: "palette.open", needs: "none", label: "Open the palette" },
         done: "connected",
       },
       {
         title: "Just talk to it: forward a port",
-        body: "`F` on the Service forwards a local port to a ready pod; it follows restarts and rollouts on the same port. In `:pf`, `C` copies a connection string (postgres://, redis://, …) and `o` opens HTTP in the browser.",
+        body: "`@pf.start` on the Service forwards a port to a ready pod. In `:pf`, `@pf.copyUrl` copies a connection string and `@pf.openBrowser` opens HTTP in the browser.",
         run: { action: "pf.start", needs: "row", label: "Forward the cursor row" },
         done: "forward",
       },
@@ -58,19 +84,19 @@ export const GUIDES: readonly Guide[] = [
       },
       {
         title: "Run it locally: read its env",
-        body: "`E` on the workload (Deployment, StatefulSet, pod …) lists its env, where each value comes from and what it talks to, with in-cluster addresses rewritten to forwards and warnings for consumer groups and migrations.",
+        body: "Use `@dev.fromWorkload` on the workload to see its environment, sources and dependencies. Check warnings for consumer groups and migrations.",
         run: { action: "dev.fromWorkload", needs: "workload", label: "Env of the cursor workload" },
         command: ":env",
         done: "envOpen",
       },
       {
         title: "Save it as a dev set",
-        body: "In the env view, `Space` leaves keys out and `s` saves the forwards and the env config as a dev set you start and stop in one go.",
+        body: "In the env view, use `@env.toggleKey` to change which keys to include. Use `@env.saveSet` to save the forwards and env settings together.",
         run: { action: "env.saveSet", needs: "envPane", label: "Save as dev set", writes: true },
       },
       {
         title: "Start the set and export the env",
-        body: "`leader e` opens the dev sets: `Enter` starts one, `Mod+Shift+Backspace` stops it. `Mod+S` in the env view writes a `.env` file; secret values stay out unless you tick them.",
+        body: "Open dev sets with `@dev.picker`. Use `@list.accept` to start a set and `@picker.devDown` to stop it. In the env view, `@env.export` lets you review the selection before export.",
         run: { action: "dev.picker", needs: "none", label: "Open the dev sets" },
         command: ":dev up <name>",
         done: "devSetUp",
@@ -101,13 +127,13 @@ export const GUIDES: readonly Guide[] = [
       },
       {
         title: "Review what it asks to do",
-        body: "Forwards, dev sets, env exports and changes arrive as requests: `leader y` (or the `agent 1` item in the bottom row) opens one dialog with everything that would happen. Approve, reject with a reason, or `Esc` for later.",
+        body: "Use `@proposals.next` to review the proposed actions together. Approve, reject with a reason or leave the request for later.",
         run: { action: "proposals.next", needs: "none", label: "Review a request" },
         command: ":proposals",
       },
       {
         title: "See and revoke",
-        body: "`:agents` lists clients, policies and every call; `x` revokes an agent (its open requests end, its forwards stop), `X` stops the server.",
+        body: "`:agents` lists clients, policies and calls. Use `@agents.revoke` to revoke an agent and end its requests and forwards, or `@agents.stopServer` to stop the server.",
         run: { action: "agents.open", needs: "none", label: "Open the agents view" },
         command: ":agents",
       },

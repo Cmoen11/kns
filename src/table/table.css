@@ -144,17 +144,12 @@
 
 /* the row action bar: one element for the hovered row. The rail is as wide as the visible table
    and sticks to its left edge, so the bar stays at the right edge while the rows scroll sideways */
-.tbl-rail { position: sticky; left: 0; height: 0; pointer-events: none; }
+.tbl-rail { position: relative; height: 0; pointer-events: none; }
 .tbl-rowbar {
   --tbl-bar-bg: var(--k-row-hover);
   position: absolute; right: 0; display: flex; align-items: center; gap: var(--k-luft-05);
-  height: var(--k-h-row); padding-inline: var(--k-luft-05) var(--k-luft-15);
+  height: var(--k-h-row); width: 28px; justify-content: center;
   background: var(--tbl-bar-bg); pointer-events: auto;
-}
-/* the cells under the bar fade out instead of being cut by an edge */
-.tbl-rowbar::before {
-  content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: var(--k-luft-4); pointer-events: none;
-  background: linear-gradient(to right, color-mix(in srgb, var(--tbl-bar-bg) 0%, transparent), var(--tbl-bar-bg));
 }
 .tbl-rowbar[data-cursor] { --tbl-bar-bg: var(--k-row-focus-idle); }
 .tbl[data-focused] .tbl-rowbar[data-cursor] { --tbl-bar-bg: var(--k-row-focus); }
@@ -175,3 +170,18 @@
 .tbl-colmenu-check { width: var(--k-luft-35); padding-left: var(--k-luft-1); cursor: pointer; }
 .tbl-colmenu-check .tbl-check { box-shadow: inset 0 0 0 var(--k-hair) var(--k-text-3); }
 .tbl-colmenu-check .tbl-check[data-on] { background: var(--k-mark); box-shadow: none; }
+
+.tbl-scroll:focus { outline: none; }
+.tbl-mark-note {
+  display: flex; gap: var(--k-luft-2); align-items: center; flex-wrap: wrap;
+  padding-inline: var(--k-luft-15); color: var(--k-text-2); background: var(--k-bg-header);
+}
+
+.tbl-pod-detail {
+  display: flex; align-items: baseline; flex-wrap: wrap; flex: none;
+  padding: var(--k-luft-1) var(--k-luft-15); gap: var(--k-luft-05) var(--k-luft-2);
+  background: var(--k-bg-header); color: var(--k-text-muted); overflow: auto; max-height: 30%;
+}
+.tbl-pod-detail strong { font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+.tbl-pod-detail span { white-space: nowrap; }
+.tbl-pod-detail b { color: var(--k-text-2); font-weight: 400; font-variant-numeric: tabular-nums; }

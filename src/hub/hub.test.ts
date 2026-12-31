@@ -89,6 +89,15 @@ describe("try it", () => {
     expect(plan).toMatchObject({ ok: true, pane: "p1", back: false, label: "Try: why → deployment/web" });
   });
 
+  it("previews Why and Logs on the original fault after restoring its exact cursor", () => {
+    const pod = ref("pods", "crashy");
+    const source = env({ focused: "p1", previousKind: "faults", current: cur(pod, { kind: "faults" }) });
+    expect(resolveTry(why, source)).toMatchObject({ action: "faults.why", waitFor: pod, back: true });
+    expect(resolveTry(built(toolById("logs")!), source)).toMatchObject({ action: "faults.logs", waitFor: pod, back: true });
+    expect(resolveTry(built(toolById("debug")!), source).ok).toBe(false);
+    expect(resolveTry(built(toolById("logs")!), env({ current: cur(ref("configmaps", "settings")) })).ok).toBe(false);
+  });
+
   it("says what is missing", () => {
     expect(resolveTry(why, env())).toMatchObject({ ok: false, reason: "select a row in a table first" });
     const debug = built(toolById("debug")!);
@@ -162,10 +171,10 @@ describe("mouse paths", () => {
   it("derives paths from the pointer registries", () => {
     const lists = { rowBar: new Set(["res.why"]), rowMenu: new Set(["res.why"]), bulk: new Set(["res.diff"]), windowMenu: new Set(["hub.open"]), titlebar: new Map([["hub.open", "tools"]]) };
     const label = (id: string) => ({ "res.why": "why", "res.diff": "diff marked", "hub.open": "tools" })[id] ?? "";
-    expect(mousePaths(["res.why"], lists, label)).toEqual(["Hover a table row → why", "Right-click a row → why"]);
+    expect(mousePaths(["res.why"], lists, label)).toEqual(["Table toolbar → why", "Right-click a row → why"]);
     expect(mousePaths(["res.diff"], lists, label)).toEqual(["Mark rows → bulk bar → diff marked"]);
     expect(mousePaths(["hub.open"], lists, label)).toEqual(["Titlebar: the tools button", "Titlebar ⋯ menu → tools"]);
-    expect(mousePaths(["res.why", "res.diff"], { ...lists, rowBar: new Set(["res.why", "res.diff"]) }, label)[0]).toBe("Hover a table row → why, diff marked");
+    expect(mousePaths(["res.why", "res.diff"], { ...lists, rowBar: new Set(["res.why", "res.diff"]) }, label)[0]).toBe("Table toolbar → why, diff marked");
   });
 });
 

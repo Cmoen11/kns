@@ -15,6 +15,10 @@ export interface WhyController {
   refresh(): void;
   /** copies the findings; false while there are none loaded */
   copy(): boolean;
+  suggest(newPane: NewPane): void;
+  hasSuggestion(): boolean;
+  hasLogs(): boolean;
+  toggleRaw(): void;
   loaded(): boolean;
 }
 

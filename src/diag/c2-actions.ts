@@ -42,7 +42,7 @@ function openTimeline(ctx: ActionContext): void {
     return;
   }
   // pinned (§2.10a follow rule): beside it does not follow the cursor
-  openView({ kind: "timeline", ref: { gvr: ref.gvr, namespace: ref.namespace, name: ref.name }, sinceMinutes: minutes }, ctx.newPane ? { newPane: ctx.newPane } : {});
+  openView({ kind: "timeline", ref: { gvr: ref.gvr, namespace: ref.namespace, name: ref.name, uid: ref.uid }, sinceMinutes: minutes }, ctx.newPane ? { newPane: ctx.newPane } : {});
 }
 
 export interface TrapDialogProps {
@@ -75,6 +75,7 @@ const tl = () => timelineControllers.get();
 const tr = () => trapsControllers.get();
 
 registerActions({
+  "timeline.pin": { enabled: () => tl()?.loaded() || "no time to pin", run: () => tl()?.pin() },
   "res.timeline": { when: inTable(TIMELINE_KINDS), enabled: targetReason(TIMELINE_KINDS, "the timeline"), run: openTimeline },
   "res.trap": {
     when: inTable(TRAP_KINDS),
@@ -99,6 +100,7 @@ registerActions({
 });
 
 registerViewActions(["timeline"], {
+  "filter.clear": { when: () => !!tl()?.pinned(), run: () => tl()?.pin() },
   "nav.down": () => tl()?.move(1),
   "nav.up": () => tl()?.move(-1),
   "nav.pageDown": () => tl()?.move(PAGE),

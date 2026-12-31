@@ -241,6 +241,7 @@ export interface EventRow {
 }
 
 export interface PodRef {
+  uid?: string;
   namespace: string;
   name: string;
   containers: string[];
@@ -349,7 +350,7 @@ export interface BaseBackend {
   /** Events for one object (by involvedObject) or, with only context/namespace, all events. */
   listEvents(q: { context: string; namespace?: string; ref?: ObjRef }): Promise<EventRow[]>;
   /** Pods behind a workload/service/job/node (or the pod itself). */
-  podsFor(ref: ObjRef): Promise<PodRef[]>;
+  podsFor(ref: ObjRef, expectedUid?: string): Promise<PodRef[]>;
 
   // mutations. `proposalId`: set only when the human executes an agent proposal; Rust then
   // gates the call on that proposal (docs/plan-features.md §2.6). Reconcile goes through patchObject.

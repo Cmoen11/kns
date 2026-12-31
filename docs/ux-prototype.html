@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="nb">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>kns · Prøv tre arbeidsflyter</title>
+<style>
+* { box-sizing:border-box }
+:root {
+  --ink:#242420; --muted:#615f57; --paper:#f7f6f1; --k-bg-app:#1f1e1d; --k-bg-pane:#262624;
+  --k-bg-chip:#393936; --k-hover:#30302e; --k-frame:#474641; --k-text:#f5f4ef; --k-sub:#b9b7ae;
+  --k-error:#ff978b; --k-warn:#efbc6d; --k-ok:#92d19b; --k-focus:#eb9676;
+  --mono:"Geist Mono",ui-monospace,monospace;
+  font:15px/1.45 "Instrument Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  color:var(--ink); background:var(--paper); -webkit-font-smoothing:antialiased
+}
+body { max-width:1530px; margin:auto; padding:clamp(12px,3vw,48px) 4vw }
+button,input { font:inherit; color:inherit }
+button { cursor:pointer; border:0; padding:0 10px; min-height:36px; border-radius:6px; background:transparent; white-space:nowrap }
+button:hover { background:#e7e4dc }
+button:focus-visible,input:focus-visible { outline:2px solid #a03d1d; outline-offset:-2px }
+button[aria-pressed=true] { background:var(--ink);color:white }
+h1 { font:400 clamp(29px,3.4vw,50px)/1.1 "Newsreader",ui-serif,serif; margin:18px 0 9px; letter-spacing:-.035em; text-wrap:balance }
+p { margin:0; text-wrap:pretty }
+header,nav,.bar,.identity,.actions,.foot,.top,.line,.row,.spread { display:flex; align-items:center; gap:8px }
+header,.bar,.top,.spread { justify-content:space-between }
+header { border-bottom:1px solid #d6d3c9; padding-bottom:14px; flex-wrap:wrap }
+.brand { display:flex; gap:12px;align-items:baseline; font-size:15px; color:var(--muted) }
+.brand span { font:22px var(--mono);letter-spacing:-1px;color:var(--ink) }
+nav { gap:4px; font-size:14px; flex-wrap:wrap }
+nav button { min-height:40px; padding:0 14px }
+nav i { font:12px var(--mono); margin-right:7px; opacity:.8 }
+#instruction { color:var(--muted); margin-bottom:22px; max-width:80ch }
+kbd { display:inline-block; font:12px/1.45 var(--mono); text-align:center; padding:1px 5px; min-width:21px; border-radius:4px; background:var(--k-bg-chip); color:var(--k-text) }
+#instruction kbd { background:#ebe8e0; color:var(--ink); box-shadow:0 1px 0 #c5c1b4 }
+.shell,dialog { color-scheme:dark; background:var(--k-bg-app); color:var(--k-text); font-size:14px; border-radius:14px }
+.shell { padding:0 6px; box-shadow:0 12px 26px #332a2117,0 2px 4px #332a2112 }
+.shell button:hover,dialog button:hover,.secret:hover { background:var(--k-hover) }
+.shell button[aria-pressed=true],dialog button[aria-pressed=true] { background:var(--k-bg-chip); color:var(--k-text) }
+#health .err {color:var(--k-error)}
+#health .warn {color:var(--k-warn)}
+.shell :focus-visible,dialog :focus-visible { outline:2px solid var(--k-focus); outline-offset:-2px }
+.shell button:active,dialog button:active { background:var(--k-frame) }
+.shell button kbd { margin-left:4px }
+.sub,.small,.label,.row small,.prefix {color:var(--k-sub)}
+.small,.label,.row small {font-size:12px}
+.label { text-transform:uppercase; letter-spacing:.08em }
+.mono,code {font:13px/1.55 var(--mono);overflow-wrap:anywhere}
+.top { padding:9px 8px; flex-wrap:wrap }
+.line {gap:5px}
+.line button,.top button {min-height:38px}
+.find { background:var(--k-hover); flex:0 1 335px; color:var(--k-sub); display:flex; align-items:center; gap:10px; min-width:168px }
+.find kbd { margin-left:auto!important }
+.find svg {flex:none}
+.top .line { gap:2px }
+.err {color:var(--k-error)}
+.warn {color:var(--k-warn)}
+.good {color:var(--k-ok)}
+.dot { width:8px;height:8px;display:inline-block; border-radius:50%; background:currentColor; vertical-align:1px; margin-right:6px }
+.warn .dot {border-radius:0; transform:rotate(45deg); width:7px;height:7px}
+#work {display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:6px}
+section {min-width:0;border-radius:9px;background:var(--k-bg-pane);box-shadow:inset 0 0 0 1px var(--k-frame); overflow:hidden}
+.bar {border-bottom:1px solid var(--k-frame);padding:6px 12px; min-height:47px; flex-wrap:wrap}
+.identity {flex-wrap:wrap;gap:6px; overflow-wrap:anywhere}
+.identity b { font-weight:400; color:var(--k-sub) }
+.controls { padding:6px 7px; border-bottom:1px solid var(--k-frame); flex-wrap:wrap; font-size:13px}
+.controls button {min-height:34px; padding:0 9px}
+.row {display:grid; grid-template-columns:minmax(0,1.35fr) minmax(115px,1fr) 46px; gap:10px; padding:7px 14px; text-align:left; width:100%; border-radius:0; white-space:normal; line-height:1.3; min-height:47px }
+.row span { overflow-wrap:anywhere }
+.row small {display:block; margin-top:2px}
+.row>:last-child {text-align:right}
+.row[data-current=true] { background:var(--k-bg-chip); box-shadow:inset 3px 0 var(--k-focus) }
+.row.labels {min-height:30px; padding-block:7px}
+.row + .row {border-top:1px solid #ffffff09}
+.row.labels + .row {border:0}
+.owner {display:flex; align-items:center; gap:8px; color:var(--k-sub); text-align:left; width:100%; background:var(--k-bg-app); border-radius:0; white-space:normal; padding:6px 14px; font-size:13px}
+.owner span {margin-left:auto; text-align:right}
+.owner[aria-expanded] span {color:var(--k-text)}
+.footer {padding:10px 14px; font-size:12px; color:var(--k-sub);border-top:1px solid var(--k-frame)}
+#detail {display:flex; flex-direction:column}
+.content {padding:18px 17px; flex-grow:1}
+h2 {font-size:clamp(18px,1.55vw,23px); line-height:1.25; letter-spacing:-.02em; font-weight:450; margin:10px 0 7px; text-wrap:balance; overflow-wrap:anywhere}
+.content p { color:#cfcdc4; margin-bottom:18px }
+.evidence { background:var(--k-bg-app); padding:12px 14px; border-radius:6px; margin:8px 0 17px; overflow-wrap:anywhere }
+.event {display:grid; grid-template-columns:68px minmax(0,1fr); gap:9px; align-items:baseline; padding:9px 0; font-size:14px; overflow-wrap:anywhere }
+.event + .event {border-top:1px solid var(--k-frame)}
+.event time {color:var(--k-sub);font:12px var(--mono)}
+.event small {display:block; margin-top:3px; color:var(--k-sub); font-size:13px}
+.actions,.foot {flex-wrap:wrap;gap:4px}
+.actions {padding:8px 6px; border-top:1px solid var(--k-frame)}
+.actions button,.foot button {font-size:13px; padding-inline:8px}
+.actions button[aria-pressed=true] kbd {background:var(--k-bg-app)}
+.primary {background:var(--k-focus); color:var(--k-bg-app);min-height:38px;padding-inline:14px}
+.shell .primary:hover {background:#ffb696}
+.foot {min-height:44px;padding:3px 6px;color:var(--k-sub);font-size:13px}
+.foot .label {margin-right:9px}
+.foot .small { margin-left:auto }
+.secret { display:flex; align-items:center; gap:10px; font:13px var(--mono); cursor:pointer; padding:0 12px; min-height:39px; overflow-wrap:anywhere}
+.secret input {width:17px;height:17px;accent-color:var(--k-focus)}
+#preview {margin-top:14px}
+#preview .mono { margin-top:10px }
+.guide {font-size:13px;color:var(--muted); margin:18px 0; flex-wrap:wrap}
+.guide button {text-decoration:underline;text-underline-offset:3px}
+dialog { width:min(600px,93vw); border:1px solid var(--k-frame); padding:8px; box-shadow:0 20px 90px #0006; margin:15vh auto auto;max-height:80vh }
+dialog::backdrop {background:#100f0e75}
+dialog label {display:block;padding:6px 10px}
+#query {background:var(--k-hover);font-size:17px;width:100%;color:var(--k-text);border:0; border-radius:7px;padding:13px 12px; margin:4px 0}
+#results {max-height:43vh; overflow:auto}
+.result {display:flex;align-items:center;gap:9px;flex-wrap:wrap; width:100%; text-align:left; padding:9px 10px;white-space:normal;overflow-wrap:anywhere}
+.result .small {margin-left:auto}
+.result[aria-selected=true] { background:var(--k-bg-chip);box-shadow:inset 3px 0 var(--k-focus) }
+dialog .spread {padding:3px; flex-wrap:wrap}
+dialog .small {padding:4px 6px}
+dialog .line {flex-wrap:wrap}
+dialog .line button {font:12px var(--mono);background:var(--k-hover)}
+dialog .line button:hover {background:var(--k-frame)}
+.sr {position:absolute; width:1px; height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:1100px){
+  body {padding:18px 2vw}
+  .top .find {flex-basis:240px}
+  .row {font-size:13px;gap:5px;padding-inline:10px;grid-template-columns:minmax(0,1.15fr) minmax(110px,1fr) 36px}
+  .content {padding:14px}
+  .controls {gap:2px}
+  .controls button {padding-inline:7px}
+}
+@media(min-width:851px){
+  .rows {max-height:max(296px,calc(100vh - 454px));overflow:auto}
+}
+@media(min-width:851px) and (max-height:875px){
+  body {padding-block:12px}
+  header {padding-bottom:6px}
+  h1 {margin:10px 0 4px; font-size:34px}
+  #instruction {margin-bottom:12px;max-width:none}
+  .row {padding-block:4px; min-height:44px}
+  .top {padding-block:5px}
+  .bar {padding-block:4px; min-height:40px}
+  .controls,.actions {padding-block:4px}
+  .content {padding-block:12px}
+  .content p {margin-bottom:11px}
+  .evidence {margin-bottom:10px}
+  .guide {margin:6px 0}
+  .rows {max-height:max(284px,calc(100vh - 395px))}
+  .secret {min-height:35px}
+}
+@media(max-width:850px){
+  #work {grid-template-columns:minmax(0,1fr)}
+  .top .find {order:3; flex-basis:100%}
+  .rows {max-height:238px; overflow:auto}
+  .brand {width:100%}
+  header {gap:12px}
+}
+@media(max-width:540px){
+  body {padding:12px 9px}
+  .bar {gap:4px}
+  .top,.foot,.bar {font-size:13px}
+  nav button {font-size:13px;padding:0 8px}
+  nav i,.foot .label {display:none}
+  h1 {font-size:28px}
+  .row {grid-template-columns:minmax(0,1fr) minmax(96px,1fr) 34px}
+  .row .err,.row .warn {font-size:12px}
+  .mono,code {font-size:12px}
+  .foot .small {width:100%;margin-left:9px}
+}
+</style>
+<header>
+  <div class="brand"><span>kns</span> Interaktiv UX-skisse</div>
+  <nav aria-label="Prøv en arbeidsflyt">
+    <button data-act="triage"><i>01</i>Feilsøking</button>
+    <button data-act="search"><i>02</i>Objektsøk</button>
+    <button data-act="export"><i>03</i>Lokal kjøring</button>
+  </nav>
+</header>
+<h1 id="title">Fra varsel til forklaring</h1>
+<p id="instruction"></p>
+<main class="shell" lang="en" aria-label="kns demo">
+  <div class="top">
+    <div class="line">
+      <button data-act="default">default</button>
+      <button data-act="staging">staging <span class="small">· protected</span></button>
+    </div>
+    <button class="find" data-act="find" aria-haspopup="dialog">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg>
+      Search objects <kbd id="mod">⌘ K</kbd>
+    </button>
+    <div class="line" id="health"></div>
+  </div>
+  <div id="work"></div>
+  <div class="foot" id="foot"></div>
+  <div id="status" class="sr" role="status"></div>
+</main>
+<div class="spread guide">
+  <span>Fiktive testdata. Skissen kobler ikke til en klynge og skriver ingen filer.</span>
+  <button data-act="reset">Start på nytt</button>
+</div>
+<dialog id="palette" lang="en" aria-label="Search objects">
+  <div class="spread"><label for="query" id="scope"></label><button data-act="cancel">Close <kbd>Esc</kbd></button></div>
+  <input id="query" type="text" placeholder="Name, namespace, kind or action" autocomplete="off" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" aria-autocomplete="list">
+  <div id="results" role="listbox" aria-label="Objects"></div>
+  <div class="line"><span class="small">Try</span><button data-query="shop/orders">shop/orders</button><button data-query="logs orders">logs orders</button><button data-query="deploy orders">deploy orders</button></div>
+  <div class="small" id="matches" role="status"></div>
+</dialog>
+<script>
+// Offline design study. The rows, observations and timeline are all synthetic.
+const $ = id => document.getElementById(id);
+const stories = {
+  crash: {
+    reason:"CrashLoopBackOff", title:"The container exits after 3 seconds",
+    text:"The previous run could not resolve the Kafka host. Check the address used in the new revision.",
+    evidence:"ERROR  UnknownHostException: kafka-new.kafka.svc.cluster.local",
+    source:"Previous log · main", log:"INFO   Connecting to Kafka", action:"Previous logs", key:"p", next:"previous",
+    events:[["09:35:08","Revision 41 became ready","orders:2.7.3 · all replicas ready"],["09:38:04","Revision 42 rolled out","KAFKA_HOST changed from kafka to kafka-new"],["09:38:11","First failed start","main exited with code 1"],["09:41:03","Last failed start","Kafka host lookup failed"]]
+  },
+  down: {
+    reason:"Unavailable", title:"No replicas are ready",
+    text:"Both pods from revision 42 are restarting. Check their previous logs and the last change to the pod template.",
+    evidence:"Available = False · readyReplicas = 0 / 2", source:"Deployment condition", log:"WARN   2 containers restarting",
+    action:"See rollout",key:"H",next:"timeline",
+    events:[["09:35:08","Revision 41 became ready","2 of 2 replicas"],["09:38:04","Revision 42 rolled out","KAFKA_HOST changed from kafka to kafka-new"],["09:38:11","First failed start","main exited with code 1"],["09:39:20","No available replicas","0 of 2 replicas"]]
+  },
+  pull: {
+    reason:"ImagePullBackOff",title:"The registry cannot find this tag",
+    text:"The container has not started. Check the image reference in the new revision.",
+    evidence:"Failed to pull image registry.example/checkout:v38 · manifest unknown",source:"Event · Failed",action:"See events",key:"H",next:"timeline",
+    events:[["09:36:04","Revision 38 rolled out","checkout:v37 → checkout:v38"],["09:36:18","Image pull failed","Registry returned manifest unknown"],["09:40:20","Back-off","Waiting to retry"]]
+  },
+  memory: {
+    reason:"OOMKilled",title:"The last run ended with OOMKilled",
+    text:"The last exit code was 137. Compare memory usage to the container limit before changing it.",
+    evidence:"lastState.terminated.reason = OOMKilled · limit = 256 MiB",source:"Container state · main",log:"WARN   Cache size approaching limit",action:"Previous logs",key:"p",next:"previous",
+    events:[["09:23:17","Container started","Memory limit 256 MiB"],["09:31:41","Cache warning","Cache size approaching limit"],["09:31:42","Container stopped","OOMKilled · exit 137"]]
+  },
+  pending: {
+    reason:"Pending",title:"The scheduler found no matching node",
+    text:"The scheduler reports insufficient CPU. Compare the requested CPU with available capacity.",
+    evidence:"FailedScheduling · 0/3 nodes are available · 3 Insufficient cpu",source:"Event · scheduler",action:"See events",key:"H",next:"timeline",
+    events:[["09:39:10","Pod created","Waiting for scheduling"],["09:39:16","Scheduling failed","Insufficient CPU on all 3 nodes"]]
+  },
+  degraded: {
+    reason:"Degraded",title:"One replica is still pending",
+    text:"Two replicas are ready. A third is waiting to be scheduled.",
+    evidence:"readyReplicas = 2 · replicas = 3",source:"Deployment status",log:"INFO   Serving requests on port 8080",action:"See events",key:"H",next:"timeline",
+    events:[["09:39:08","Scaled to 3 replicas","Previously 2 replicas"],["09:39:16","Scheduling failed","One replica is pending"]]
+  }
+};
+function row(name,ns,owner,type,age) {
+  return {name,ns,owner,kind:name===owner?"Deployment":"Pod",age,type,
+    level:["pending","degraded"].includes(type)?"warn":"err", ...stories[type]};
+}
+const clusters={
+  default:[
+    row("orders-69b5d-8xr2k","shop","orders","crash","3m"),
+    row("orders-69b5d-g4w9p","shop","orders","crash","3m"),
+    row("orders","shop","orders","down","3m"),
+    row("checkout-59a7c-w65xz","shop","checkout","pull","5m"),
+    row("worker-75df9-wp2zt","payments","worker","memory","10m"),
+    row("api-84ed1-nf8ts","support","api","pending","2m"),
+    row("api","support","api","degraded","2m")
+  ],
+  staging:[row("orders-82bc5-8lc9s","shop","orders","memory","10m"),row("api-f7cad-b3k9h","support","api","pending","2m")]
+};
+const state = () => ({index:0,level:"all",kind:"all",group:false,expanded:new Set(),view:"why"});
+const sessions={default:state(),staging:state()};
+let ctx="default", scene="triage";
+const data=()=>clusters[ctx], s=()=>sessions[ctx], current=()=>data()[s().index];
+const visible=()=>data().filter(r=>(s().level==="all" || r.level===s().level) && (s().kind==="all" || r.kind===s().kind));
+const count=(k,v)=>data().filter(r=>r[k]===v).length;
+const button=(action,text,pressed,cls="")=>`<button class="${cls}" data-act="${action}" ${pressed==null?"":'aria-pressed="'+pressed+'"'}>${text}</button>`;
+const key=(k,label)=>`${label} <kbd>${k}</kbd>`;
+const indicator=()=>'<span aria-hidden="true" class="dot"></span>';
+const scope=r=>`${ctx} / ${r.ns} / ${r.kind} ${r.name}`;
+const screens={
+  triage:["Fra varsel til forklaring","Velg en rad med <kbd>j</kbd> og <kbd>k</kbd>. Prøv <kbd>p</kbd> på en pod som har startet på nytt, eller <kbd>H</kbd> for å se hva som skjedde først."],
+  search:["Søk på navn, sti eller handling","Prøv <kbd>shop/orders</kbd> eller <kbd>logs orders</kbd>. Velg treff med pilene og trykk <kbd>Enter</kbd>."],
+  export:["Hva blir med i .env-filen?","Kryss av for én hemmelighet. Se hvordan innholdet og varselet endrer seg før en eventuell eksport."]
+};
+$("mod").textContent=/Mac/.test(navigator.platform)?"⌘ K":"Ctrl K";
+function render(focusRow=false){
+  const [title,instruction]=screens[scene];
+  $("title").textContent=title;
+  $("instruction").innerHTML=instruction;
+  for(const el of document.querySelectorAll("nav button,.top > .line:first-child button")){
+    el.setAttribute("aria-pressed",String(el.dataset.act===scene || el.dataset.act===ctx));
+  }
+  const e=count("level","err"), w=count("level","warn");
+  $("health").innerHTML=`<span class="small">${ctx}</span>`+
+    button("err",indicator()+e+" failing",s().level==="err"&&scene!=="export","err")+
+    button("warn",indicator()+w+(w===1?" warning":" warnings"),s().level==="warn"&&scene!=="export","warn");
+  if(scene==="export"){renderExport();return}
+  const rows=visible(),r=current();
+  const workloadCount=new Set(rows.map(o=>o.ns+"/"+o.owner)).size;
+  const item=o=>`<button class="row" data-row="${data().indexOf(o)}" aria-current="${o===r}" data-current="${o===r}">
+    <span>${o.name}<small>${o.ns} / ${o.kind}</small></span>
+    <span class="${o.level}">${indicator()}<span class="sr">${o.level==="err"?"Failing":"Warning"} </span>${o.reason}</span>
+    <span class="sub">${o.age}</span></button>`;
+  let list=rows.map(item).join("");
+  if(s().group){
+    const groups=new Map();
+    for(const o of rows){
+      const owner=o.ns+" / "+o.owner;
+      if(!groups.has(owner))groups.set(owner,[]);
+      groups.get(owner).push(o);
+    }
+    list=Array.from(groups,([owner,members])=>{
+      const id=data().indexOf(members[0]);
+      const label="Deployment · "+owner;
+      if(members.length===1)return `<div class="owner">${label}<span>1 affected</span></div>`+item(members[0]);
+      const expanded=s().expanded.has(id);
+      const summary=members.includes(r)?r:members[0];
+      const action=expanded?"Show one":"Show all "+members.length;
+      return `<button class="owner" aria-expanded="${expanded}" data-act="owner-${id}">${label}<span>${action} ${expanded?"▴":"▾"}</span></button>`+
+        (expanded?members.map(item).join(""):item(summary));
+    }).join("");
+  }
+  const controls=[["all","All"],["Pod","Pods"],["Deployment","Deployments"]].map(([kind,name])=>{
+    const n=data().filter(o=>(s().level==="all"||o.level===s().level)&&(kind==="all"||o.kind===kind)).length;
+    return n?button(kind,name+" "+n,s().kind===kind):"";
+  }).join("");
+  const label={all:"All faults",err:"Failing",warn:"Warnings"}[s().level];
+  $("work").innerHTML=`<section aria-label="Faults">
+    <div class="bar"><div class="identity">${ctx}<b>/</b> All namespaces <b>/</b> ${label}</div>
+    ${s().level!=="all"?button("showAll","Show all "+data().length):'<span class="small">Snapshot · 09:41</span>'}</div>
+    <div class="spread controls"><div class="line">${controls}</div>${button("group","Group by owner",s().group)}</div>
+    <div class="row labels small"><span>Object</span><span>Status</span><span>Since</span></div>
+    <div class="rows">${list}</div>
+    <div class="footer">${rows.length} of ${data().length} affected objects · ${workloadCount} workload${workloadCount===1?"":"s"}${s().group && workloadCount<rows.length?" · Grouped by owner":""}</div>
+  </section><section id="detail" aria-label="Inspection"></section>`;
+  renderDetail(r);
+  $("foot").innerHTML=`<span class="label">Inspect</span>${button("prevRow",key("k","Previous"))}${button("nextRow",key("j","Next"))}
+    ${s().view!=="why"?button("why",key("Esc","Back to diagnosis")):""}
+    <span class="small">Read-only preview · ${ctx}</span>`;
+  $("status").textContent=scope(r)+", "+r.reason+", "+s().view;
+  const active=document.querySelector("[data-current=true]");
+  if(focusRow)active.focus({preventScroll:true});
+  const box=active.parentElement;
+  if(box.scrollHeight>box.clientHeight){
+    const y=active.getBoundingClientRect().top-box.getBoundingClientRect().top;
+    if(y<0 || y+active.offsetHeight>box.clientHeight)box.scrollTop+=y-box.clientHeight/2+active.offsetHeight/2;
+  }
+}
+function renderDetail(r){
+  const view=s().view;
+  const ev=([t,a,b])=>`<div class="event"><time>${t}</time><div>${a}<small>${b}</small></div></div>`;
+  const terminal=r.events.at(-1)[0];
+  const navigation=[["why","W","Why"],["timeline","H","Timeline"]];
+  if(r.log)navigation.push(["logs","l","Logs"]);
+  if(r.next==="previous")navigation.push(["previous","p","Previous"]);
+  if(ctx==="default"&&r.owner==="orders")navigation.push(["export","E","Env"]);
+  let html;
+  if(view==="why"){
+    html=`<div class="${r.level}">${indicator()}${r.reason}</div>
+      <h2>${r.title}</h2><p>${r.text}</p>
+      <div class="label">Evidence</div><div class="evidence">
+      <div class="small">${terminal} · ${r.source}</div><code>${r.evidence}</code></div>
+      <div class="label">Last change</div>${ev(r.events[r.type==="crash"||r.type==="down"?1:0])}
+      <div style="margin-top:12px">${button(r.next,key(r.key,r.action),null,"primary")}</div>`;
+  }else if(view==="timeline"){
+    html=`<div class="label">Timeline · ${r.ns}/${r.owner}</div><h2>What changed?</h2>${r.events.map(ev).join("")}
+      <div class="evidence sub">Events are shown in time order. Timing alone cannot establish the cause.</div>`;
+  }else{
+    const previous=view==="previous";
+    const line=r.type==="memory"?"INFO   Processing batch":r.type==="crash"?r.evidence:r.type==="down"?"ERROR  Failed to connect to Kafka":"INFO   GET /healthz 200";
+    html=`<div class="label">${previous?"Previous run":"Latest logs"} · main</div>
+      <h2>${r.name}</h2><div class="evidence mono">INFO   Starting ${r.owner}<br>${r.log}
+      <br><span class="${r.level}">${line}</span><br><span class="sub">${terminal} · ${previous?"Stream ended":"Snapshot"}</span></div>
+      <p>Source · ${scope(r)}</p>${button("why",key("Esc","Back to diagnosis"))}`;
+  }
+  $("detail").innerHTML=`<div class="bar"><div class="identity">${r.ns}<b>/</b>${r.name}</div><span class="small">← Following list</span></div>
+    <div class="content">${html}</div><div class="actions">${navigation.map(([id,k,label])=>button(id,key(k,label),view===id)).join("")}</div>`;
+}
+const secretKeys=["DATABASE_URL","API_PASSWORD","DB_USER","DB_PASSWORD","PRICING_API_KEY","SHIPPING_TOKEN","OAUTH_CLIENT_SECRET","MAPS_API_KEY","PAYMENT_PASSWORD"];
+function renderExport(){
+  $("work").innerHTML=`<section aria-label="Select secret keys">
+    <div class="bar"><div class="identity">default <b>/</b> shop <b>/</b> Deployment orders</div></div>
+    <div class="spread controls"><span class="sub">Optional keys from Secrets</span>${button("exclude","Exclude all")}</div>
+    ${secretKeys.map(name=>`<label class="secret"><input type="checkbox" value="${name}">${name}</label>`).join("")}
+    <div class="footer">Only key names are shown.</div></section>
+    <section aria-label="Local export preview"><div class="bar">Preview · .env <span class="small">No file will be created</span></div>
+    <div class="content"><div id="totals" role="status"></div><div id="preview" class="evidence mono"></div>
+    <div class="label">Local override</div>
+    <div class="event"><span class="small">Kafka</span><div>orders → orders-local-me<small>Use a separate consumer group for local work.</small></div></div>
+    </div></section>`;
+  $("foot").innerHTML=button("back",key("Esc","Return to faults"))+'<span class="small">Preview only · default</span>';
+  updateExport();
+}
+function updateExport(){
+  const keys=Array.from(document.querySelectorAll(".secret input:checked"),el=>el.value);
+  $("totals").innerHTML=`<div class="label">Export selection</div><h2>${5+keys.length} keys · ${keys.length} from Secrets</h2>`+
+    (keys.length?`<span class="warn">Selected secrets would be written in plain text.</span>`:'<span class="good">All 9 secrets excluded</span>');
+  $("preview").innerHTML=`KAFKA_BOOTSTRAP_SERVERS=localhost:9094<br>SCHEMA_REGISTRY_URL=http://localhost:18081<br>SPRING_KAFKA_CONSUMER_GROUP_ID=orders-local-me<br>LOG_LEVEL=info<br>JAVA_OPTS=-Xmx256m`+
+    keys.map(name=>`<br><span class="warn">${name}=[masked]</span>`).join("");
+}
+const dialog=$("palette"),input=$("query");
+let results=[],picked=0;
+function search(){
+  const terms=input.value.toLowerCase().trim().split(/[\s/]+/).filter(Boolean);
+  const view=terms.includes("logs")?"logs":terms.includes("timeline")?"timeline":"why";
+  const words=terms.filter(t=>!["why","logs","timeline"].includes(t));
+  const score=r=>words.includes(r.name)?2:words.includes(r.owner)?1:0;
+  results=data().filter(o=>{
+    const fields=[o.ns,o.kind.toLowerCase(),o.name,o.reason.toLowerCase()];
+    return (view!=="logs"||o.log)&&words.every(w=>fields.some(f=>f.includes(w)));
+  }).sort((a,b)=>score(b)-score(a)).map(r=>({r,view}));
+  picked=0;
+  $("results").innerHTML=results.map(({r,view},i)=>`<div id="opt-${i}" class="result" role="option" data-result="${i}">
+    <span class="prefix">${view==="logs"?"Logs":view==="timeline"?"Timeline":"Inspect"} →</span>
+    ${r.ns}/${r.name} <span class="small">${r.kind} · ${ctx}</span></div>`).join("");
+  $("matches").textContent=results.length?results.length+(results.length===1?" result":" results")+" · ↑ ↓ select · Enter opens the selected object":"No match in these sample objects. Try a name or remove a word.";
+  highlight();
+}
+function highlight(){
+  for(const el of $("results").children)el.setAttribute("aria-selected",String(Number(el.dataset.result)===picked));
+  const opt=$("opt-"+picked);
+  if(opt){input.setAttribute("aria-activedescendant",opt.id); opt.scrollIntoView({block:"nearest"});}
+  else input.removeAttribute("aria-activedescendant");
+}
+function openSearch(query=""){
+  $("scope").textContent=ctx+" / affected objects";
+  input.value=query;
+  dialog.showModal(); search(); input.focus();input.select();
+}
+function choose(i){
+  const result=results[i];if(!result)return;
+  dialog.close();
+  if(scene==="export")scene="triage";
+  Object.assign(s(),state(),{index:data().indexOf(result.r),view:result.view});
+  render(true);
+}
+function select(index){
+  s().index=index; s().view="why";render(true);
+}
+function act(a){
+  const old=document.activeElement.dataset.act;
+  const hadRowFocus=document.activeElement.hasAttribute("data-row");
+  if(a==="find"){openSearch();return}
+  if(a==="cancel"){dialog.close();return}
+  if(a==="exclude"){
+    for(const el of document.querySelectorAll(".secret input"))el.checked=false;
+    updateExport();return;
+  }
+  if(a==="search"){
+    scene="search";render();openSearch("shop/orders");return;
+  }
+  if(a==="reset"){
+    sessions.default=state();sessions.staging=state();ctx="default";scene="triage";
+  }else if(a==="back"){
+    scene="triage";render(true);return;
+  }else if(a==="triage"){
+    scene="triage"; Object.assign(s(),state());
+  }else if(a==="export"){
+    scene="export";ctx="default";
+  }else if(a==="default"||a==="staging"){
+    ctx=a;scene="triage";
+  }else if(["showAll","err","warn"].includes(a)){
+    scene="triage";s().kind="all";s().level=a==="showAll"||s().level===a?"all":a;
+    if(!visible().includes(current()))s().index=data().indexOf(visible()[0]);
+    s().view="why";
+  }else if(a==="group"){
+    s().group=!s().group;s().expanded.clear();
+  }else if(a.startsWith("owner-")){
+    const id=Number(a.slice(6));
+    if(s().expanded.has(id))s().expanded.delete(id);
+    else s().expanded.add(id);
+  }else if(["all","Pod","Deployment"].includes(a)){
+    s().kind=a;
+    if(!visible().includes(current()))s().index=data().indexOf(visible()[0]);
+    s().view="why";
+  }else if(a==="prevRow" || a==="nextRow"){
+    const rows=Array.from(document.querySelectorAll("[data-row]"),el=>Number(el.dataset.row));
+    const next=rows[rows.indexOf(s().index)+(a==="nextRow"?1:-1)];
+    if(next!==undefined)select(next);
+    return;
+  }else if(["why","previous","logs","timeline"].includes(a)){
+    if(a==="previous"&&current().next!==a || a==="logs"&&!current().log)return;
+    s().view=a;
+  }else return;
+  render(hadRowFocus && scene!=="export");
+  if(hadRowFocus && scene==="export")document.querySelector(".secret input").focus();
+  if(old && document.activeElement===document.body){
+    const target=document.querySelector('[data-act="'+old+'"]')||document.querySelector("[data-current=true]")||document.querySelector('[data-act="export"]');
+    target.focus({preventScroll:true});
+  }
+}
+input.addEventListener("input",search);
+dialog.addEventListener("keydown",e=>{
+  if(e.key==="ArrowUp"||e.key==="ArrowDown"){
+    e.preventDefault();picked=Math.max(0,Math.min(results.length-1,picked+(e.key==="ArrowDown"?1:-1)));highlight();
+  }else if(e.key==="Enter"&&e.target===input){e.preventDefault();choose(picked)}
+});
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-act],[data-query],[data-row],[data-result]");
+  if(!el){
+    if(e.target===dialog && !dialog.matches(":hover"))dialog.close();
+    return;
+  }
+  const d=el.dataset;
+  if(d.query!==undefined){input.value=d.query;search();input.focus();input.select()}
+  else if(d.result!==undefined)choose(Number(d.result));
+  else if(d.row!==undefined)select(Number(d.row));
+  else act(d.act);
+});
+document.addEventListener("change",e=>{if(e.target.matches(".secret input"))updateExport()});
+document.addEventListener("keydown",e=>{
+  if(dialog.open||e.isComposing)return;
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();openSearch();return}
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(scene==="export"){
+    if(e.key==="Escape")act("back");return;
+  }
+  const action={j:"nextRow",ArrowDown:"nextRow",k:"prevRow",ArrowUp:"prevRow",H:"timeline",W:"why",l:"logs",p:"previous",Escape:"why",E:"export"}[e.key];
+  if(!action || action==="export"&&(ctx!=="default"||current().owner!=="orders"))return;
+  e.preventDefault();act(action);
+});
+render();
+</script>
+</html>

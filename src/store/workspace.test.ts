@@ -457,3 +457,27 @@ describe("follow across contexts (§8.3)", () => {
     expect(W.followers(forced, a)).toEqual([]);
   });
 });
+
+describe("inspection guards", () => {
+  it("keeps an edit alive and pins a stream opened from a following diagnosis", () => {
+    const { ws, ids } = start();
+    const id = ws.focused;
+    const opened = W.openBeside(ws, id, doc("a", "yaml"), "right", ids);
+    const edit = W.replaceView(opened.ws, opened.pane!, doc("a", "yaml", "edit"));
+    const other = W.openBeside(edit, id, doc("b", "yaml"), "right", ids);
+    expect(other.pane).not.toBe(opened.pane);
+    expect(W.viewOf(other.ws, opened.pane!)).toMatchObject({ mode: "edit" });
+    const why = W.openBeside(ws, id, { kind: "why", ref: ref("a") }, "right", ids);
+    const logs: ViewState = { kind: "logs", target: { by: "object", ref: ref("a") }, previous: true, container: "*", timestamps: true, since: "tail", wrap: false, filterLines: false };
+    const pinned = W.pushView(why.ws, why.pane!, logs);
+    expect(W.followers(pinned, id)).toEqual([]);
+    expect(W.openBeside(pinned, id, logs, "right", ids).pane).not.toBe(why.pane);
+    ok(pinned);
+  });
+
+  it("validates severity and cleans saved queue state", () => {
+    expect(W.sanitizeView({ kind: "faults", namespace: "*", level: "no" })).toBeNull();
+    expect(W.sanitizeView({ kind: "faults", namespace: "*", level: "error", resource: 7, grouped: "false", cursorUid: "id" }))
+      .toMatchObject({ kind: "faults", resource: undefined, level: "error", grouped: false, cursorUid: "id" });
+  });
+});

@@ -3,12 +3,14 @@
 // pane's controller (session.ts), which the lazy DocView registers.
 import type { ActionContext } from "../../actions";
 import {
-  focusedContext, flash, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions, replaceView,
+  backend, focusedContext, flash, toasts, focusedPane, getSelection, openView, paneView, patchView, registerActions, registerViewActions, replaceView,
   selectionTargets,
 } from "../../foundation";
 import { contextFlags, getSettings, setSettings } from "../../store/settings";
 import type { DocView, ObjectRef } from "../../types";
-import { controllers, freshEdits, getUi, type DocController, type DocUi } from "./session";
+import { getCatalog } from "../../catalog/store";
+import { gitRepository } from "./review-model";
+import { controllers, freshEdits, getUi, patchReview, reviewControllers, type ReviewController, type DocController, type DocUi } from "./session";
 
 const ctl = (): DocController | undefined => {
   const pane = focusedPane();
@@ -19,6 +21,18 @@ const doc = (): DocView | undefined => {
   const v = paneView();
   return v?.kind === "doc" ? v : undefined;
 };
+const reviewedRepo = () => {
+  const review = ui().review;
+  return review && gitRepository(getCatalog(), review.target.namespace, review);
+};
+const reviewNav = () => {
+  const pane = focusedPane();
+  return pane ? reviewControllers.get(pane) : undefined;
+};
+const scroll = (fn: (c: Pick<ReviewController, "move" | "page" | "edge">) => void) => call((c) => {
+  const nav = doc()?.mode === "review" ? reviewNav() : c;
+  if (nav) fn(nav);
+});
 const ready = (): true | string => (ctl() && !ui().loading ? true : "loading");
 /** A click on a button or a menu row. Vim owns the keys of a focused vim editor, not the mouse. */
 const byHand = (ctx: ActionContext): boolean => ctx.source === "pointer" || ctx.source === "menu";
@@ -168,6 +182,19 @@ registerActions({
     },
   },
   "review.back": () => ctl()?.backToEdit(),
+  "review.nextChange": () => reviewNav()?.change(1),
+  "review.previousChange": () => reviewNav()?.change(-1),
+  "review.details": () => {
+    const pane = focusedPane();
+    if (pane) patchReview(pane, { details: !ui().review?.details });
+  },
+  "review.git": {
+    when: () => !!reviewedRepo(),
+    run: () => {
+      const repo = reviewedRepo();
+      if (repo) return backend.catalogOpen(`https://github.com/${repo}`).catch((e: unknown) => { toasts.error((e as { message?: string })?.message ?? String(e)); });
+    },
+  },
   "review.toggleSplit": () => ctl()?.toggleSplit(),
   "review.rebase": () => ctl()?.rebase(),
   "review.revealSecret": () => ctl()?.revealReview(),
@@ -175,14 +202,14 @@ registerActions({
 });
 
 // Ids that other views implement too (table, logs): dispatched by the focused pane's view kind.
-// These bindings are live in the doc's view mode only; EDIT and REVIEW have their own scopes.
+// In REVIEW, move through the diff or expanded warnings, leaving the edit buffer alone.
 registerViewActions(["doc"], {
-  "nav.down": call((c) => c.move(1)),
-  "nav.up": call((c) => c.move(-1)),
-  "nav.top": call((c) => c.edge("top")),
-  "nav.bottom": call((c) => c.edge("bottom")),
-  "nav.pageUp": call((c) => c.page(-1)),
-  "nav.pageDown": call((c) => c.page(1)),
+  "nav.down": scroll((c) => c.move(1)),
+  "nav.up": scroll((c) => c.move(-1)),
+  "nav.top": scroll((c) => c.edge("top")),
+  "nav.bottom": scroll((c) => c.edge("bottom")),
+  "nav.pageUp": scroll((c) => c.page(-1)),
+  "nav.pageDown": scroll((c) => c.page(1)),
   "view.refresh": { run: () => ctl()?.refresh(), when: () => doc()?.mode === "view", enabled: ready },
   "filter.open": call((c) => c.openSearch()),
   "filter.apply": () => ctl()?.applySearch(),

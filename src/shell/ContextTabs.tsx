@@ -3,7 +3,7 @@
 // warm: connection, table watches and shells keep running. Everything about a context lives on
 // its tab (state, protected, read-only, alias, cluster and version in the tooltip, a right-click
 // menu), so the rest of the titlebar stays free. Tabs reorder by dragging.
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { closeTab, switchContext, useCluster, useConn } from "../store/cluster";
 import { contextDetail } from "../store/context-label";
 import { moveTab, useTabs } from "../store/layout";
@@ -159,6 +159,23 @@ export function ContextTabs({ focused }: { focused: string | null }) {
   const focusedName = useContextName(focused ?? "");
   const strip = useRef<HTMLSpanElement>(null);
   const drag = useTabDrag(strip);
+  // When the window narrows or a later tab opens, keep the active cluster in
+  // view. Scroll only the strip, never the surrounding draggable titlebar.
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const reveal = () => {
+      const active = el.querySelector<HTMLElement>(".ctx-tab[data-active]");
+      if (!active || !el.clientWidth) return;
+      const left = active.offsetLeft - el.offsetLeft;
+      if (left < el.scrollLeft) el.scrollLeft = left;
+      else if (left + active.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left + active.offsetWidth - el.clientWidth;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [windowCtx, tabs]);
   const shown = tabs.length > 0 ? tabs : windowCtx ? [windowCtx] : [];
   return (
     <>

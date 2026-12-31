@@ -7,7 +7,7 @@ import type { ColumnPrefs, Filter, ObjectRef, PaneId, Sort } from "../types";
 import { engine, flash, setSelection } from "../foundation";
 import { ageSeconds, tickPeriodMs } from "./age";
 import { columnSortKey, columnText, searchTexts, textsOf, type CellContext } from "./cells";
-import { buildSpecs, fitColumns, idealWidth, orderSpecs, titleWidth, WIDTH_STEP, MIN_USER_WIDTH, type ColSpec, type Fit } from "./columns";
+import { buildSpecs, faultColumns, fitColumns, idealWidth, orderSpecs, titleWidth, WIDTH_STEP, MIN_USER_WIDTH, type ColSpec, type Fit } from "./columns";
 import { compileFilters, nextMode, parseFilterInput, sameFilter, INPUT_MODES, type InputMode, type Matcher } from "./filter";
 import { cursorAfterRemoval, EMPTY_ORDER, reconcile, sortAll, type OrderState } from "./order";
 import { resetPrefs, updatePrefs } from "./prefs";
@@ -236,7 +236,10 @@ export class TableModel {
         return { ...s, ideal: Math.max(idealWidth(s, chars), Math.min(titleWidth(s.title), 160)) };
       });
     }
-    if (changed(m.orderedKey, (m.orderedKey = [m.ideal, prefs.order]))) m.ordered = orderSpecs(m.ideal!, prefs.order);
+    const compactFaults = (src.faultsOnly || !!src.scopeTest) && src.resource === "pods" && !src.wide;
+    if (changed(m.orderedKey, (m.orderedKey = [m.ideal, prefs.order, compactFaults]))) {
+      m.ordered = orderSpecs(compactFaults ? faultColumns(m.ideal!) : m.ideal!, prefs.order);
+    }
     const ordered = m.ordered!;
 
     if (changed(m.fitKey, (m.fitKey = [ordered, width, src.wide, prefs.hidden, prefs.pinned, prefs.widths]))) {

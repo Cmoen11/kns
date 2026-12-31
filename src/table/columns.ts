@@ -200,6 +200,18 @@ export function idealWidth(spec: ColSpec, chars: number): number {
   return Math.max(spec.min, Math.min(MAX_IDEAL, Math.ceil(chars * 7.4) + 12));
 }
 
+/** Failing pods need a readable reason and restart count before optional telemetry.
+ * Keep stored order, hidden columns, user widths and pins authoritative in fitColumns. */
+export function faultColumns(specs: readonly ColSpec[]): ColSpec[] {
+  return specs.map((s) => {
+    if (s.role === "status") return { ...s, tier: 1, min: Math.min(200, Math.max(154, s.ideal)) };
+    if (s.id === "restarts") return { ...s, tier: 1, min: Math.min(132, Math.max(70, s.ideal)) };
+    if (s.id === "@ns") return { ...s, tier: 1 };
+    if (s.role === "name") return s;
+    return { ...s, tier: Math.max(s.tier, 4) };
+  });
+}
+
 export interface ColumnOverrides {
   order: readonly string[];
   hidden: readonly string[];

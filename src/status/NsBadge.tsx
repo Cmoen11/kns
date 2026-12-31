@@ -5,26 +5,29 @@
 // never takes the focus and does not switch the namespace the way a row click does.
 import { memo } from "react";
 import { engine } from "../keys";
-import { Glyph, tip } from "../ui";
+import { Glyph, actionTip } from "../ui";
 import { useHealth } from "./health";
-import { healthText, merged, nsCount, nsSeverity } from "./health-model";
+import { healthText, merged, nsCount, nsFailing, type Severity } from "./health-model";
 
 export const NsBadge = memo(function NsBadge({ ns }: { ns: string }) {
+  const context = useHealth((s) => s.snapshot?.context);
+  const state = useHealth((s) => s.snapshot?.state);
   const one = useHealth((s) => (ns === "*" ? undefined : s.byNs.get(ns)));
   const all = useHealth((s) => (ns === "*" && s.totals.count > 0 ? s.snapshot : null));
   const h = ns === "*" ? merged(all) : one;
   const count = nsCount(h);
-  const sev = nsSeverity(h);
-  if (!h || count === 0 || !sev) return null;
-  const what = healthText(h);
-  return (
+  if (!context || !h || count === 0) return null;
+  const what = `${context} · ${healthText(h)}${state === "live" ? "" : ` · ${state}`}`;
+  const failing = nsFailing(h);
+  const badge = (level: Severity, n: number, label: string) => n > 0 && (
     <button
       type="button"
       className="ns-badge t-ui num"
-      data-state={sev}
+      data-state={level}
       tabIndex={-1}
-      aria-label={`${count} faulty in ${ns === "*" ? "all namespaces" : ns}: ${what}. Show them`}
-      {...tip(what, { reason: "click or ! : show only the faulty objects" })}
+      aria-disabled={false}
+      aria-label={`Show ${n} ${label} in ${ns === "*" ? "all namespaces" : ns} · ${context}`}
+      {...actionTip("health.nsFaults", `Show ${n} ${label}`, what)}
       onMouseDown={(e) => {
         // the row's mousedown would move the cursor and its click switch the namespace
         e.preventDefault();
@@ -32,11 +35,12 @@ export const NsBadge = memo(function NsBadge({ ns }: { ns: string }) {
       }}
       onClick={(e) => {
         e.stopPropagation();
-        engine.run("health.nsFaults", { source: "pointer", args: [ns], newPane: e.ctrlKey || e.metaKey ? "right" : e.shiftKey ? "down" : null });
+        engine.run("health.nsFaults", { source: "pointer", args: [ns, context, level], newPane: e.ctrlKey || e.metaKey ? "right" : e.shiftKey ? "down" : null });
       }}
     >
-      <Glyph state={sev} />
-      {count}
+      <Glyph state={level} />
+      {n}
     </button>
   );
+  return <span className="ns-badges">{badge("error", failing, "failing")}{badge("warn", count - failing, count - failing === 1 ? "warning" : "warnings")}</span>;
 });

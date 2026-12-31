@@ -9,6 +9,7 @@ import { healthText, nsCount, worst } from "./health-model";
 
 function useAttentionRows(): readonly ItemRow[] {
   const byNs = useHealth((s) => s.byNs);
+  const context = useHealth((s) => s.snapshot?.context);
   return useMemo(
     () =>
       worst(byNs).map((h): ItemRow => ({
@@ -17,9 +18,9 @@ function useAttentionRows(): readonly ItemRow[] {
         cells: [h.namespace, healthText(h)],
         value: String(nsCount(h)),
         search: `attention faults failing ${h.namespace}`,
-        open: (newPane) => void openFaults(h.namespace, newPane),
+        open: (newPane) => void openFaults(h.namespace, newPane, context),
       })),
-    [byNs],
+    [byNs, context],
   );
 }
 

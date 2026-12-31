@@ -51,7 +51,7 @@ function NamespacePicker({ allPanes }: { allPanes: boolean }) {
   const slots = useFav((s) => s.nsSlots[context]);
   const hideSystem = useSettings((s) => s.nsHideSystem);
   const view = pane ? paneView(pane) : undefined;
-  const current = view?.kind === "table" ? view.namespace : undefined;
+  const current = view?.kind === "table" || view?.kind === "faults" ? view.namespace : undefined;
 
   const entries = useMemo(() => {
     const safe = slots ?? [];

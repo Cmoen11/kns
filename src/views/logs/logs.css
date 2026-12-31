@@ -123,3 +123,8 @@ button.logs-jump:hover, button.logs-jump:hover .k-hint { color: var(--k-text); }
 .logs-src[data-pod="2"] { color: var(--k-syn-number); }
 .logs-src[data-pod="3"] { color: var(--k-syn-atom); }
 .logs-src[data-pod="4"] { color: var(--k-syn-meta); }
+
+.logs-evidence {
+  flex: none; max-height: 30%; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
+  padding: var(--k-luft-1) var(--k-luft-2); background: var(--k-bg-header); color: var(--k-text-2);
+}

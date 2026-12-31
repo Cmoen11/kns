@@ -3,6 +3,7 @@
 import { leafIds } from "../../store/layout-tree";
 import { restoreView, sanitizeView } from "../../store/workspace";
 import type { FavoriteView, Filter, LayoutNode, PaneId, SavedLayout, TableView, ViewState, Workspace } from "../../types";
+import { bindInspection, eligible } from "./inspection";
 import { isSlot } from "./slots";
 
 type FavView = FavoriteView["view"];
@@ -204,6 +205,20 @@ function sanitizeNode(raw: unknown, seen: Set<string>): LayoutNode | null {
   return { kind: "split", id: raw.id, dir: raw.dir === "col" ? "col" : "row", children, sizes: sizes.map((s) => s / total) };
 }
 
+// A saved layout may intentionally contain diagnosis and timeline views. This
+// is separate from automatic session restoration, which skips feature panes.
+function savedPanel(raw: unknown): ViewState | null {
+  if (!isObj(raw) || (raw.kind !== "why" && raw.kind !== "timeline")) return sanitizeView(raw);
+  const doc = sanitizeView({ kind: "doc", ref: raw.ref, format: "describe", mode: "view" });
+  if (doc?.kind !== "doc") return null;
+  const { ref } = doc;
+  if (ref.namespace !== undefined && typeof ref.namespace !== "string") return null;
+  if (ref.uid !== undefined && typeof ref.uid !== "string") return null;
+  if (raw.kind === "why") return { kind: "why", ref };
+  return typeof raw.sinceMinutes === "number" && Number.isInteger(raw.sinceMinutes) && raw.sinceMinutes > 0 && raw.sinceMinutes <= 10080
+    ? { kind: "timeline", ref, sinceMinutes: raw.sinceMinutes } : null;
+}
+
 export function sanitizeLayouts(raw: unknown): SavedLayout[] {
   if (!Array.isArray(raw)) return [];
   const out: SavedLayout[] = [];
@@ -215,7 +230,7 @@ export function sanitizeLayouts(raw: unknown): SavedLayout[] {
     if (!root) continue;
     const leaves = leafIds(root);
     const views: Record<PaneId, ViewState> = {};
-    for (const p of leaves) views[p] = sanitizeView(r.views[p]) ?? { kind: "home" };
+    for (const p of leaves) views[p] = savedPanel(r.views[p]) ?? { kind: "home" };
     const links: SavedLayout["links"] = {};
     if (isObj(r.links)) {
       for (const [p, l] of Object.entries(r.links)) {
@@ -226,6 +241,7 @@ export function sanitizeLayouts(raw: unknown): SavedLayout[] {
       id: r.id, name: r.name, root, views, links,
       focused: typeof r.focused === "string" && leaves.includes(r.focused) ? r.focused : leaves[0],
     };
+    if (r.workload === true && !eligible(layout)) continue;
     if (isObj(r.contexts)) {
       const contexts: Record<PaneId, string> = {};
       for (const [p, c] of Object.entries(r.contexts)) if (leaves.includes(p) && typeof c === "string" && c !== "") contexts[p] = c;
@@ -236,7 +252,7 @@ export function sanitizeLayouts(raw: unknown): SavedLayout[] {
       slots.add(r.slot);
     }
     ids.add(r.id);
-    out.push(layout);
+    out.push(r.workload === true ? bindInspection(layout) : layout);
   }
   return out;
 }

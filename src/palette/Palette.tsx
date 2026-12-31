@@ -9,8 +9,9 @@ import { commandEnv, runCommand } from "./command/run";
 import { deleteFavourite, getFav, moveFavouriteSlot, noteRecent, renameFavourite, useFav } from "./favourites/store";
 import { currentSnapshot, dismiss, typedAhead, useOverlaySession, type ListController, type NewPane } from "./session";
 import { actionItems, buildRows, contextItems, favouriteItems, namespaceItems, paneItems, resourceItems, toolItems, undoItems, type Built, type Item } from "./sources";
-import { OBJECT_QUERY_MIN, useObjectItems } from "./objects";
-import { first, step, type RowAction } from "./ui/ListBox";
+import { useObjectItems } from "./objects";
+import { needsChoice } from "./object-search";
+import { selectedIndex, step, type RowAction } from "./ui/ListBox";
 import { ListOverlay } from "./ui/ListOverlay";
 
 export interface PaletteProps {
@@ -39,8 +40,8 @@ const FAV_ACTIONS: readonly RowAction[] = [
 export default function Palette({ props }: OverlayProps<PaletteProps | undefined>) {
   // plus what was typed while this (lazy) component was on its way
   const [text, setTextRaw] = useState(() => (props?.text ?? "") + typedAhead());
-  /** null = the first row; a number once the user moved */
-  const [sel, setSel] = useState<number | null>(null);
+  /** A late list can reorder the rows. An explicit choice follows its identity, never its index. */
+  const [sel, setSel] = useState<string | null>(null);
   /** the selection was moved with the keys (not by the pointer passing over a row) */
   const [byKeys, setByKeys] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
   const pane = snapshot.pane;
   const favourites = useFav((s) => s.favorites);
   const layouts = useFav((s) => s.layouts);
-  const objects = useObjectItems(pane);
+  const { items: objects, intent, target, status, pending, available } = useObjectItems(pane, mode ? "" : query);
 
   // read once per open: the cluster, the snapshot and the recents do not change under the palette
   const base = useMemo(
@@ -87,18 +88,29 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
     }
     if (mode === ">") return buildRows([...base.actions, ...base.undo], query, base.recents, "Actions");
     if (mode === "?") return buildRows(base.keys, query, null);
+    if (intent) return buildRows(objects, target, base.recents);
     return buildRows(
       [
         ...favouriteItems(favourites, layouts, pane, false), ...base.resources, ...base.actions, ...base.namespaces, ...base.contexts, ...base.panes, ...base.tools,
-        ...(query.trim().length >= OBJECT_QUERY_MIN ? objects : []),
+        ...objects,
       ],
       query,
       base.recents,
     );
-  }, [mode, query, base, favourites, layouts, pane, objects]);
+  }, [mode, query, base, favourites, layouts, pane, objects, intent, target]);
 
   const { rows, items } = built;
-  const selected = sel !== null && sel < rows.length && !rows[sel].group ? sel : first(rows);
+  const choose = !!intent && needsChoice(rows, target, pending);
+  const selected = selectedIndex(rows, sel, choose);
+  const select = (i: number) => setSel(rows[i]?.key ?? null);
+  const gone = sel?.startsWith("obj:") && selected < 0;
+  const searchStatus = status && (
+    <span role="status">
+      {gone ? "Selection is gone. Choose again. " : choose && rows.length > 0 && !sel ? <><Keys action="list.down" /> choose a target · </> : ""}
+      {!gone && !rows.length && available && !pending && "No matches · "}
+      {status}
+    </span>
+  );
   const label = selected >= 0 ? rows[selected].label : "";
   const typed = mode === ":" ? query.replace(/^\s+/, "") : query;
   const ghost = typed !== "" && label.length > typed.length && label.toLowerCase().startsWith(typed.toLowerCase()) ? label.slice(typed.length) : "";
@@ -152,11 +164,11 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
   };
   const controller: ListController = {
     down: () => {
-      setSel(step(rows, selected, 1));
+      select(step(rows, selected, 1));
       setByKeys(true);
     },
     up: () => {
-      setSel(step(rows, selected, -1));
+      select(step(rows, selected, -1));
       setByKeys(true);
     },
     accept,
@@ -185,7 +197,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
       rows={rows}
       selected={selected}
       onPick={(i, newPane) => {
-        setSel(i);
+        select(i);
         // a click runs the row it hit, not the selection of the last render
         const item = items[i];
         if (mode === ":") void runLine(rows[i].label, newPane ?? props?.newPane ?? null);
@@ -195,7 +207,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
           void Promise.resolve(item.run(newPane ?? props?.newPane ?? null)).catch((e: unknown) => toasts.error(String(e)));
         }
       }}
-      onHover={setSel}
+      onHover={select}
       onAction={(i, action) => {
         const f = items[i]?.fav;
         if (!f) return;
@@ -203,7 +215,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
         else if (action === "delete") askDelete(f);
       }}
       footer={
-        mode === "'" && (
+        searchStatus || (mode === "'" && (
           <>
             <span>
               <Keys action="picker.rename" /> rename
@@ -215,7 +227,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
               <Keys action="picker.delete" /> delete
             </span>
           </>
-        )
+        ))
       }
       error={error}
       empty={
@@ -224,9 +236,7 @@ export default function Palette({ props }: OverlayProps<PaletteProps | undefined
           <>
             No favourites yet. <Keys action="fav.saveView" /> saves this view, <Keys action="fav.saveLayout" /> the layout.
           </>
-        ) : (
-          EMPTY[mode]
-        )
+        ) : searchStatus || EMPTY[mode]
       }
     >
       {rename && (

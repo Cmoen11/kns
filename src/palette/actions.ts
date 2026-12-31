@@ -16,6 +16,7 @@ function contextArg(args: readonly string[]): { context: string | null; rest: re
   if (args[0]?.startsWith("@")) return { context: resolveContext(args[0].slice(1)), rest: args.slice(1) };
   return { context: focusedContext() || null, rest: args };
 }
+import { canInspect, inspection } from "./favourites/inspection";
 import { nameAndSlot, saveLayoutDirect, saveViewDirect } from "./favourites/save";
 import { parseSlot } from "./favourites/slots";
 import { favouriteInSlot, layoutInSlot, namespaceInSlot, noteNamespaceUsed, recallFavourite, recallLayout } from "./favourites/store";
@@ -35,11 +36,15 @@ function palette(text: string, ctx: ActionContext): void {
 
 function tableNamespaceState(): true | string {
   const v = paneView();
+  if (v?.kind === "faults") return true;
   if (v?.kind !== "table") return "this view has no namespace";
   if (resourceFor(v.gvr)?.namespaced === false) return `${v.gvr.resource} are cluster-scoped`;
   return true;
 }
-const anyTablePane = () => paneOrder().some((p) => paneView(p)?.kind === "table") || "no table pane";
+const anyTablePane = () => paneOrder().some((p) => {
+  const kind = paneView(p)?.kind;
+  return kind === "table" || kind === "faults";
+}) || "no table or faults pane";
 const nsArg = (a: string) => (a === "all" || a === "-A" ? "*" : a);
 
 const slotOf = (ctx: ActionContext): number | undefined => ctx.digit ?? parseSlot(ctx.args[0]);
@@ -197,6 +202,13 @@ registerActions({
       if (nameAndSlot(ctx.args).name !== "") return saveViewDirect(focusedPane() ?? undefined, ctx.args);
       open("palette.save", LAYERS.dialog, { kind: "view" });
     },
+  },
+  "fav.inspect": {
+    when: () => {
+      const v = paneView();
+      return v?.kind === "table" && canInspect(v.gvr);
+    },
+    run: async () => { await recallLayout(inspection); },
   },
   "fav.saveLayout": (ctx) => {
     if (nameAndSlot(ctx.args).name !== "") return saveLayoutDirect(ctx.args);

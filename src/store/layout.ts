@@ -366,7 +366,8 @@ export function openView(view: ViewState, opts: OpenOptions = {}): PaneId | null
   const source = opts.pane ?? ws.focused;
   if (!ws.panes[source]) return null;
   let dir = opts.newPane ?? null;
-  if (!dir && liveSession(source, W.viewOf(ws, source))) dir = "right";
+  const current = W.viewOf(ws, source);
+  if (!dir && (liveSession(source, current) || (opts.follow === false && current?.kind === "logs"))) dir = "right";
   const other = opts.context !== undefined && opts.context !== "" && opts.context !== W.contextOfPane(ws, source);
   if (other && !dir) return setPaneContext(opts.context as string, { pane: source, view }) ? source : null;
   // "Open beside" setting: a detail view opened from a list lands in a pane next to it. The pane
@@ -380,8 +381,10 @@ export function openView(view: ViewState, opts: OpenOptions = {}): PaneId | null
       for (const id of leafIds(ws.root)) {
         const p = ws.panes[id];
         const cur = W.currentView(p);
-        if (id !== source && p.link?.source === source && W.sameTarget(cur, view) && !liveSession(id, cur)) {
-          apply((w) => W.focusPane(W.pushView(stamp(w, source), id, view), id));
+        const reusable = cur.kind !== "logs" && (cur.kind !== "doc" || cur.mode === "view");
+        if (reusable && id !== source && p.link?.source === source && p.context === ws.panes[source].context &&
+            W.sameTarget(cur, view) && !liveSession(id, cur)) {
+          apply((w) => W.focusPane(W.pushView(stamp(w, source), id, view, opts.follow), id));
           bump(id);
           return id;
         }
@@ -390,7 +393,7 @@ export function openView(view: ViewState, opts: OpenOptions = {}): PaneId | null
     }
   }
   if (dir) return applyResult((w) => W.openBeside(stamp(w, source), source, view, dir, newId, { follow: opts.follow, context: opts.context }));
-  apply((w) => W.pushView(stamp(w, source), source, view));
+  apply((w) => W.pushView(stamp(w, source), source, view, opts.follow));
   bump(source);
   return source;
 }
@@ -456,12 +459,13 @@ export function setNamespace(namespace: string | "*", pane?: PaneId): void {
   const id = pane ?? focusedPane();
   if (!id) return;
   setSelection(id, null);
-  patchView(id, "table", { namespace, cursorUid: undefined });
+  if (paneView(id)?.kind === "faults") patchView(id, "faults", { namespace, cursorUid: undefined });
+  else patchView(id, "table", { namespace, cursorUid: undefined });
 }
 
 /** Ctrl/⌘+Shift+N: the same switch on every table pane. */
 export function setNamespaceAllPanes(namespace: string | "*"): void {
-  for (const id of paneOrder()) if (paneView(id)?.kind === "table") setNamespace(namespace, id);
+  for (const id of paneOrder()) if (paneView(id)?.kind === "table" || paneView(id)?.kind === "faults") setNamespace(namespace, id);
 }
 
 /** The namespace of a pane's table view, `*` for all, undefined for views without one. */

@@ -5,7 +5,7 @@ import { createStore } from "zustand/vanilla";
 import { backend, engine, paneContext } from "../foundation";
 import type { Dependency, EnvReport, EnvRow } from "../ipc/types";
 import type { EnvView, PaneId } from "../types";
-import { initialIncluded } from "./model";
+import { initialIncluded, refreshedSelection } from "./model";
 import { devSetById, errorText } from "./store";
 
 export interface EnvPane {
@@ -59,9 +59,9 @@ export async function loadEnv(pane: PaneId, view: EnvView, force = false): Promi
     if (store.getState().env[pane]?.for !== key) return;
     const spec = view.devSet ? devSetById(view.devSet)?.env : undefined;
     const keep = store.getState().env[pane];
-    patchEnv(pane, { report, error: null, included: keep?.report ? keep.included : initialIncluded(report, spec) });
+    patchEnv(pane, { report, error: null, revealed: null, included: keep?.report ? refreshedSelection(report, keep.report, keep.included) : initialIncluded(report, spec) });
   } catch (e) {
-    patchEnv(pane, { error: errorText(e) });
+    if (store.getState().env[pane]?.for === key) patchEnv(pane, { error: errorText(e) });
   }
   engine.invalidate();
 }

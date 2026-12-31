@@ -2,14 +2,15 @@
 // the list keys of the hub view (nav.*, nav.open = Try, filter.*). Small and eager; the view and
 // the docs text are lazy chunks.
 import {
-  actionState, engine, flash, focusedPane, focusPane, getSelection, getWorkspace, goBack, openView, paneOrder, paneView,
+  actionState, engine, flash, focusedPane, focusPane, getSelection, getWorkspace, goBack, openView, paneContext, paneOrder, paneView,
   registerActions, registerViewActions, registry, replaceView, sameRef, type ActionContext, type ActionId,
 } from "../foundation";
 import { WINDOW_MENU } from "../shell/window-menu";
 import { currentObject } from "../store/current";
+import { getHealth } from "../status/health";
 import { currentView } from "../store/workspace";
 import { BULK_ACTIONS, ROW_ACTIONS, ROW_MENU_GROUPS } from "../table/pointer";
-import type { ObjectRef, PaneId, ViewKind, ViewState } from "../types";
+import type { HubView, ObjectRef, PaneId, ViewKind, ViewState } from "../types";
 import { isToolId, toolById, toolForKind, toolForView, type ToolEntry, type ToolId } from "./catalog";
 import { hubCtl } from "./controller";
 import { guideById } from "./guides";
@@ -31,6 +32,17 @@ export function hubTarget(arg: string | undefined, focused: ViewState | string |
 
 const label = (id: ActionId): string => registry.get(id)?.label ?? "";
 
+// The fault list publishes its cursor while mounted. Keep the exact source for this history
+// entry only, without making a preview eligible for ordinary table actions elsewhere.
+const faultSources = new WeakMap<HubView, { pane: PaneId; context: string; ref: ObjectRef | null }>();
+export function hubView(tool: ToolId | undefined, from: ViewState | undefined, pane: PaneId | null): HubView {
+  const next: HubView = tool ? { kind: "hub", tool } : { kind: "hub" };
+  const source = from?.kind === "hub" ? faultSources.get(from)
+    : from?.kind === "faults" && pane ? { pane, context: paneContext(pane), ref: getSelection(pane).focused } : null;
+  if (source) faultSources.set(next, source);
+  return next;
+}
+
 // ── try it ─────────────────────────────────────────────────────────────────
 
 /** The window as resolveTry sees it. */
@@ -48,13 +60,21 @@ export function tryEnv(): TryEnv {
   // the focused pane first: a tool tried from beside a logs pane prefers the one with focus
   for (const need of PANE_NEEDS) panes[need]?.sort((a, b) => (a === focused ? -1 : b === focused ? 1 : 0));
   const view = p ? currentView(p) : null;
+  const source = view?.kind === "hub" ? faultSources.get(view) : undefined;
+  let current = source ? null : currentObject();
+  if (source?.ref && source.context === paneContext() && source.context === paneContext(source.pane)) {
+    const available = source.pane === focused
+      ? prev?.kind === "faults"
+      : paneView(source.pane)?.kind === "faults" && sameRef(source.ref, getSelection(source.pane).focused);
+    if (available) current = { paneId: source.pane, kind: "faults", ref: source.ref, marked: [] };
+  }
   return {
     focused,
     focusedKind: view ? view.kind : null,
     previousKind: prev ? prev.kind : null,
     focusedFits: viewFits(view),
     previousFits: viewFits(prev),
-    current: currentObject(),
+    current,
     panes,
     label,
   };
@@ -97,10 +117,12 @@ export async function runToolTry(tool: ToolEntry, newPane: ActionContext["newPan
   const opts = { source: "pointer" as const, newPane: registry.get(plan.action)?.opens === "view" ? newPane : null };
   if (plan.pane === null) return engine.run(plan.action, opts);
   const pane: PaneId = plan.pane;
+  const context = paneContext(pane);
   if (plan.back) goBack(pane);
   else if (focusedPane() !== pane) focusPane(pane);
   const waitFor: ObjectRef | undefined = plan.waitFor;
   const ready = () => {
+    if (focusedPane() !== pane || paneContext(pane) !== context) return false;
     if (waitFor && !sameRef(getSelection(pane).focused, waitFor)) return false;
     const s = actionState(plan.action, { pane });
     return s.present && s.enabled;
@@ -124,7 +146,7 @@ export function pointerLists(): PointerLists {
   return (lists ??= {
     rowBar: new Set(ROW_ACTIONS.map((a) => a.action)),
     rowMenu: new Set(ROW_MENU_GROUPS.flat()),
-    bulk: new Set(BULK_ACTIONS.flatMap((a) => (typeof a === "object" && "action" in a ? [a.action] : []))),
+    bulk: new Set(["res.delete", ...BULK_ACTIONS.flatMap((a) => (typeof a === "object" && "action" in a ? [a.action] : []))]),
     windowMenu: new Set(WINDOW_MENU_ACTIONS),
     titlebar: new Map([["hub.open", "tools"], ["palette.open", "“Search or run”"], ["home.open", "home"], ["help.overlay", "help"], ["settings.open", "settings"]]),
   });
@@ -150,10 +172,12 @@ registerActions({
     const current = paneView();
     const { tool, error } = hubTarget(ctx.args[0], current ?? undefined);
     if (error) return flash(error, "warn");
-    const view = tool ? { kind: "hub" as const, tool } : { kind: "hub" as const };
     // already on the hub: change the selected tool in place, so `back` still reaches the table it
     // was opened over (and currentObject() still finds that table's cursor)
     const pane = focusedPane();
+    const health = getHealth();
+    const problems = current?.kind === "faults" || (health.snapshot?.context === paneContext() && health.totals.count > 0);
+    const view = hubView(tool ?? (problems ? "why" : undefined), current, pane);
     if (current?.kind === "hub" && pane && !ctx.newPane) replaceView(pane, tool ? view : current);
     else openView(view, { newPane: ctx.newPane });
   },

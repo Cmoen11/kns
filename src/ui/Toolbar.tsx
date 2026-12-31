@@ -4,6 +4,8 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ActionId } from "../actions/registry";
 import type { PaneId } from "../types";
+import { useBindings } from "../keys";
+import { KeyChip } from "./KeyChip";
 import { ActionButton } from "./ActionButton";
 import { keepFocus, usePaneId } from "./action-state";
 import { Icon, type IconName } from "./Glyph";
@@ -15,6 +17,9 @@ export interface ToolbarAction {
   icon?: IconName | null;
   label?: string;
   showLabel?: boolean;
+  /** A composite shortcut shown next to the label. */
+  sequence?: readonly [ActionId, ActionId];
+  showKeys?: boolean;
   args?: readonly string[];
   /** toggle state (wrap on, follow on) */
   active?: boolean;
@@ -41,11 +46,19 @@ export type ToolbarItem = ActionId | "|" | ToolbarAction | ToolbarMenu;
 
 export interface ToolbarProps {
   items: readonly ToolbarItem[];
+  /** Actions that always live in More. */
+  overflow?: readonly MenuEntry[];
   /** accessible name */
   label?: string;
   /** default: the pane the toolbar is rendered in */
   pane?: PaneId | null;
   className?: string;
+}
+
+function CompositeKeys({ sequence }: { sequence: readonly [ActionId, ActionId] }) {
+  const prefix = useBindings(sequence[0])[0];
+  const suffix = useBindings(sequence[1])[0];
+  return prefix && suffix ? <KeyChip binding={[...prefix, ...suffix]} /> : null;
 }
 
 const isMenu = (it: ToolbarItem): it is ToolbarMenu => typeof it === "object" && "menu" in it;
@@ -64,7 +77,7 @@ const entry = (it: ToolbarItem): ToolbarAction | null => (it === "|" || isMenu(i
 /**
  *   <Toolbar items={["logs.autoscroll", { action: "logs.wrap", active: view.wrap }, "|", "logs.copy"]} />
  */
-export const Toolbar = memo(function Toolbar({ items, label = "Actions", pane, className }: ToolbarProps) {
+export const Toolbar = memo(function Toolbar({ items, overflow, label = "Actions", pane, className }: ToolbarProps) {
   const box = useRef<HTMLDivElement>(null);
   const own = usePaneId();
   const target = pane === undefined ? own : pane;
@@ -86,6 +99,13 @@ export const Toolbar = memo(function Toolbar({ items, label = "Actions", pane, c
           next = Math.min(next, Number(h.dataset.tb));
           break;
         }
+      }
+      // Even the first button can be wider than the available row. Keep its
+      // measured width for the next resize, but expose it only in More.
+      for (const c of el.children) {
+        const h = c as HTMLElement;
+        const visibility = Number(h.dataset.tb) >= next ? "hidden" : "";
+        if (h.style.visibility !== visibility) h.style.visibility = visibility;
       }
       setCut((prev) => (prev === next ? prev : next));
     };
@@ -125,6 +145,7 @@ export const Toolbar = memo(function Toolbar({ items, label = "Actions", pane, c
       const a = entry(it);
       if (a) rest.push({ action: a.action, label: a.label, args: a.args, before: a.before });
     }
+    if (overflow?.length) rest.push("|", ...overflow);
     openMenu({ at: menuAnchor(e.currentTarget), items: rest, pane: target });
   };
 
@@ -163,13 +184,16 @@ export const Toolbar = memo(function Toolbar({ items, label = "Actions", pane, c
         icon={a.icon}
         label={a.label}
         showLabel={a.showLabel}
+        showKeys={a.showKeys}
         args={a.args}
         active={a.active}
         before={a.before}
         keep={a.keep}
         pane={target}
         data-tb={i}
-      />
+      >
+        {a.sequence && <><span className="k-abtn-label t-ui">{a.label}</span><CompositeKeys sequence={a.sequence} /></>}
+      </ActionButton>
     );
   };
 
@@ -187,7 +211,7 @@ export const Toolbar = memo(function Toolbar({ items, label = "Actions", pane, c
           ),
         )}
       </div>
-      {cut < items.length && (
+      {(cut < items.length || !!overflow?.length) && (
         <button type="button" className="k-abtn k-toolbar-more" tabIndex={-1} {...tip("More actions")} aria-label="More actions" aria-haspopup="menu" onMouseDown={keepFocus} onClick={more}>
           <Icon name="more" />
         </button>

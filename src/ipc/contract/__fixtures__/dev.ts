@@ -510,6 +510,14 @@ export const envReport = {
       "source": "secret"
     },
     {
+      "from": "secret/orders:MISSING",
+      "hits": [],
+      "key": "MISSING",
+      "masked": true,
+      "source": "secret",
+      "unavailable": true
+    },
+    {
       "from": "configmap/orders",
       "hits": [],
       "key": "APP_CM",

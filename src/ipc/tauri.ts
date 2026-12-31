@@ -54,7 +54,7 @@ export const tauriBackend: Backend = {
   getJson: (objRef) => call("get_json", { objRef }),
   getJsonMasked: (objRef, salt) => call("get_json_masked", { objRef, salt }),
   listEvents: (q) => call("list_events", { context: q.context, namespace: q.namespace, objRef: q.ref }),
-  podsFor: (objRef) => call("pods_for", { objRef }),
+  podsFor: (objRef, expectedUid) => call("pods_for", { objRef, expectedUid }),
 
   applyYaml: (context, yaml, opts, proposalId) => call("apply_yaml", { context, yaml, opts: opts ?? {}, proposalId }),
   deleteObject: (objRef, opts, proposalId) => call("delete_object", { objRef, opts: opts ?? {}, proposalId }),

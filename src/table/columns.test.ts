@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Column } from "../ipc/types";
-import { buildSpecs, fitColumns, HYSTERESIS, NAME_COMFORT, orderSpecs, statusColumnId, threshold, type ColSpec } from "./columns";
+import { buildSpecs, faultColumns, fitColumns, HYSTERESIS, NAME_COMFORT, orderSpecs, statusColumnId, threshold, type ColSpec } from "./columns";
 
 const col = (name: string, type = "string", priority = 0): Column => ({ name, type, format: "", description: "", priority });
 const PODS = [col("Name"), col("Ready"), col("Status"), col("Restarts"), col("Age"), col("IP", "string", 1), col("Node", "string", 1), col("Nominated Node", "string", 1)];
@@ -10,6 +10,18 @@ const pods = (o: { ns?: boolean; metrics?: boolean } = {}) =>
 const shortNames = (specs: ColSpec[]): ColSpec[] => specs.map((c) => (c.role === "name" ? { ...c, ideal: c.min } : c));
 const ids = (specs: ColSpec[], width: number, wide = false, prevCount = -1) =>
   fitColumns({ specs, width, wide, prevCount }).cols.map((c) => (c.glyphOnly ? `${c.spec.id}*` : c.spec.id));
+
+describe("fault inspection", () => {
+  it("keeps reason, namespace and restarts ahead of telemetry in a split", () => {
+    const columns = faultColumns(pods({ ns: true }));
+    expect(ids(columns, 540)).toEqual(["name", "@ns", "status", "restarts"]);
+    expect(columns.find((c) => c.role === "status")!.min).toBeGreaterThanOrEqual(154);
+    const fit = fitColumns({ specs: columns, width: 540, wide: false, prevCount: -1,
+      overrides: { pinned: ["@mem"], hidden: ["@ns"], order: [], widths: { restarts: 92 } } });
+    expect(fit.cols.map((c) => c.spec.id)).toEqual(["name", "status", "restarts", "@mem"]);
+    expect(fit.cols.find((c) => c.spec.id === "restarts")?.width).toBe(92);
+  });
+});
 
 describe("buildSpecs", () => {
   it("pods: tiers of §12.2, CPU and MEM after AGE", () => {

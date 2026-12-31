@@ -838,9 +838,13 @@ pub async fn load(state: &AppState, context: &str, obj_ref: &ObjRef, container: 
 
 /// The env of a workload's container with secret values masked (also MCP `get_workload_dependencies`).
 pub async fn resolve_masked(state: &AppState, context: &str, obj_ref: &ObjRef, container: Option<&str>) -> Result<EnvReport> {
+    resolve(state, context, obj_ref, container, false).await
+}
+
+async fn resolve(state: &AppState, context: &str, obj_ref: &ObjRef, container: Option<&str>, manual: bool) -> Result<EnvReport> {
     let l = load(state, context, obj_ref, container).await?;
     let mut redactor = Redactor::new();
-    let (rows, deps_wanted) = build_rows(&l.rows, &l.services, &l.home_ns, &mut redactor);
+    let (rows, deps_wanted) = build_rows(&l.rows, &l.services, &l.home_ns, &mut redactor, manual);
     let mut deps = Vec::new();
     let mut taken: Vec<String> = Vec::new();
     for (name, ns, port) in deps_wanted {
@@ -866,7 +870,7 @@ pub async fn resolve_masked(state: &AppState, context: &str, obj_ref: &ObjRef, c
 
 /// The rows the webview / an agent sees: secret values never, other values through the redactor and
 /// cleaned; hits of secret values without spans. Also returns the Services the values name.
-pub fn build_rows(raw: &[RawEnv], services: &[SvcAddr], home_ns: &str, redactor: &mut Redactor) -> (Vec<EnvRow>, Vec<(String, String, u16)>) {
+fn build_rows(raw: &[RawEnv], services: &[SvcAddr], home_ns: &str, redactor: &mut Redactor, manual: bool) -> (Vec<EnvRow>, Vec<(String, String, u16)>) {
     let mut rows = Vec::new();
     let mut deps_wanted: Vec<(String, String, u16)> = Vec::new();
     for r in raw {
@@ -890,7 +894,18 @@ pub fn build_rows(raw: &[RawEnv], services: &[SvcAddr], home_ns: &str, redactor:
             }
             (None, false) => (None, false, hits),
         };
-        rows.push(EnvRow { key: redact::clean_untrusted(&r.key, 256), source: r.source, from: r.from.as_ref().map(|f| redact::clean_untrusted(f, 256)), value, masked, hits });
+        // An unreadable Secret ref is indistinguishable from a masked one in the preview.
+        // Reuse this load's result, without exposing availability in agent responses.
+        let unavailable = manual && r.value.is_none() && matches!(r.source, EnvSource::Secret | EnvSource::ConfigMap);
+        rows.push(EnvRow {
+            key: redact::clean_untrusted(&r.key, 256),
+            source: r.source,
+            from: r.from.as_ref().map(|f| redact::clean_untrusted(f, 256)),
+            value,
+            masked,
+            unavailable,
+            hits,
+        });
     }
     (rows, deps_wanted)
 }
@@ -1080,7 +1095,7 @@ pub mod cmd {
     #[tauri::command]
     pub async fn env_resolve(state: tauri::State<'_, AppState>, obj_ref: ObjRef, container: Option<String>) -> Result<EnvReport> {
         let context = obj_ref.context.clone();
-        super::resolve_masked(&state, &context, &obj_ref, container.as_deref()).await
+        super::resolve(&state, &context, &obj_ref, container.as_deref(), true).await
     }
 
     #[tauri::command]
@@ -1206,7 +1221,7 @@ mod tests {
         raw.push(RawEnv { key: "CALLBACK".into(), source: EnvSource::Literal, from: None, value: Some(format!("https://u:{SECRET}@web.kns-spike:80/cb")) });
         raw.push(RawEnv { key: "OTEL_SERVICE_NAME".into(), source: EnvSource::Literal, from: None, value: Some("web".into()) });
         let mut redactor = Redactor::new();
-        let (out, deps) = build_rows(&raw, &services(), "kns-spike", &mut redactor);
+        let (out, deps) = build_rows(&raw, &services(), "kns-spike", &mut redactor, false);
         let json = serde_json::to_string(&out).unwrap();
         assert!(!json.contains(SECRET), "mustNotContain: {json}");
         let get = |k: &str| out.iter().find(|r| r.key == k).unwrap();
@@ -1218,6 +1233,22 @@ mod tests {
         assert!(get("OTEL_SERVICE_NAME").hits.is_empty(), "an app name is not an address");
         assert!(deps.contains(&("web".into(), "kns-spike".into(), 80)) && deps.contains(&("db".into(), "kns-spike".into(), 5432)));
         assert!(redactor.report().count >= 2);
+    }
+
+    #[test]
+    fn unavailable_secret_refs_are_marked_only_for_the_manual_preview() {
+        let raw = [
+            RawEnv { key: "MISSING".into(), source: EnvSource::Secret, from: None, value: None },
+            RawEnv { key: "PRESENT".into(), source: EnvSource::Secret, from: None, value: Some(SECRET.into()) },
+        ];
+        for manual in [true, false] {
+            let (out, _) = build_rows(&raw, &[], "shop", &mut Redactor::new(), manual);
+            let rows = serde_json::to_value(&out).unwrap();
+            assert_eq!(rows[0].get("unavailable").is_some(), manual);
+            assert!(rows[1].get("unavailable").is_none());
+            assert!(out.iter().all(|row| row.masked && row.value.is_none()));
+            assert!(!rows.to_string().contains(SECRET));
+        }
     }
 
     #[test]

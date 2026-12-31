@@ -127,6 +127,16 @@ export type ToolId =
   // every database and search cluster the apps use (src/datastores)
   | "datastores";
 
+export interface FaultsView {
+  kind: "faults";
+  namespace: string;
+  level: "all" | "error" | "warn";
+  resource?: string;
+  grouped?: boolean;
+  cursorUid?: string;
+  query?: string;
+}
+
 export interface WhyView {
   kind: "why";
   ref: ObjectRef;
@@ -236,7 +246,7 @@ export interface HubView {
 }
 
 export type FeatureViewState =
-  | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView | OpenSearchView | DataStoresView;
+  | FaultsView | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView | OpenSearchView | DataStoresView;
 
 export type ViewState = TableView | ContainersView | DocView | LogsView | ShellView | ToolView | FeatureViewState;
 export type ViewKind = ViewState["kind"];
@@ -286,6 +296,8 @@ export interface FavoriteView {
   };
 }
 export interface SavedLayout {
+  /** Rebind the inspection panes together to a selected workload at recall. */
+  workload?: true;
   id: string;
   name: string;
   slot?: Slot;

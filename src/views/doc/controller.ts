@@ -25,7 +25,7 @@ import { clearUi, controllers, freshEdits, getUi, patchReview, patchUi, type Doc
 import type { VimHost } from "./vim";
 import { PROMPT_LAYER, vimLayer, vimOwnsEscape, vimTakesChord } from "./vim-state";
 import {
-  argoOwnerOfText, classifyConflict, errorLines, errorText, fluxOwner, maskSecretPair, parseSecretEdit, secretDoc, secretManifest, toJsonText,
+  argoOwnerOfText, classifyConflict, errorLines, errorText, fluxOwner, manifestTarget, maskSecretPair, parseSecretEdit, secretDoc, secretManifest, toJsonText,
   yamlSyntaxError, type Decoded,
 } from "./yaml-helpers";
 
@@ -801,8 +801,10 @@ export class Controller implements DocController {
     const flux = fluxOwner(secret ? this.manifest : this.original);
     const argo = flux ? null : argoOwnerOfText(secret ? this.manifest : this.original);
     const split = getUi(this.pane).review?.split ?? null;
+    const ref = this.view.ref;
+    const target = manifestTarget(this.manifest, { context: this.context, kind: kindName(ref), namespace: ref.namespace, name: ref.name });
     patchUi(this.pane, {
-      review: { dryRun: "running", message: null, warnings: [], conflict: null, flux, argo, split, revealed: false, applying: false, before, after },
+      review: { target, dryRun: "running", message: null, warnings: [], conflict: null, flux, argo, split, revealed: false, applying: false, before, after },
     });
     setPaneScope(this.pane, { conflict: false, fluxManaged: flux !== null });
     replaceView(this.pane, asDoc({ ...this.view, mode: "review" }));
@@ -811,7 +813,7 @@ export class Controller implements DocController {
     try {
       const res = await backend.applyYaml(this.context, this.manifest, { dryRun: true });
       if (token !== this.token || this.disposed) return;
-      patchReview(this.pane, { dryRun: "ok", message: null, warnings: res.warnings, conflict: null });
+      patchReview(this.pane, { target: res.yaml ? manifestTarget(res.yaml, target) : target, dryRun: "ok", message: null, warnings: res.warnings, conflict: null });
     } catch (e) {
       if (token !== this.token || this.disposed) return;
       this.reviewFailed(e);
@@ -832,7 +834,9 @@ export class Controller implements DocController {
     if (!r || r.applying) return;
     const context = this.context;
     const ref = this.view.ref;
-    const facts = { kind: kindName(ref), name: ref.name, namespace: ref.namespace, context };
+    const facts = r.target;
+    const gvr = facts.kind === kindName(ref) ? ref.gvr : resolveResource(facts.kind, context)?.gvr;
+    const target = gvr ? { kind: "object" as const, gvr, namespace: facts.namespace, name: facts.name } : undefined;
     const force = r.conflict === "fieldManager";
     if (force) {
       const ok = await confirm({
@@ -844,7 +848,7 @@ export class Controller implements DocController {
     }
     if (contextFlags(context).protected) {
       const ok = await confirm({
-        tier: 2, title: `Apply edit of ${facts.kind}`, typeToConfirm: ref.name,
+        tier: 2, title: `Apply edit of ${facts.kind}`, typeToConfirm: facts.name,
         facts: objectFacts({ ...facts, protected: true }), confirmLabel: "Apply",
       });
       if (!ok) return;
@@ -855,16 +859,20 @@ export class Controller implements DocController {
     try {
       const res = await backend.applyYaml(context, this.manifest, force ? { force: true } : {});
       if (this.disposed) return;
-      toast({ kind: "ok", text: `Applied ${facts.kind} ${ref.name}` });
+      toast({ kind: "ok", text: `Applied ${facts.kind} ${facts.name}` });
       // the action log: names only, never the manifest (it may hold a secret)
-      recordAction({ text: `applied ${facts.kind.toLowerCase()} ${ref.name}`, write: true, context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
+      recordAction({ text: `applied ${facts.kind.toLowerCase()} ${facts.name}`, write: true, context, namespace: facts.namespace, target });
       for (const w of res.warnings) toast({ kind: "warn", text: w });
       if (token !== this.token) return;
       if (this.draft) deleteDraft(this.draft);
       this.exitEdit();
     } catch (e) {
       // a Secret's apply error may echo a value (mutate.rs does not redact): only the kind of failure then
-      recordAction({ text: `apply ${facts.kind.toLowerCase()} ${ref.name} failed`, state: "error", error: ref.gvr.resource === "secrets" ? "see the review for details" : errorText(e), write: true, context, namespace: ref.namespace, target: { kind: "object", gvr: ref.gvr, namespace: ref.namespace, name: ref.name } });
+      recordAction({
+        text: `apply ${facts.kind.toLowerCase()} ${facts.name} failed`, state: "error",
+        error: ref.gvr.resource === "secrets" || facts.kind === "Secret" ? "see the review for details" : errorText(e),
+        write: true, context, namespace: facts.namespace, target,
+      });
       if (token !== this.token || this.disposed) return;
       this.reviewFailed(e);
     }

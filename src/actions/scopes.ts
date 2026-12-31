@@ -17,7 +17,7 @@ export const SCOPES = [
   "can.logs", "can.shell", "can.scale", "can.restart", "can.setImage", "can.forward", "can.usedBy", "can.env",
   "flux", "flux.managed", "argo", "argo.app",
   // feature view kinds (docs/plan-features.md §2.7, §2.8)
-  "hub", "why", "timeline", "diff", "patterns", "env", "devsets", "traps", "relations", "agents", "text", "deploys", "traffic", "database", "routes", "opensearch", "datastores",
+  "hub", "faults", "why", "timeline", "diff", "patterns", "env", "devsets", "traps", "relations", "agents", "text", "deploys", "traffic", "database", "routes", "opensearch", "datastores",
   // modes that replace NORMAL in a pane
   "edit", "review", "review.conflict", "review.secret", "review.flux",
   "term", "term.placeholder",
@@ -211,6 +211,7 @@ export function viewScopes(v: ViewScopeInfo): ScopeId[] {
     // feature kinds (plan-features §2.7): list-like, so Enter is nav.open, / filters, j/k scroll
     // and Tab / Shift+Tab switch panes
     case "hub":
+    case "faults":
     case "why":
     case "timeline":
     case "diff":
@@ -240,7 +241,7 @@ export function viewScopes(v: ViewScopeInfo): ScopeId[] {
 
 /** Feature view kinds with a list-like chain (knownSegments, tests). */
 export const FEATURE_LIST_KINDS = [
-  "hub", "why", "timeline", "diff", "patterns", "env", "devsets", "traps", "relations", "agents", "text", "reach", "deploys", "traffic", "routes", "datastores",
+  "hub", "faults", "why", "timeline", "diff", "patterns", "env", "devsets", "traps", "relations", "agents", "text", "reach", "deploys", "traffic", "routes", "datastores",
 ] as const satisfies readonly ViewKind[];
 
 /** The mode badge that goes with viewScopes(info). */

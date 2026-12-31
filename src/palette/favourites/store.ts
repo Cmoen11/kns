@@ -3,8 +3,10 @@
 // used" rule needs it) and palette recents. Small and eager: hotkeys must work before any overlay loads.
 import { useStore } from "zustand";
 import {
-  confirm, focusedContext, windowContext, flash, focusedPane, getWorkspace, liveSessions, openView, paneNamespace, paneView, setWorkspace, toast,
+  confirm, getSelection, sameRef, focusedContext, windowContext, flash, focusedPane, getWorkspace, liveSessions, openView, paneNamespace, paneView, setWorkspace, toast,
 } from "../../foundation";
+import { assertIdentity } from "../../store/identity";
+import { bindInspection, bindingLabels, canInspect, canSaveInspection, eligible, inspection } from "./inspection";
 import { PERSIST_KEYS, persistedStore, type PersistedSlice } from "../../store/persist";
 import type { FavoriteView, NsSlot, PaneId, SavedLayout, Slot, TableView } from "../../types";
 import { fromFavouriteView, fromSavedLayout, isLayoutUnedited, matchesFavourite, sanitizeFavourites, sanitizeLayouts, toFavouriteView, toSavedLayout } from "./model";
@@ -80,11 +82,17 @@ export const favouriteFor = (view: TableView): FavoriteView | undefined => getFa
 // ── saved layouts ────────────────────────────────────────────────────────────
 
 /** Saves the workspace on screen. Saving under an existing name overwrites it (§7.2). */
-export function saveLayout(name: string, slot: Slot | undefined): SavedLayout | null {
+export function saveLayout(name: string, slot: Slot | undefined, workload?: boolean): SavedLayout | null {
   const ws = getWorkspace();
   if (!ws) return null;
   const existing = findByName(getFav().layouts, name);
-  const layout = toSavedLayout(ws, existing?.id ?? newId(), name.trim(), slot);
+  const reusable = workload ?? existing?.workload ?? (ws.layoutId === inspection.id && canSaveInspection(ws));
+  if (reusable && !canSaveInspection(ws)) {
+    flash("A reusable layout needs a pods table with Why or timeline in one context", "warn");
+    return null;
+  }
+  const saved = toSavedLayout(ws, existing?.id ?? newId(), name.trim(), slot);
+  const layout = reusable ? bindInspection(saved) : saved;
   favStore.setState((s) => ({ layouts: upsert(s.layouts, layout) }));
   // the workspace on screen is now this layout, unedited
   setWorkspace({ ...ws, layoutId: layout.id, dirty: false });
@@ -100,6 +108,48 @@ export async function recallLayout(layout: SavedLayout): Promise<boolean> {
   // a layout fills the window's workspace; its panes are all in the window's context
   const context = windowContext();
   if (!ws || !context) return false;
+  if (layout.workload) {
+    const pane = ws.focused;
+    const origin = paneView(pane);
+    const selected = getSelection(pane).focused;
+    const cluster = focusedContext();
+    if (!eligible(layout) || !cluster || origin?.kind !== "table" || !selected?.uid || !selected.namespace ||
+        !canInspect(selected.gvr) || selected.gvr.resource !== origin.gvr.resource) {
+      flash("Select a Deployment, StatefulSet, DaemonSet, ReplicaSet or Job to inspect", "warn");
+      return false;
+    }
+    const bound = bindInspection(layout, selected, cluster === context ? undefined : cluster);
+    const sessions = liveSessions();
+    const streams = Object.values(ws.panes).filter((p) => p.history[p.index].kind === "logs").length;
+    const ok = await confirm({
+      tier: 1, title: layout.name,
+      body: `${cluster} / ${selected.namespace} / ${selected.gvr.resource} / ${selected.name} — replace the current panes with this read-only inspection?`,
+      items: [
+        ...bindingLabels(bound),
+        ...sessions.map((s) => `${s.onClose === "ends" ? "Ends" : "Keeps draft"} · ${s.label}`),
+        ...(streams ? [`Closes ${streams} log pane(s)`] : []),
+      ],
+      confirmLabel: "Open layout", cancelLabel: "Keep panes",
+    });
+    if (!ok) return false;
+    try {
+      await assertIdentity(selected, cluster);
+    } catch (e) {
+      flash(String((e as Error)?.message ?? e), "warn");
+      return false;
+    }
+    if (getWorkspace() !== ws || focusedContext() !== cluster || !sameRef(selected, getSelection(pane).focused)) {
+      flash("The selection or workspace changed. Preview the layout again.", "warn");
+      return false;
+    }
+    const next = fromSavedLayout(bound, context, newId);
+    // Back from the scoped pods returns to the workload list at the original UID.
+    const pods = next.panes[next.focused];
+    pods.history.unshift({ ...origin, cursorUid: selected.uid });
+    pods.index = 1;
+    setWorkspace(next);
+    return true;
+  }
   if (isLayoutUnedited(ws, layout)) {
     flash(`layout ${layout.name} is already active`);
     return false;

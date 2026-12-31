@@ -395,6 +395,8 @@ pub struct EventRow {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PodRef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     pub namespace: String,
     pub name: String,
     pub containers: Vec<String>,

@@ -57,6 +57,9 @@
   padding: var(--k-luft-1) var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line);
 }
 .hub-start-label { color: var(--k-text-3); }
+.hub-guide .hub-target {
+  border-left: var(--k-ring) solid var(--k-accent); padding-left: var(--k-luft-1); color: var(--k-text); overflow-wrap: anywhere;
+}
 .hub-start .k-btn-label, .hub-guide .k-btn-label { text-transform: none; letter-spacing: normal; }
 .hub-steps { list-style: none; margin: 0; padding: 0; }
 .hub-step { margin-bottom: var(--k-luft-15); max-width: 72ch; }

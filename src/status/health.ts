@@ -14,6 +14,10 @@ import { knows, shareEntries, totals, type HealthTotals } from "./health-model";
 
 interface HealthState {
   snapshot: NsHealthSnapshot | null;
+  /** Last fully live count for this subscription. */
+  observedAt: number | null;
+  /** The namespaces the badge actually counts after a cluster-wide denial. */
+  limited: readonly string[] | null;
   /** faulty namespaces by name (structurally shared between snapshots) */
   byNs: ReadonlyMap<string, NsHealth>;
   totals: HealthTotals;
@@ -21,7 +25,7 @@ interface HealthState {
   known: boolean;
 }
 
-const EMPTY: HealthState = { snapshot: null, byNs: new Map(), totals: totals(null), known: false };
+const EMPTY: HealthState = { snapshot: null, observedAt: null, limited: null, byNs: new Map(), totals: totals(null), known: false };
 export const healthStore = createStore<HealthState>(() => EMPTY);
 export const useHealth = <T,>(select: (s: HealthState) => T): T => useStore(healthStore, select);
 /** One namespace's entry (undefined when healthy); `*` is not a namespace here. */
@@ -34,7 +38,8 @@ export function applySnapshot(s: NsHealthSnapshot): void {
   // reconnecting / partial keep the last counts of what could not be listed; forbidden and error clear
   const known = knows(s);
   const byNs = known ? shareEntries(prev.byNs, s.namespaces) : new Map<string, NsHealth>();
-  healthStore.setState({ snapshot: s, byNs, totals: totals(known ? s : null), known });
+  const observedAt = s.state === "live" ? Date.now() : s.context === prev.snapshot?.context ? prev.observedAt : null;
+  healthStore.setState({ snapshot: s, byNs, totals: totals(known ? s : null), known, observedAt });
 }
 
 let stop: Unsubscribe | null = null;
@@ -58,10 +63,12 @@ function sync(): void {
   runningOver = overKey;
   healthStore.setState(EMPTY);
   if (!want) return;
+  const scope = overKey ? over! : undefined;
+  if (scope) healthStore.setState({ limited: scope });
   stop = backend.subscribeNsHealth(
     want,
     (s) => {
-      if (running !== want || s.context !== want) return;
+      if (running !== want || runningOver !== overKey || s.context !== want) return;
       if (s.state === "forbidden" && runningOver === null && !refusedAll.has(want)) {
         refusedAll.add(want);
         // retried over the team's namespaces when there are any; else the forbidden state stays
@@ -72,7 +79,7 @@ function sync(): void {
       }
       applySnapshot(s);
     },
-    overKey ? over! : undefined,
+    scope,
   );
 }
 

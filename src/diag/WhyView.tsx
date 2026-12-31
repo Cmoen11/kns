@@ -5,14 +5,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { Diagnosis } from "../ipc/types";
 import {
-  backend, openInContext, usePaneContext, EmptyState, flash, Glyph, Icon, keepFocus, openView, PaneSlot, resolveResource, runAction, tip, toast, toasts, toObjRef,
+  backend, Keys, useWorkspace, usePaneView, useSelection, sameRef, replaceView, openInContext, usePaneContext, EmptyState, flash, Glyph, Icon, keepFocus, openView, PaneSlot, resolveResource, runAction, tip, toast, toasts, toObjRef,
   type ViewProps,
 } from "../foundation";
+import { ActionButton } from "../ui";
+import { FOLLOW_DOC_MS } from "../store/follow";
+import { timeLabel } from "./timeline-model";
 import { cleanUntrusted } from "../ui/untrusted";
 import { invalidateWhy } from "./actions";
 import { setWhyController, type NewPane, type WhyController } from "./controller";
 import {
-  clampCursor, countLabel, evidenceContext, evidenceTarget, evidenceText, findingTarget, findingsText, kindTag, refLabel, whyRows, type EvidenceEnv, type WhyRow,
+  clampCursor, countLabel, evidenceContext, evidenceTarget, evidenceText, findingTarget, findingsText, kindTag, logSummary, suggestedStep, targetLabel, refLabel, whyRows, type EvidenceEnv, type WhyRow,
 } from "./why-model";
 import "./why.css";
 
@@ -41,40 +44,63 @@ function rowTarget(row: WhyRow | undefined, diag: Diagnosis | null): { view: Par
 
 const SEV_GLYPH = { error: "error", warn: "warn", info: "unknown" } as const;
 
-export default function WhyView({ pane, view, focused }: ViewProps<"why">) {
+// Hide stale results immediately, including the 150 ms while the source cursor settles.
+export default function WhyView(props: ViewProps<"why">) {
+  const { pane, view: { ref } } = props;
+  const context = usePaneContext(pane);
+  const link = useWorkspace((ws) => ws?.panes[pane]?.link);
+  const source = link?.follow && link.source;
+  const selected = useSelection(source || pane).focused;
+  const sourceView = usePaneView(source || pane);
+  const current = sourceView?.kind === "containers" ? sourceView.pod : selected;
+  const waiting = !!source && (sourceView?.kind === "table" || sourceView?.kind === "containers") && !sameRef(current, ref);
+  // Returning through history or turning follow on can leave the source already
+  // selected, with no new selection event for the general follow controller.
+  useEffect(() => {
+    if (!waiting || !current) return;
+    const timer = setTimeout(() => replaceView(pane, (v) =>
+      v.kind === "why" && sameRef(v.ref, ref) ? { ...v, ref: current } : v), FOLLOW_DOC_MS);
+    return () => clearTimeout(timer);
+  }, [pane, ref, waiting, current]);
+  if (waiting) {
+    return <EmptyState compact>{current ? `Checking ${cleanUntrusted(current.name)}` : "Select a row to investigate"}</EmptyState>;
+  }
+  return <Findings key={JSON.stringify([context, ref.gvr, ref.namespace, ref.name, ref.uid])} {...props} />;
+}
+
+function Findings({ pane, view, focused }: ViewProps<"why">) {
   const context = usePaneContext(pane);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [cursor, setCursor] = useState(0);
   const [epoch, setEpoch] = useState(0);
   const seq = useRef(0);
   const ref = view.ref;
-  const refKey = `${ref.gvr.group}/${ref.gvr.resource}/${ref.namespace ?? ""}/${ref.name}`;
-  const lastKey = useRef(refKey);
-
-  // one request per target (a follow retarget changes view.ref) and per refresh; a late answer
-  // for an older target is dropped. A refresh keeps the old findings on screen until it answers.
+  const [raw, setRaw] = useState(false);
   useEffect(() => {
     if (!context) return;
     const id = ++seq.current;
-    if (lastKey.current !== refKey) {
-      lastKey.current = refKey;
-      setLoad({ state: "loading" });
-    }
     backend.diagnose(toObjRef(ref, context)).then(
-      (diag) => {
-        if (id === seq.current) setLoad({ state: "ok", diag });
-      },
-      (e: unknown) => {
-        if (id === seq.current) setLoad({ state: "error", message: message(e) });
-      },
+      (diag) => { if (id === seq.current) setLoad({ state: "ok", diag }); },
+      (e: unknown) => { if (id === seq.current) setLoad({ state: "error", message: message(e) }); },
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [context, refKey, epoch]);
-  useEffect(() => setCursor(0), [refKey]);
+    return () => { seq.current++; };
+  }, [context, ref, epoch]);
 
   const diag = load.state === "ok" ? load.diag : null;
   const rows = useMemo(() => whyRows(diag), [diag]);
   const cur = clampCursor(cursor, rows.length);
+
+  const suggestion = suggestedStep(diag, rows[cur]);
+  const hasLogs = rows.some((r) => r.type === "evidence" && r.data.type === "logLine");
+  const openTarget = useCallback((target: Exclude<ReturnType<typeof rowTarget>, string>, newPane: NewPane) => {
+    const v = target.view;
+    // Evidence has no UID. Inherit one only for the exact pod under investigation.
+    if (v.kind === "logs" && v.target.by === "object" && ref.gvr.resource === "pods" &&
+        target.context === context && v.target.ref.name === ref.name && v.target.ref.namespace === ref.namespace) {
+      v.target = { by: "object", ref };
+    }
+    openInContext(v, target.context, { pane, newPane, follow: false });
+  }, [ref, pane, context]);
 
   const openRow = useCallback(
     (i: number, newPane: NewPane) => {
@@ -84,19 +110,26 @@ export default function WhyView({ pane, view, focused }: ViewProps<"why">) {
         return;
       }
       // an object of another context opens beside, in that context (§8.3)
-      openInContext(t.view, t.context, { pane, newPane });
+      openTarget(t, newPane);
     },
-    [rows, diag, pane],
+    [rows, diag, openTarget],
   );
 
-  const state = useRef({ rows, cur, diag, openRow });
-  state.current = { rows, cur, diag, openRow };
+  const state = useRef({ rows, cur, diag, openRow, openTarget, suggestion, hasLogs });
+  state.current = { rows, cur, diag, openRow, openTarget, suggestion, hasLogs };
 
   useEffect(() => {
     const c: WhyController = {
       move: (d) => setCursor((i) => clampCursor(clampCursor(i, state.current.rows.length) + d, state.current.rows.length)),
       moveTo: (w) => setCursor(w === "top" ? 0 : Math.max(0, state.current.rows.length - 1)),
       open: (newPane) => state.current.openRow(state.current.cur, newPane),
+      toggleRaw: () => setRaw((v) => !v),
+      hasLogs: () => state.current.hasLogs,
+      hasSuggestion: () => !!state.current.suggestion,
+      suggest: (newPane) => {
+        const { suggestion, diag, openTarget } = state.current;
+        if (suggestion && diag) openTarget({ view: suggestion.view, context: diag.ref.context }, newPane);
+      },
       canOpen: () => {
         const t = rowTarget(state.current.rows[state.current.cur], state.current.diag);
         return typeof t === "string" ? t : true;
@@ -177,6 +210,12 @@ export default function WhyView({ pane, view, focused }: ViewProps<"why">) {
     <div className="why" data-active={focused || undefined}>
       <PaneSlot name="count">{countLabel(diag)}</PaneSlot>
       {title}
+      {(hasLogs || suggestion) && (
+        <div className="why-next-step t-ui">
+          {suggestion && <ActionButton action="why.suggest" label={suggestion.label} icon="open" showLabel showKeys />}
+          {hasLogs && <ActionButton action="why.raw" label={raw ? "Summaries" : "Full lines"} active={raw} showKeys />}
+        </div>
+      )}
       {diag && diag.findings.length === 0 && (
         <div className="why-none t-body">
           <div className="why-none-title">No known cause found.</div>
@@ -184,30 +223,31 @@ export default function WhyView({ pane, view, focused }: ViewProps<"why">) {
         </div>
       )}
       <div className="why-list" ref={listRef} role="listbox" aria-label="findings" onClick={onClick} onDoubleClick={onDoubleClick} onAuxClick={onAuxClick} onContextMenu={onContextMenu}>
-        {rows.map((row, i) => (
-          <Row key={row.key} row={row} index={i} focus={i === cur} canOpen={typeof rowTarget(row, diag) !== "string"} />
-        ))}
+        {rows.map((row, i) => {
+          const t = rowTarget(row, diag);
+          return <Row key={row.key} row={row} index={i} focus={i === cur} raw={raw} label={typeof t === "string" ? "" : targetLabel(t.view)} />;
+        })}
       </div>
     </div>
   );
 }
 
-function OpenButton() {
+function OpenButton({ label, focus }: { label: string; focus: boolean }) {
   return (
-    <button type="button" className="k-abtn why-open" tabIndex={-1} data-act="open" onMouseDown={keepFocus} aria-label="open" {...tip("open", { reason: "Enter · Ctrl+click opens beside" })}>
-      <Icon name="open" />
+    <button type="button" className="k-abtn why-open" tabIndex={-1} data-act="open" onMouseDown={keepFocus} aria-label={label} {...tip(label)}>
+      {focus && <Keys action="nav.open" />} {label}
     </button>
   );
 }
 
-function Row({ row, index, focus, canOpen }: { row: WhyRow; index: number; focus: boolean; canOpen: boolean }) {
+function Row({ row, index, focus, raw, label }: { row: WhyRow; index: number; focus: boolean; raw: boolean; label: string }) {
   const common = { "data-index": index, "data-focus": focus || undefined, role: "option", "aria-selected": focus };
   if (row.type === "next") {
     return (
       <div className="why-row why-next row t-cell" {...common}>
         <Icon name="open" />
         <span className="why-text">{row.label}</span>
-        <OpenButton />
+        <OpenButton label={label} focus={focus} />
       </div>
     );
   }
@@ -218,18 +258,22 @@ function Row({ row, index, focus, canOpen }: { row: WhyRow; index: number; focus
         <div className="why-line t-cell">
           <Glyph state={SEV_GLYPH[f.severity]} />
           <span className="why-title">{f.title}</span>
-          {canOpen && <OpenButton />}
+          {label && <OpenButton label={label} focus={focus} />}
         </div>
         {f.detail && <div className="why-detail t-cell muted">{f.detail}</div>}
       </div>
     );
   }
   const e = row.data;
+  const at = e.type === "logLine" ? e.ts : e.type === "event" ? e.event.lastSeen : undefined;
+  const text = e.type === "logLine" ? (raw ? e.text : logSummary(e.text)) : evidenceText(e);
   return (
     <div className="why-row why-evidence row t-cell" data-type={e.type} {...common}>
-      <span className="why-tag muted">{kindTag(e)}</span>
-      <span className="why-text" dir="ltr">{evidenceText(e)}</span>
-      {canOpen && <OpenButton />}
+      <div className="why-line">
+        <span className="why-tag muted">{kindTag(e)}{at && <time dateTime={at} title={at}> · {timeLabel(at)}</time>}{e.type === "logLine" && ` · ${e.pod}/${e.container}`}</span>
+        {label && <OpenButton label={label} focus={focus} />}
+      </div>
+      <span className="why-text" dir="ltr">{cleanUntrusted(text, text.length)}</span>
       {e.type === "diff" && (
         <div className="why-diff">
           {e.left.split("\n").filter(Boolean).map((l, k) => <div key={`l${k}`} className="why-del">- {l}</div>)}

@@ -4,36 +4,93 @@ import { cleanUntrusted } from "../ui/untrusted";
 
 // ── env view ──
 
-/** Keys a local process can get: field / resourceField refs only exist in the pod. */
-export const exportable = (r: EnvRow): boolean => r.source !== "field" && r.source !== "resourceField";
+/** Match env::valid_key. Field refs and unreadable ConfigMaps have no exportable value. */
+const validKey = (key: string) => /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key);
+export function unavailable(r: EnvRow): string | null {
+  if (r.source === "field" || r.source === "resourceField") return "A field reference exists only in the pod";
+  if (!validKey(r.key)) return "This key is not a valid shell variable";
+  if (r.unavailable || (r.source !== "secret" && r.value === undefined)) return "The value is unavailable";
+  return null;
+}
+export const exportable = (r: EnvRow): boolean => unavailable(r) === null;
 
-/** The keys included at first: every exportable key, secrets too (the human sees and unticks them). */
+/** Manual exports require a named opt-in, including old sets with no secret selection. */
 export function initialIncluded(report: EnvReport, spec?: EnvSpec): Set<string> {
-  const keys = report.rows.filter(exportable).map((r) => r.key);
-  if (!spec) return new Set(keys);
-  const secrets = new Set(spec.includeSecrets ?? []);
+  const secrets = new Set(spec?.includeSecrets ?? []);
   return new Set(
     report.rows
       .filter(exportable)
-      .filter((r) => (spec.include ? spec.include.includes(r.key) : true) && !(spec.exclude ?? []).includes(r.key))
-      .filter((r) => r.source !== "secret" || secrets.has(r.key) || spec.includeSecrets === undefined)
+      .filter((r) => (!spec?.include || spec.include.includes(r.key)) && !spec?.exclude?.includes(r.key))
+      .filter((r) => r.source !== "secret" || secrets.has(r.key))
       .map((r) => r.key),
   );
 }
 
-/** `14 keys · 9 from secrets · 3 dependencies · 1 side-effect warning`. */
-export function summary(report: EnvReport): string {
-  const secrets = report.rows.filter((r) => r.source === "secret").length;
-  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const parts = [plural(report.rows.length, "key"), `${secrets} from secrets`, plural(report.deps.length, "dependency").replace("dependencys", "dependencies")];
-  if (report.warnings.length > 0) parts.push(plural(report.warnings.length, "side-effect warning"));
-  return parts.join(" · ");
+/** A refresh must not promote an already-ticked literal to a Secret, or carry a reveal across sources. */
+export function refreshedSelection(report: EnvReport, old: EnvReport, included: ReadonlySet<string>): Set<string> {
+  const secrets = new Map(old.rows.filter((r) => r.source === "secret").map((r) => [r.key, r.from]));
+  return new Set(report.rows.filter(exportable).filter((r) => included.has(r.key)
+    && (r.source !== "secret" || (secrets.has(r.key) && secrets.get(r.key) === r.from))).map((r) => r.key));
+}
+
+/** A saved set's overrides are authoritative (even an empty list). Rust inserts overrides last,
+ * so leave out a suggestion for a row the user unticked, but keep standalone literal overrides. */
+export function overridesFor(report: EnvReport, included: ReadonlySet<string>, set?: DevSet) {
+  const known = new Set(report.rows.map((r) => r.key));
+  return (set ? set.env?.overrides ?? [] : report.overrides)
+    .filter((o) => validKey(o.key) && (!known.has(o.key) || included.has(o.key)));
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** Names only. Count an override of an included key once, as env::export_entries does. */
+export function exportPreview(report: EnvReport, included: ReadonlySet<string>, set?: DevSet) {
+  const overrides = overridesFor(report, included, set);
+  const rows = report.rows.filter((r) => exportable(r) && included.has(r.key));
+  const count = new Set([...rows.map((r) => r.key), ...overrides.map((o) => o.key)]).size;
+  const secrets = rows.filter((r) => r.source === "secret").map((r) => r.key);
+  // The redactor may also mask sensitive literals and ConfigMap values. Rust exports the originals.
+  const plaintext = rows.filter((r) => (r.masked || r.source === "secret") && !overrides.some((o) => o.key === r.key)).map((r) => r.key);
+  const excluded = secretKeysOf(report).length - secrets.length;
+  const parts = [plural(count, "key")];
+  if (secrets.length) parts.push(`${plural(secrets.length, "secret")} included`);
+  if (excluded) parts.push(`${plural(excluded, "secret")} excluded`);
+  const summary = parts.join(" · ");
+  const suggestions = report.overrides.filter((s) => !overrides.some((o) => o.key === s.key && o.value === s.value));
+  const rewrites = set?.rewrites ?? report.deps.map((d) => d.suggestedRewrite);
+  const forwards = set?.forwards ?? report.deps.map((d) => d.suggestedForward);
+  const active = new Set<string>();
+  for (const row of rows) {
+    if (overrides.some((o) => o.key === row.key)) continue;
+    for (const hit of row.hits) {
+      const rw = rewrites.find((r) => matches(r, hit) && (!r.envKey || r.envKey === row.key));
+      if (rw) active.add(rw.to.forward);
+    }
+  }
+  const used = forwards.filter((f) => active.has(f.key));
+  return { count, secrets, plaintext, summary, overrides, suggestions, used, forwards };
+}
+
+export function overrideText(report: EnvReport, o: EnvReport["overrides"][number], short = false): string {
+  const row = report.rows.find((r) => r.key === o.key);
+  const before = row?.masked || row?.source === "secret" ? undefined : row?.value;
+  const name = short && /(^|_)CONSUMER_GROUP(_ID)?$/.test(o.key) ? "Consumer group" : o.key;
+  return `${name}: ${before === undefined ? "" : before + " → "}${cleanUntrusted(o.value)}`;
+}
+
+type Address = Pick<Rewrite["match"], "service" | "namespace" | "port">;
+const matches = (rw: Rewrite, hit: Address) => rw.match.service === hit.service && rw.match.namespace === hit.namespace && rw.match.port === hit.port;
+
+export function forwardOf(dep: Dependency, set?: DevSet): DevForward | undefined {
+  if (!set) return dep.suggestedForward;
+  const rw = set.rewrites.find((r) => matches(r, dep.suggestedRewrite.match));
+  return rw && set.forwards.find((f) => f.key === rw.to.forward);
 }
 
 /** The forward a rewrite of this hit points at, from the dependencies' suggestions (or the set's). */
-function localFor(hit: { service: string; namespace: string; port: number }, deps: readonly Dependency[], set?: DevSet): number | undefined {
+function localFor(hit: Address, key: string, deps: readonly Dependency[], set?: DevSet): number | undefined {
   if (set) {
-    const rw = set.rewrites.find((r) => r.match.service === hit.service && r.match.namespace === hit.namespace && r.match.port === hit.port);
+    const rw = set.rewrites.find((r) => matches(r, hit) && (!r.envKey || r.envKey === key));
     return rw ? set.forwards.find((f) => f.key === rw.to.forward)?.localPort : undefined;
   }
   return deps.find((d) => d.service.name === hit.service && d.service.namespace === hit.namespace && d.port === hit.port)?.suggestedForward.localPort;
@@ -49,19 +106,19 @@ export function rewrittenText(row: EnvRow, deps: readonly Dependency[], set?: De
     let out = row.value;
     let changed = false;
     for (const h of [...row.hits].sort((a, b) => (b.span?.[0] ?? 0) - (a.span?.[0] ?? 0))) {
-      const p = localFor(h, deps, set);
+      const p = localFor(h, row.key, deps, set);
       if (p === undefined || !h.span) continue;
       out = `${out.slice(0, h.span[0])}localhost:${p}${out.slice(h.span[1])}`;
       changed = true;
     }
     return changed ? out : null;
   }
-  const targets = row.hits.map((h) => localFor(h, deps, set)).filter((p): p is number => p !== undefined);
+  const targets = row.hits.map((h) => localFor(h, row.key, deps, set)).filter((p): p is number => p !== undefined);
   return targets.length > 0 ? targets.map((p) => `localhost:${p}`).join(", ") : null;
 }
 
 /** The env spec the view stands for: include list, ticked secrets, overrides. */
-export function specOf(report: EnvReport, workload: { gvr: Gvr; namespace: string; name: string }, included: ReadonlySet<string>, format: EnvSpec["format"], overrides = report.overrides): EnvSpec {
+export function specOf(report: EnvReport, workload: { gvr: Gvr; namespace: string; name: string }, included: ReadonlySet<string>, format: EnvSpec["format"], overrides = overridesFor(report, included)): EnvSpec {
   const rows = report.rows.filter(exportable);
   const all = rows.every((r) => included.has(r.key));
   return {

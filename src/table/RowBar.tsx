@@ -1,12 +1,12 @@
 // The row action bar (docs/frontend.md §17): ONE floating bar for the row under the pointer,
-// at the right edge of the visible table. The Grid drives it from its delegated mouseover; rows
+// inside a dedicated trailing gutter. The Grid drives it from its delegated mouseover; rows
 // carry no buttons, listeners or state. A button moves the cursor to the bar's row, then runs its
 // action through the engine. Hidden while rows are marked: the bulk bar owns the actions then.
-import { useCallback, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { ActionButton, actionState, Icon, keepFocus, menuAnchor, openMenu, tip } from "../foundation";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { getSelection, Icon, keepFocus, menuAnchor, openMenu, tip } from "../foundation";
 import type { PaneId } from "../types";
 import type { TableModel } from "./model";
-import { ROW_ACTIONS, rowBarMax, rowMenu } from "./pointer";
+import { rowMenu } from "./pointer";
 
 export interface RowBarHandle {
   show(index: number, uid: string): void;
@@ -16,7 +16,7 @@ export interface RowBarHandle {
 export interface RowBarProps {
   model: TableModel;
   pane: PaneId;
-  /** width of the visible table (CSS px): the rail sticks to it while the rows scroll sideways */
+  /** full width of the row including the menu gutter */
   width: number;
   rowH: number;
   ref: Ref<RowBarHandle>;
@@ -50,20 +50,6 @@ export function RowBar({ model, pane, width, rowH, ref }: RowBarProps) {
     }),
     [model, rowH],
   );
-  // the same function for every row, so the memoized buttons never re-render on a hover
-  const before = useCallback(() => {
-    model.point(uid.current);
-  }, [model]);
-
-  // which actions: by the pane's scopes, once per hovered row, not on every Grid render (live
-  // data, the 1s age tick). Each button still follows its own action state. `cursor` is a
-  // dependency because a `when` may read the cursor row.
-  const cursor = model.cursorUid;
-  const shown = useMemo(
-    () => (at ? ROW_ACTIONS.filter((a) => actionState(a.action, { pane }).present).slice(0, rowBarMax(width)) : []),
-    [at, pane, width, cursor],
-  );
-
   // live data moved another row under the pointer, or rows got marked: no bar
   // (marks the filter hides do not count: the same rule as the bulk bar and the selection store)
   if (!at || model.uidAt(at.index) !== at.uid || model.markedRefs().length > 0) return null;
@@ -80,9 +66,6 @@ export function RowBar({ model, pane, width, rowH, ref }: RowBarProps) {
         data-cursor={model.cursorUid === at.uid || undefined}
         style={{ top: at.index * rowH }}
       >
-        {shown.map((a) => (
-          <ActionButton key={a.action} action={a.action} icon={a.icon} before={before} />
-        ))}
         <button
           type="button"
           className="k-abtn"
@@ -97,7 +80,7 @@ export function RowBar({ model, pane, width, rowH, ref }: RowBarProps) {
             // the row the bar is on now (it may have moved since this render)
             const row = model.display?.rows.get(uid.current);
             const ns = model.src.namespaceColumn ? (row?.namespace ?? null) : null;
-            if (model.point(uid.current)) openMenu({ at: menuAnchor(e.currentTarget), items: rowMenu(ns, pane), pane });
+            if (model.point(uid.current)) openMenu({ at: menuAnchor(e.currentTarget), items: rowMenu(ns, getSelection(pane).focused), pane });
           }}
         >
           <Icon name="more" />

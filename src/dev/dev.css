@@ -56,3 +56,8 @@
 .dev-lines { color: var(--k-text-3); max-height: calc(8 * var(--k-h-row)); overflow: auto; }
 .dev-status { display: inline-flex; align-items: center; gap: var(--k-luft-1); }
 .dev-warnline { display: flex; align-items: baseline; gap: var(--k-luft-1); }
+.dev-preview { display: grid; gap: var(--k-luft-1); overflow-wrap: anywhere; }
+.dev-preview summary { color: var(--k-text); cursor: pointer; }
+.dev-preview summary:hover { color: var(--k-accent); }
+.dev-preview .dev-warn:empty { display: none; }
+.dev-secret-list { display: grid; gap: var(--k-luft-1); padding: var(--k-luft-1); max-height: calc(5 * var(--k-h-row)); overflow: auto; background: var(--k-bg-input); }

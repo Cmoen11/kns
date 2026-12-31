@@ -19,6 +19,7 @@ function common(refs: readonly ObjectRef[]): string | undefined {
 export function viewNamespace(v: ViewState | undefined, follow: (pane: PaneId) => string | undefined = () => undefined): string | undefined {
   if (!v) return undefined;
   switch (v.kind) {
+    case "faults":
     case "table":
       return v.namespace;
     case "containers":

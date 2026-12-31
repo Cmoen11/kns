@@ -11,6 +11,7 @@ import { cellHeat, rowTint } from "./heat";
 import type { Status, StatusState } from "./status";
 
 export interface RowProps {
+  id: string;
   row: Row;
   cols: readonly FitCol[];
   ctx: CellContext;
@@ -81,6 +82,7 @@ export const TableRow = memo(function TableRow(p: RowProps) {
   return (
     <div
       className="row tbl-row t-cell"
+      id={p.id}
       role="row"
       aria-rowindex={p.index + 2}
       aria-selected={p.marked}

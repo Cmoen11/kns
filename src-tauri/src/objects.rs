@@ -147,6 +147,7 @@ fn pod_ref(pod: &Json) -> PodRef {
     let text = |v: &Json| v.as_str().unwrap_or_default().to_string();
     PodRef {
         namespace: text(&pod["metadata"]["namespace"]),
+        uid: pod["metadata"]["uid"].as_str().map(str::to_string),
         name: text(&pod["metadata"]["name"]),
         containers: names(&pod["spec"]["containers"]),
         init_containers: names(&pod["spec"]["initContainers"]),
@@ -187,14 +188,35 @@ async fn list_pods(session: &Session, namespace: Option<&str>, params: &[(&str, 
 
 /// Pods behind a workload, service, job, cronjob or node (or the pod itself).
 pub async fn pods_for(state: &AppState, obj: &ObjRef) -> Result<Vec<PodRef>> {
+    pods_for_uid(state, obj, None).await
+}
+
+fn check_uid(object: &Json, expected: Option<&str>) -> Result<()> {
+    if expected.is_some() && object["metadata"]["uid"].as_str() != expected {
+        return Err(BackendError::new(409, "ObjectReplaced", "The selected object was replaced. Select it again."));
+    }
+    Ok(())
+}
+
+async fn pods_for_uid(state: &AppState, obj: &ObjRef, expected: Option<&str>) -> Result<Vec<PodRef>> {
     let session = state.session(&obj.context).await?;
+    // Compare against the same GET used for the pod or selector. No separate
+    // identity request per refresh and no object body crosses IPC.
+    let target = async {
+        let value = get(&session, obj).await?;
+        check_uid(&value, expected)?;
+        Result::Ok(value)
+    };
     let pods = match (obj.gvr.group.as_str(), obj.gvr.resource.as_str()) {
-        ("", "pods") => vec![get(&session, obj).await?],
+        ("", "pods") => vec![target.await?],
         ("", "nodes") => {
+            if expected.is_some() {
+                target.await?;
+            }
             list_pods(&session, None, &[("fieldSelector", &format!("spec.nodeName={}", obj.name))]).await?
         }
         ("batch", "cronjobs") => {
-            let cronjob = get(&session, obj).await?;
+            let cronjob = target.await?;
             let owned_by = |o: &Json, uids: &HashSet<&str>| {
                 o["metadata"]["ownerReferences"]
                     .as_array()
@@ -219,7 +241,7 @@ pub async fn pods_for(state: &AppState, obj: &ObjRef) -> Result<Vec<PodRef>> {
         | ("batch", "jobs")
         | ("policy", "poddisruptionbudgets")
         | ("", "services" | "replicationcontrollers") => {
-            match selector_string(&get(&session, obj).await?["spec"]["selector"]) {
+            match selector_string(&target.await?["spec"]["selector"]) {
                 Some(selector) => list_pods(&session, obj.ns(), &[("labelSelector", &selector)]).await?,
                 None => Vec::new(),
             }
@@ -314,8 +336,8 @@ pub mod cmd {
     }
 
     #[tauri::command]
-    pub async fn pods_for(state: tauri::State<'_, AppState>, obj_ref: ObjRef) -> Result<Vec<PodRef>> {
-        super::pods_for(&state, &obj_ref).await
+    pub async fn pods_for(state: tauri::State<'_, AppState>, obj_ref: ObjRef, expected_uid: Option<String>) -> Result<Vec<PodRef>> {
+        super::pods_for_uid(&state, &obj_ref, expected_uid.as_deref()).await
     }
 
     #[tauri::command]
@@ -331,7 +353,17 @@ pub mod cmd {
 mod tests {
     use serde_json::json;
 
-    use super::{mask_secret_values, parse_yaml};
+    use super::{check_uid, mask_secret_values, parse_yaml, pod_ref};
+
+    #[test]
+    fn log_targets_preserve_and_check_identity() {
+        let pod = json!({"metadata": {"name": "web", "uid": "next"}});
+        assert_eq!(pod_ref(&pod).uid.as_deref(), Some("next"));
+        assert!(check_uid(&pod, Some("next")).is_ok());
+        assert!(check_uid(&pod, None).is_ok());
+        assert!(check_uid(&pod, Some("gone")).is_err());
+        assert!(check_uid(&json!({}), Some("gone")).is_err());
+    }
 
     /// §6.6 e: the diff's Secret fetch masks every value in Rust; equal values keep equal digests
     /// under one salt, so a changed key still shows as changed.

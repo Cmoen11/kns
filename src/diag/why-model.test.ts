@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnosis, EventRow, ObjRef } from "../ipc/types";
-import { canWhy, countLabel, escapeRe, evidenceContext, evidenceTarget, evidenceText, findingTarget, findingsText, nextFinding, whyRows, type EvidenceEnv } from "./why-model";
+import { originalLine } from "../views/logs/evidence";
+import { logSummary, suggestedStep, targetLabel, canWhy, countLabel, escapeRe, evidenceContext, evidenceTarget, evidenceText, findingTarget, findingsText, nextFinding, whyRows, type EvidenceEnv } from "./why-model";
 
 const pod: ObjRef = { context: "default", gvr: { group: "", version: "v1", resource: "pods" }, namespace: "kns-spike", name: "crashy-1" };
 const rs = (name: string): ObjRef => ({ context: "default", gvr: { group: "apps", version: "v1", resource: "replicasets" }, namespace: "kns-spike", name });
@@ -125,5 +126,33 @@ describe("text", () => {
     expect(countLabel({ ...diag, findings: [] })).toBe("no cause");
     expect(countLabel(diag)).toBe("1 finding");
     expect(countLabel(null)).toBe("");
+  });
+});
+
+describe("diagnosis actions", () => {
+  it("offers the right container's previous logs without changing the default YAML action", () => {
+    const rows = whyRows(diag);
+    const step = suggestedStep(diag, rows[0]);
+    expect(step?.view).toMatchObject({ kind: "logs", previous: true, container: "main", target: { ref: { name: "crashy-1" } } });
+    expect(targetLabel(findingTarget(diag.findings[0], pod, env)!.view)).toBe("Open YAML");
+    expect(suggestedStep(diag, rows[4])).toBeNull();
+  });
+
+  it.each([["ImagePullBackOff", "Image pull events"], ["Pending", "Scheduling events"]])("suggests scoped events for %s", (title, label) => {
+    const d: Diagnosis = { ...diag, findings: [{ title, severity: "warn", evidence: [] }] };
+    expect(suggestedStep(d, whyRows(d)[0])).toMatchObject({ label, view: { kind: "table", namespace: pod.namespace, gvr: { resource: "events" }, filters: [{ text: pod.name }] } });
+  });
+
+  it("keeps the original line with this search only, including time and text beyond the match", () => {
+    expect(logSummary('{"message":"bad request","level":"warn","code":400}')).toBe("warn · bad request");
+    expect(logSummary("plain line")).toBe("plain line");
+    const text = "a".repeat(200);
+    const ts = diag.at;
+    const v = evidenceTarget({ type: "logLine", pod: pod.name, container: "main", previous: true, ts, text }, pod, env);
+    if (v?.kind !== "logs") throw new Error();
+    expect(originalLine(v)).toMatchObject({ ts, text });
+    expect(originalLine({ ...v, previous: false })).toBeUndefined();
+    expect(originalLine(JSON.parse(JSON.stringify(v)))).toBeUndefined();
+    expect(JSON.stringify(v)).not.toContain(text);
   });
 });

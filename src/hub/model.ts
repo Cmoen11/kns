@@ -2,6 +2,8 @@
 // what "Try it" runs on, the mouse paths derived from the pointer registries, and the docs/tools.md
 // section behind "Learn more". No stores, no DOM: the view and the actions feed it.
 import type { ActionId } from "../actions";
+import { tableScopes } from "../actions/scopes";
+import { canWhy } from "../diag/why-model";
 import type { CurrentObject } from "../store/current";
 import type { ObjectRef, PaneId, ViewKind, ViewState } from "../types";
 import type { IconName } from "../ui/Glyph";
@@ -164,12 +166,22 @@ export function resolveTry(tool: ToolEntry, env: TryEnv): TryPlan {
   if (t.needs === "podRow" && (!isPod(cur.ref) || cur.kind !== "table")) return fail("select a pod in the pods table first");
   if (t.needs === "workload" && !isWorkload(cur.ref)) return fail("select a workload first (pod, deployment, statefulset, job …)");
   if (t.needs === "twoMarks" && cur.marked.length < 2) return fail("mark two rows first (Space)");
+  if (t.action === "res.why" && !canWhy(cur.ref.gvr)) return fail("select a supported workload or service first");
+  if (t.action === "res.logs" && !tableScopes({ resource: cur.ref.gvr.resource, namespaced: !!cur.ref.namespace }).includes("can.logs")) {
+    return fail("select a row with logs first");
+  }
+  let action = t.action;
+  if (cur.kind === "faults") {
+    if (action === "res.why") action = "faults.why";
+    else if (action === "res.logs") action = "faults.logs";
+    else return fail("select a row in a table first");
+  }
   // the hub sits in place over the source table: go back to it, then run there
   const back = cur.paneId === env.focused && env.focusedKind !== null && !TABLE_LIKE.has(env.focusedKind);
   // a table drops its marks when it is left, so they would be gone after going back
-  if (back && t.needs === "twoMarks") return fail("marks are dropped when the table is left: open the hub beside the table (+ Ctrl+Shift+H)");
+  if (back && t.needs === "twoMarks") return fail("open Tools beside the table to keep both marks");
   const target = t.needs === "twoMarks" ? `${cur.marked.length} marked` : cur.container ? `${refLabel(cur.ref)} · ${cur.container}` : refLabel(cur.ref);
-  return { ok: true, label: `Try: ${verb} → ${target}`, action: t.action, pane: cur.paneId, back, waitFor: back ? cur.ref : undefined, writes };
+  return { ok: true, label: `Try: ${verb} → ${target}`, action, pane: cur.paneId, back, waitFor: back || cur.kind === "faults" ? cur.ref : undefined, writes };
 }
 
 // ── mouse paths ────────────────────────────────────────────────────────────
@@ -204,7 +216,7 @@ export function mousePaths(actions: readonly ActionId[], lists: PointerLists, la
   const list = (xs: string[]) => [...new Set(xs)].join(", ");
   if (buttons.length) out.push(`Titlebar: the ${list(buttons)} button${buttons.length > 1 ? "s" : ""}`);
   if (menu.length) out.push(`Titlebar ⋯ menu → ${list(menu)}`);
-  if (bar.length) out.push(`Hover a table row → ${list(bar)}`);
+  if (bar.length) out.push(`Table toolbar → ${list(bar)}`);
   if (rowMenu.length) out.push(`Right-click a row → ${list(rowMenu)}`);
   if (bulk.length) out.push(`Mark rows → bulk bar → ${list(bulk)}`);
   return out;

@@ -35,6 +35,9 @@
   height: 20px; padding-inline: var(--k-luft-2); color: var(--k-text-3); display: flex; align-items: center; gap: var(--k-luft-1); flex: none;
   white-space: nowrap; overflow: hidden;
 }
+.pal[data-size="palette"] .pal-empty {
+  height: auto; min-height: var(--k-h-list); white-space: normal; overflow-wrap: anywhere; flex-wrap: wrap;
+}
 
 /* ── list: 20px rows, padding-inline 12, at most 14 visible ── */
 .pal-list { overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; contain: strict; }

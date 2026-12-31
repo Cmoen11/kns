@@ -84,8 +84,8 @@ export function ListOverlay({ label, size, text, onText, ghost, rows, selected, 
               autoCorrect="off"
               autoCapitalize="off"
               role="combobox"
-              aria-expanded="true"
-              aria-controls={`${id}-list`}
+              aria-expanded={rows.length > 0}
+              aria-controls={rows.length > 0 ? `${id}-row-list` : undefined}
               aria-activedescendant={selected >= 0 ? `${id}-row-${selected}` : undefined}
               value={text}
               onChange={(e) => onText(e.target.value)}
@@ -99,9 +99,7 @@ export function ListOverlay({ label, size, text, onText, ghost, rows, selected, 
           </div>
         )}
         {rows.length > 0 ? (
-          <div id={`${id}-list`}>
-            <ListBox rows={rows} selected={selected} onPick={stablePick} onHover={stableHover} onAction={onAction ? stableAction : undefined} id={`${id}-row`} label={label} />
-          </div>
+          <ListBox rows={rows} selected={selected} onPick={stablePick} onHover={stableHover} onAction={onAction ? stableAction : undefined} id={`${id}-row`} label={label} />
         ) : (
           empty && <div className="pal-empty t-row">{empty}</div>
         )}

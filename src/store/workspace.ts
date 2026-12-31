@@ -205,7 +205,8 @@ export function openBeside(
   const context = normalContext(ws, opts.context ?? ws.panes[source].context);
   for (const id of leafIds(ws.root)) {
     const p = ws.panes[id];
-    if (id !== source && p.link?.source === source && p.link.follow && p.context === context && sameTarget(currentView(p), view)) {
+    if (opts.follow !== false && id !== source && p.link?.source === source && p.link.follow && p.context === context &&
+        followsByDefault(currentView(p)) && sameTarget(currentView(p), view)) {
       return { ws: replaceView(ws, id, view), pane: id, reused: true };
     }
   }
@@ -364,7 +365,7 @@ export function toggleZoom(ws: Workspace, id: PaneId): Workspace {
 // ── history (§4.3) ─────────────────────────────────────────────────────────
 
 /** Pushes a view on a pane's stack. A push from mid-stack truncates the forward entries. */
-export function pushView(ws: Workspace, id: PaneId, view: ViewState): Workspace {
+export function pushView(ws: Workspace, id: PaneId, view: ViewState, follow?: boolean): Workspace {
   const p = ws.panes[id];
   if (!p) return ws;
   let history = [...p.history.slice(0, p.index + 1), view];
@@ -374,7 +375,10 @@ export function pushView(ws: Workspace, id: PaneId, view: ViewState): Workspace 
     history = history.slice(over);
     last = Math.max(0, last - over);
   }
-  return setPane(ws, { ...p, history, index: history.length - 1, last });
+  // A stream opened from a following diagnosis is a deliberate hand-off.
+  // Pin it even if a delayed selection notification is already in flight.
+  const link = (follow === false || view.kind === "logs") && p.link?.follow ? { ...p.link, follow: false } : p.link;
+  return setPane(ws, { ...p, history, index: history.length - 1, last, ...(link ? { link } : {}) });
 }
 
 /** Edits the current entry without pushing (namespace, filter, sort, follow retarget). */
@@ -482,7 +486,7 @@ export function workspaceErrors(ws: Workspace): string[] {
 }
 
 const VIEW_KINDS: ReadonlySet<string> = new Set<ViewKind>([
-  "table", "containers", "doc", "logs", "shell", "attach", "home", "portforwards", "settings", "aliases", "messages",
+  "faults", "table", "containers", "doc", "logs", "shell", "attach", "home", "portforwards", "settings", "aliases", "messages",
 ]);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isGvr = (v: unknown): v is Gvr => isObj(v) && typeof v.group === "string" && typeof v.version === "string" && typeof v.resource === "string";
@@ -496,6 +500,14 @@ export function sanitizeView(raw: unknown): ViewState | null {
   if (!isObj(raw) || typeof raw.kind !== "string" || !VIEW_KINDS.has(raw.kind)) return null;
   const v = raw as unknown as ViewState;
   switch (v.kind) {
+    case "faults":
+      if (typeof v.namespace !== "string" || !["all", "error", "warn"].includes(v.level)) return null;
+      return {
+        kind: "faults", namespace: v.namespace, level: v.level, grouped: v.grouped === true,
+        resource: typeof v.resource === "string" ? v.resource : undefined,
+        cursorUid: typeof v.cursorUid === "string" ? v.cursorUid : undefined,
+        query: typeof v.query === "string" ? v.query : undefined,
+      };
     case "table":
       if (!isGvr(v.gvr) || typeof v.namespace !== "string") return null;
       return restoreView({ ...v, filters: Array.isArray(v.filters) ? v.filters.filter(isObj) : [], faultsOnly: v.faultsOnly === true, sort: isObj(v.sort) ? v.sort : null, wide: v.wide === true });

@@ -16,6 +16,11 @@ import { useCatalog } from "./store";
 const refused = createStore<{ keys: ReadonlySet<string> }>(() => ({ keys: new Set() }));
 const keyOf = (context: string, gvr: Gvr) => `${context}\u0001${gvr.group}/${gvr.resource}`;
 
+/** Same refusal memory for short-lived lookups that must not create namespace subscriptions. */
+export function wasAllForbidden(context: string, gvr: Gvr): boolean {
+  return refused.getState().keys.has(keyOf(context, gvr));
+}
+
 /**
  * Notes that `context` refused listing `gvr` across all namespaces. True when there are
  * namespaces to fall back on (the table then asks for them), false when there are none.

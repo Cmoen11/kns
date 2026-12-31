@@ -8,6 +8,7 @@ import {
 import { getSettings } from "../../store/settings";
 import type { LogSince, PaneId } from "../../types";
 import { ActionHint, EmptyState, FilterChip, Hint, Icon, keepFocus, runAction, tip, type MenuEntry, type ToolbarItem } from "../../ui";
+import { originalLine } from "./evidence";
 import { LogList } from "./LogList";
 import { MODE_LABEL } from "./match";
 import { SearchBar } from "./SearchBar";
@@ -127,6 +128,7 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
 
   useEffect(() => s.setVisible(visible), [s, visible]);
 
+  const snippet = originalLine(view);
   const clearSearch = () => patchView(pane, "logs", { match: undefined, filterLines: false });
 
   const count = s.hiding
@@ -207,6 +209,12 @@ export default function LogsView({ pane, view, visible }: ViewProps<"logs">) {
       <PaneSlot name="count">{count}</PaneSlot>
       <PaneToolbar items={toolbar} label="Logs" />
 
+      {snippet && !s.searchOpen && !s.hits.length && (
+        <div className="logs-evidence t-cell">
+          <strong>No matching line in the current buffer · {snippet.ts}</strong>
+          <div>{snippet.text}</div>
+        </div>
+      )}
       <LogList session={s} wrap={view.wrap} timestamps={view.timestamps} />
 
       {sourcePane ? (

@@ -8,6 +8,8 @@ import type { EnvFormat, VolumeInfo } from "../ipc/types";
 import { Checkbox, Dialog, Facts, Field, Literal, RadioGroup } from "../ui";
 import { cleanUntrusted } from "../ui/untrusted";
 import type { ExportProps } from "./flows";
+import { exportPreview, exportable, initialIncluded, overrideText } from "./model";
+import "./dev.css";
 import { errorText } from "./store";
 
 const FORMATS: readonly { value: EnvFormat; label: string }[] = [
@@ -24,9 +26,22 @@ export function volumeLabel(v: VolumeInfo): string {
 }
 
 export default function ExportDialog({ props, close }: OverlayProps<ExportProps>) {
-  const { workload, context, keys, secretKeys, clipboardOnly, typeToConfirm, volumesOf, onExport, onExportVolumes, onCancel } = props;
+  const { workload, context, report, set, spec, clipboardOnly, typeToConfirm, volumesOf, onExport, onExportVolumes, onCancel } = props;
   const [what, setWhat] = useState<"env" | "volumes">("env");
-  const [format, setFormat] = useState<EnvFormat>("dotenv");
+  const [format, setFormat] = useState<EnvFormat>(spec.format);
+  const [included, setIncluded] = useState(() => initialIncluded(report, spec));
+  const secrets = report.rows.filter((r) => r.source === "secret" && exportable(r));
+  const legacy = !!set?.env && set.env.includeSecrets === undefined && secrets.length > 0;
+  const [reviewed, setReviewed] = useState(false);
+  const [expanded, setExpanded] = useState(legacy);
+  const preview = exportPreview(report, included, set);
+  const toggleSecret = (key: string, on: boolean) => {
+    const next = new Set(included);
+    if (on) next.add(key);
+    else next.delete(key);
+    setIncluded(next);
+    setReviewed(false);
+  };
   const [destination, setDestination] = useState<"file" | "clipboard">(clipboardOnly ? "clipboard" : "file");
   const [typed, setTyped] = useState("");
   const [volumes, setVolumes] = useState<VolumeInfo[] | null>(null);
@@ -62,12 +77,13 @@ export default function ExportDialog({ props, close }: OverlayProps<ExportProps>
 
   const typedReason = typeToConfirm !== undefined && typed.trim() !== typeToConfirm ? `type ${typeToConfirm}` : null;
   const volReason = what !== "volumes" ? null : volumes === null ? (volError ? "the volumes could not be read" : "loading volumes") : chosen.length === 0 ? "tick a volume" : null;
-  const reason = volReason ?? typedReason;
+  const envReason = what !== "env" ? null : !preview.count ? "select a key" : legacy && !reviewed ? "review the secret selection" : null;
+  const reason = envReason ?? volReason ?? typedReason;
   const title = clipboardOnly ? "Copy env as" : what === "volumes" ? "Export mounted files" : "Export env";
   return (
     <Dialog
       title={title}
-      confirmLabel={what === "volumes" ? "Choose folder…" : destination === "file" ? "Choose file…" : "Copy"}
+      confirmLabel={what === "volumes" ? "Choose folder…" : destination === "file" ? "Choose file…" : `Copy ${preview.count} key${preview.count === 1 ? "" : "s"}`}
       confirmDisabled={reason !== null}
       confirmDisabledReason={reason ?? undefined}
       onConfirm={() => {
@@ -76,7 +92,7 @@ export default function ExportDialog({ props, close }: OverlayProps<ExportProps>
         // the typed name goes to Rust, which checks it again on a protected context
         const confirmText = typeToConfirm !== undefined ? typed.trim() : undefined;
         if (what === "volumes") onExportVolumes?.(chosen.map((v) => v.id), confirmText);
-        else onExport(format, destination, confirmText);
+        else onExport(included, format, destination, confirmText);
       }}
       onCancel={() => {
         close();
@@ -87,7 +103,7 @@ export default function ExportDialog({ props, close }: OverlayProps<ExportProps>
         facts={[
           { label: "workload", value: workload },
           { label: "context", value: context },
-          what === "volumes" ? { label: "files", value: `${files} (${secretFiles} from secrets)` } : { label: "keys", value: `${keys} (${secretKeys} from secrets)` },
+          what === "volumes" ? { label: "files", value: `${files} (${secretFiles} from secrets)` } : { label: destination, value: preview.summary },
         ]}
       />
       {volumesOf && onExportVolumes && (
@@ -104,6 +120,47 @@ export default function ExportDialog({ props, close }: OverlayProps<ExportProps>
       )}
       {what === "env" && (
         <>
+          <div className="dev-preview t-ui-multi">
+            {preview.overrides.map((o) => <div key={o.key} title={o.key}>Override · {overrideText(report, o, true)}</div>)}
+            {preview.suggestions.map((o) => <div key={o.key} className="muted">Suggested only · {overrideText(report, o)}</div>)}
+            {(preview.forwards.length > 0 || report.warnings.length > 0) && (
+              <details>
+                <summary tabIndex={0}>
+                  {preview.forwards.length} forward{preview.forwards.length === 1 ? "" : "s"} · {preview.used.length} used
+                  {report.warnings.length > 0 && <span className="dev-warn"> · {report.warnings.length} warning{report.warnings.length === 1 ? "" : "s"}</span>}
+                </summary>
+                {preview.forwards.map((f) => (
+                  <div key={f.key} className={preview.used.includes(f) ? "t-mono" : "t-mono muted"}>
+                    {f.key} → localhost:{f.localPort}{!preview.used.includes(f) && " (unused)"}
+                  </div>
+                ))}
+                {preview.forwards.length > 0 && <p>Export rewrites addresses. Start the forwards separately.</p>}
+                {report.warnings.map((w, i) => <div key={i} className="dev-warn">{w}</div>)}
+              </details>
+            )}
+            {secrets.length > 0 && (
+              <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}>
+                <summary tabIndex={0}>Choose secret keys for this export · {preview.secrets.length} of {secrets.length}</summary>
+                {expanded && (
+                  <div className="dev-secret-list" role="group" aria-label="Secret keys">
+                    {secrets.map((r) => (
+                      <Checkbox key={r.key} label={r.key} checked={included.has(r.key)} onChange={(e) => toggleSecret(r.key, e.target.checked)} />
+                    ))}
+                  </div>
+                )}
+              </details>
+            )}
+            <div role="status" className="dev-warn">
+              {preview.count === 0 && "Select at least one key to export."}
+              {preview.plaintext.length > 0 && <>Plain text on {destination === "file" ? "disk" : "the clipboard"} · {preview.plaintext.join(", ")}</>}
+            </div>
+            {legacy && (
+              <>
+                <span>This set has no saved secret selection. These choices apply once. To set defaults, select keys in the env view and save the set.</span>
+                <Checkbox label="I reviewed the secret selection" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+              </>
+            )}
+          </div>
           <RadioGroup legend="Format" name="env-format" value={format} options={FORMATS} onChange={setFormat} />
           {!clipboardOnly && (
             <RadioGroup
@@ -117,7 +174,6 @@ export default function ExportDialog({ props, close }: OverlayProps<ExportProps>
               onChange={setDestination}
             />
           )}
-          {secretKeys > 0 && <p className="t-ui-multi">{secretKeys === 1 ? "The secret value is" : `The ${secretKeys} secret values are`} written in plain text. Untick keys in the env view to leave them out.</p>}
         </>
       )}
       {what === "volumes" && (

@@ -21,6 +21,8 @@ export interface TimelineController extends ListController {
   /** `l`: logs at the cursor row's time */
   logs(newPane: NewPane): void;
   canLogs(): true | string;
+  pin(): void;
+  pinned(): boolean;
 }
 
 export interface TrapsController extends ListController {

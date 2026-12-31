@@ -186,6 +186,9 @@ pub struct EnvRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     pub masked: bool,
+    /// A referenced value could not be read. Only the manual export preview needs this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unavailable: bool,
     pub hits: Vec<Hit>,
 }
 
@@ -545,6 +548,7 @@ mod tests {
                         from: None,
                         value: Some("kafka.kafka.svc.cluster.local:9092".into()),
                         masked: false,
+                        unavailable: false,
                         hits: vec![Hit { service: "kafka".into(), namespace: "kafka".into(), port: 9092, span: Some((0, 34)) }],
                     },
                     EnvRow {
@@ -553,11 +557,21 @@ mod tests {
                         from: Some("secret/orders:DATABASE_URL".into()),
                         value: None,
                         masked: true,
+                        unavailable: false,
                         hits: vec![Hit { service: "postgres".into(), namespace: "payments".into(), port: 5432, span: None }],
                     },
-                    EnvRow { key: "APP_CM".into(), source: EnvSource::ConfigMap, from: Some("configmap/orders".into()), value: Some("x".into()), masked: false, hits: vec![] },
-                    EnvRow { key: "POD_IP".into(), source: EnvSource::Field, from: Some("status.podIP".into()), value: None, masked: false, hits: vec![] },
-                    EnvRow { key: "MEM".into(), source: EnvSource::ResourceField, from: Some("limits.memory".into()), value: None, masked: false, hits: vec![] },
+                    EnvRow {
+                        key: "MISSING".into(),
+                        source: EnvSource::Secret,
+                        from: Some("secret/orders:MISSING".into()),
+                        value: None,
+                        masked: true,
+                        unavailable: true,
+                        hits: vec![],
+                    },
+                    EnvRow { key: "APP_CM".into(), source: EnvSource::ConfigMap, from: Some("configmap/orders".into()), value: Some("x".into()), masked: false, unavailable: false, hits: vec![] },
+                    EnvRow { key: "POD_IP".into(), source: EnvSource::Field, from: Some("status.podIP".into()), value: None, masked: false, unavailable: false, hits: vec![] },
+                    EnvRow { key: "MEM".into(), source: EnvSource::ResourceField, from: Some("limits.memory".into()), value: None, masked: false, unavailable: false, hits: vec![] },
                 ],
                 deps: vec![Dependency {
                     service: obj("services", "kafka", "kafka"),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DevSet, EnvReport, Forward } from "../ipc/types";
 import {
   diffLines, draftFromForwards, draftFromReport, draftUpdate, forwardLine, initialIncluded, originText, parseDevCommand, rewriteLine, rewrittenText, specOf,
-  statusText, suggestName, summary,
+  statusText, suggestName, exportPreview, forwardOf, overrideText, refreshedSelection,
 } from "./model";
 
 const svc = (namespace: string, name: string) => ({ context: "default", gvr: { group: "", version: "v1", resource: "services" }, namespace, name });
@@ -34,11 +34,59 @@ const report: EnvReport = {
 const workload = { gvr: { group: "apps", version: "v1", resource: "deployments" }, namespace: "shop", name: "orders" };
 
 describe("env view model", () => {
-  it("summarises the report", () => {
-    expect(summary(report)).toBe("4 keys · 2 from secrets · 2 dependencies · 1 side-effect warning");
+  it("starts with ordinary keys, leaving each secret out until explicitly requested", () => {
+    expect([...initialIncluded(report)]).toEqual(["KAFKA"]);
+    const preview = exportPreview(report, initialIncluded(report));
+    expect(preview.summary).toBe("2 keys · 2 secrets excluded"); // KAFKA plus the standalone GROUP override
+    expect(preview.used.map((f) => f.key)).toEqual(["kafka"]);
+    expect(preview.secrets).toEqual([]);
   });
-  it("includes every exportable key at first, secrets too", () => {
-    expect([...initialIncluded(report)].sort()).toEqual(["API_PASSWORD", "DATABASE_URL", "KAFKA"]);
+  it("requires opt-in for legacy sets and honors explicit saved choices, include, and exclude", () => {
+    const old = { workload, format: "dotenv" as const };
+    expect([...initialIncluded(report, old)]).toEqual(["KAFKA"]);
+    expect([...initialIncluded(report, { ...old, includeSecrets: [] })]).toEqual(["KAFKA"]);
+    const explicit = { ...old, includeSecrets: ["DATABASE_URL", "API_PASSWORD"], exclude: ["API_PASSWORD"] };
+    const selection = initialIncluded(report, explicit);
+    expect([...selection]).toEqual(["KAFKA", "DATABASE_URL"]);
+    expect([...initialIncluded(report, { ...explicit, include: [] })]).toEqual([]);
+    const saved = set({ env: explicit });
+    const preview = exportPreview(report, selection, saved);
+    expect(preview.summary).toBe("2 keys · 1 secret included · 1 secret excluded");
+    expect(preview.secrets).toEqual(["DATABASE_URL"]);
+    expect(preview.overrides).toEqual([]);
+    expect(preview.suggestions).toEqual(report.overrides);
+  });
+  it("warns about masked literals and ConfigMap values written in plain text", () => {
+    const r = { ...report, rows: [{ ...report.rows[0], masked: true, value: "•••" }, report.rows[1]] };
+    expect(exportPreview(r, initialIncluded(r)).plaintext).toEqual(["KAFKA"]);
+    expect(exportPreview(r, new Set(["KAFKA", "DATABASE_URL"])).plaintext).toEqual(["KAFKA", "DATABASE_URL"]);
+  });
+  it("excludes unreadable Secret references even when they were previously saved", () => {
+    const r = { ...report, rows: [{ ...report.rows[1], unavailable: true }], overrides: [] };
+    const included = initialIncluded(r, { workload, format: "dotenv", includeSecrets: ["DATABASE_URL"] });
+    expect(included.size).toBe(0);
+    expect(exportPreview(r, included).count).toBe(0);
+    expect(specOf(r, workload, included, "dotenv").includeSecrets).toEqual([]);
+  });
+  it("refresh drops a tick when a key becomes a Secret or the referenced Secret changes", () => {
+    const next: EnvReport = { ...report, rows: [
+      { ...report.rows[1], key: "KAFKA" }, { ...report.rows[1], from: "secret/new:DATABASE_URL" }, report.rows[2],
+    ] };
+    expect([...refreshedSelection(next, report, new Set(["KAFKA", "DATABASE_URL", "API_PASSWORD"]))]).toEqual(["API_PASSWORD"]);
+  });
+  it("counts replacement overrides once and skips suggestions for excluded keys", () => {
+    const r = { ...report, overrides: [{ key: "KAFKA", value: "localhost" }] };
+    expect(exportPreview(r, initialIncluded(r))).toMatchObject({ count: 1, used: [] });
+    expect(specOf(r, workload, new Set(), "dotenv").overrides).toBeUndefined();
+    expect(overrideText(r, r.overrides[0])).toBe("KAFKA: x kafka.kafka.svc:9092 → localhost");
+    expect(exportPreview(r, new Set()).count).toBe(0);
+  });
+  it("uses the saved port and only rewrites the matching env key", () => {
+    const saved = set({ forwards: [{ ...report.deps[0].suggestedForward, localPort: 1234 }], rewrites: [{ ...report.deps[0].suggestedRewrite, envKey: "OTHER" }] });
+    expect(forwardOf(report.deps[0], saved)?.localPort).toBe(1234);
+    expect(forwardOf(report.deps[1], saved)).toBeUndefined();
+    expect(rewrittenText(report.rows[0], report.deps, saved)).toBeNull();
+    expect(exportPreview(report, initialIncluded(report), saved).used).toEqual([]);
   });
   it("shows the rewritten value, and where a secret would point", () => {
     expect(rewrittenText(report.rows[0], report.deps)).toBe("x localhost:9094");
@@ -51,7 +99,7 @@ describe("env view model", () => {
     expect(spec.include).toEqual(["KAFKA", "DATABASE_URL"]);
     expect(spec.includeSecrets).toEqual(["DATABASE_URL"]);
     expect(spec.overrides).toEqual(report.overrides);
-    const all = specOf(report, workload, initialIncluded(report), "posix");
+    const all = specOf(report, workload, new Set(["KAFKA", "DATABASE_URL", "API_PASSWORD"]), "posix");
     expect(all.include).toBeUndefined();
     const d = draftFromReport("orders-dev", "default", report, spec, false);
     expect(d.forwards.map((f) => f.localPort)).toEqual([9094, 15432]);

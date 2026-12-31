@@ -1,14 +1,14 @@
 // Action handlers of dev sets and the env view (docs/plan-features.md §2.7, §3 B-dev). Eager and
 // small: views and dialogs are lazy. No key is named here.
 import {
-  closeOverlay, focusedContext, flash, focusedPane, isOverlayOpen, openView, paneView, registerActions, registerViewActions, showOverlay, toasts,
+  closeOverlay, focusedContext, flash, focusedPane, isOverlayOpen, openView, paneContext, paneView, registerActions, registerViewActions, showOverlay, toasts,
   type ActionContext,
 } from "../foundation";
 import { backend } from "../foundation";
 import type { EnvView, PaneId } from "../types";
 import { selectionTarget } from "../views/shell/open";
 import { deleteSet, editSet, openExport, OVERLAY, saveDraft, saveRunning, startSet, stopSet, type SaveSetProps } from "./flows";
-import { draftFromReport, draftUpdate, parseDevCommand, specOf, suggestName, validSetName } from "./model";
+import { draftFromReport, draftUpdate, exportPreview, overridesFor, parseDevCommand, specOf, suggestName, unavailable, validSetName } from "./model";
 import { envCount, envCursor, envPane, loadEnv, setEnvCursor, setRevealed, setSetsCursor, setsPane, toggleKey } from "./state";
 import { setNames } from "./names";
 import { devSetById, devSetByName, errorText, getDevSets, refreshDevSets, runningSetIds } from "./store";
@@ -62,7 +62,11 @@ const cursorSet = () => {
 const hasSet = () => cursorSet() !== undefined || "no dev set selected";
 const envLoaded = () => {
   const pane = envPaneId();
-  return (pane !== null && envPane(pane)?.report !== null && envPane(pane)?.report !== undefined) || "the env is not loaded";
+  const view = envView();
+  const p = pane ? envPane(pane) : undefined;
+  if (!pane || !view || !p?.report || p.context !== paneContext(pane)) return "the env is not loaded";
+  if (view.devSet && devSetById(view.devSet)?.context !== p.context) return "reopen the dev set in its own context";
+  return true;
 };
 
 /** The env view's spec, report and context, for export and save. */
@@ -73,7 +77,7 @@ function envState() {
   if (!pane || !view || !p?.report || !view.ref.namespace) return null;
   const workload = { gvr: view.ref.gvr, namespace: view.ref.namespace, name: view.ref.name };
   const set = view.devSet ? devSetById(view.devSet) : undefined;
-  const spec = specOf(p.report, workload, p.included, set?.env?.format ?? "dotenv", set?.env?.overrides ?? p.report.overrides);
+  const spec = specOf(p.report, workload, p.included, set?.env?.format ?? "dotenv", overridesFor(p.report, p.included, set));
   return { pane, view, p, report: p.report, spec, set, context: p.context };
 }
 
@@ -177,7 +181,7 @@ registerActions({
       const pane = envPaneId();
       const c = pane ? envCursor(pane) : null;
       if (c?.type !== "row") return "no env key selected";
-      return (c.row.source !== "field" && c.row.source !== "resourceField") || "a field reference exists only in the pod";
+      return unavailable(c.row) ?? true;
     },
     run: () => {
       const pane = envPaneId();
@@ -190,6 +194,7 @@ registerActions({
       const pane = envPaneId();
       const c = pane ? envCursor(pane) : null;
       if (c?.type !== "row") return "no env key selected";
+      if (c.row.unavailable) return "the value is unavailable";
       return c.row.masked || "the value is shown";
     },
     run: async () => {
@@ -203,7 +208,7 @@ registerActions({
         const value = await backend.envReveal({ context: p.context, gvr: view.ref.gvr, namespace: view.ref.namespace, name: view.ref.name }, p.report.container, c.row.key);
         // only if the cursor is still there
         const now = envCursor(pane);
-        if (now?.type === "row" && now.row.key === c.row.key) setRevealed(pane, { key: c.row.key, value });
+        if (now?.type === "row" && now.row === c.row) setRevealed(pane, { key: c.row.key, value });
       } catch (e) {
         toasts.error(`Could not reveal ${c.row.key}: ${errorText(e)}`);
       }
@@ -213,14 +218,14 @@ registerActions({
     enabled: envLoaded,
     run: () => {
       const st = envState();
-      if (st) openExport({ spec: st.spec, context: st.context, devSet: st.set?.id, report: st.report, clipboardOnly: false });
+      if (st) openExport({ spec: st.spec, context: st.context, set: st.set, report: st.report, clipboardOnly: false });
     },
   },
   "env.copyAs": {
     enabled: envLoaded,
     run: () => {
       const st = envState();
-      if (st) openExport({ spec: st.spec, context: st.context, devSet: st.set?.id, report: st.report, clipboardOnly: true });
+      if (st) openExport({ spec: st.spec, context: st.context, set: st.set, report: st.report, clipboardOnly: true });
     },
   },
   "env.saveSet": {
@@ -230,6 +235,7 @@ registerActions({
       if (!st) return;
       const { report, spec, set, context } = st;
       const name = set?.name ?? suggestName(st.view.ref.name);
+      const preview = exportPreview(report, st.p.included, set);
       showOverlay(OVERLAY.save, {
         name,
         title: set ? `Update dev set ${set.name}` : "Save as dev set",
@@ -238,7 +244,8 @@ registerActions({
           ...(set
             ? set.forwards.map((f) => `forward ${f.key}: ${f.target.kind}/${f.target.name}:${f.remotePort} → 127.0.0.1:${f.localPort} (kept)`)
             : report.deps.map((d) => `forward ${d.suggestedForward.key}: svc/${d.service.name}:${d.suggestedForward.remotePort} → 127.0.0.1:${d.suggestedForward.localPort}`)),
-          `env of ${st.view.ref.gvr.resource}/${st.view.ref.name}: ${spec.include ? spec.include.length : report.rows.length} keys, ${(spec.includeSecrets ?? []).length} secret`,
+          `env of ${st.view.ref.gvr.resource}/${st.view.ref.name}: ${preview.summary}`,
+          ...(preview.secrets.length ? [`Secret keys: ${preview.secrets.join(", ")}`] : []),
           ...(spec.overrides ?? []).map((o) => `override ${o.key}=${o.value}`),
         ],
         onSave: async (n, autoStart) => {

@@ -5,7 +5,9 @@
 // pointer controls run the same actions (docs/frontend.md §17).
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { currentView, engine, isTauri, focusedPane, focusPane, LAYERS, PaneSlot, registry, replaceView, runAction, useCluster, useScopeLayer, useWorkspace, type ActionId, type ViewProps } from "../foundation";
-import { useEngineValue } from "../keys";
+import { bindingText, platform, useBindings, useEngineValue } from "../keys";
+import { paneContext, usePaneContext } from "../store/layout";
+import { useHealth } from "../status/health";
 import type { Binding } from "../types";
 import { BarInput, Button, EmptyState, FilterChip, Icon, KeyChip, keepFocus, tip } from "../ui";
 import { cleanUntrusted } from "../ui/untrusted";
@@ -13,7 +15,7 @@ import { subscribeToolBuilt, toolById, TOOLS, type ToolEntry, type ToolId, type 
 import { setHubController } from "./controller";
 import { hubRows, rowIndex, stepRow, toolIcon, type HubRow } from "./model";
 import { refreshMcpStatus, statusHookOf, useMcpStatus } from "./status";
-import { runToolTry, toolMousePaths, tryPlan } from "./actions";
+import { hubView, runToolTry, toolMousePaths, tryEnv, tryPlan } from "./actions";
 import { TOOL_EXTRAS, whereLabel } from "./extras";
 import { GUIDES, guideForTool, stepAsTool, type Guide, type GuideCheck } from "./guides";
 import { useForwards } from "../views/shell/forwards";
@@ -59,10 +61,24 @@ function firstBinding(t: ToolEntry, bindingsFor: (id: ActionId) => Binding[]): B
   return undefined;
 }
 
-/** Inline `code` spans of catalog help text as DOM (no markup beyond that). */
-function inline(text: string): ReactNode[] {
-  return text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <Fragment key={i}>{part}</Fragment>));
+/** Use the same live binding as the chip. A user may also have unbound this action. */
+function ExampleKey({ action }: { action: ActionId }) {
+  const binding = useBindings(action)[0];
+  const def = registry.get(action);
+  if (binding) return <KeyChip binding={binding} />;
+  return <code>{def?.command ? `:${def.command}` : def?.label ?? action}</code>;
 }
+
+function inline(text: string): ReactNode[] {
+  return text.split("`").map((part, i) => {
+    if (i % 2 === 0) return <Fragment key={i}>{part}</Fragment>;
+    const action = part.slice(1) as ActionId;
+    if (part.startsWith("@") && registry.get(action)) return <ExampleKey key={i} action={action} />;
+    return <code key={i}>{part}</code>;
+  });
+}
+
+const besideHint = platform === "mac" ? "⌘+click opens beside" : "Ctrl+click opens beside";
 
 // a hook's identity → a key, so a status registered while the hub is open remounts its cell
 const hookKeys = new WeakMap<ToolStatusHook, number>();
@@ -202,6 +218,13 @@ function chipWorks(id: ActionId, needs: string): boolean {
 /** One getting-started path (src/hub/guides.ts): numbered steps, keys, a live done mark, a "Do it" button. */
 function GuideSteps({ guide, tool }: { guide: Guide; tool: ToolEntry }) {
   const checks = useGuideChecks();
+  const target = useEngineValue(() => {
+    if (guide.id !== "start-investigate") return "";
+    const cur = tryEnv().current;
+    if (!cur) return "";
+    const { gvr, namespace, name } = cur.ref;
+    return `${paneContext(cur.paneId)} · ${gvr.resource} · ${namespace ? namespace + "/" : ""}${name}`;
+  });
   // plans follow focus and cursors like Try: re-read on engine notifications
   const plans = useEngineValue(
     () => guide.steps.map((s) => { const t = stepAsTool(tool, s); return t ? tryPlan(t) : null; }),
@@ -210,6 +233,7 @@ function GuideSteps({ guide, tool }: { guide: Guide; tool: ToolEntry }) {
   return (
     <section className="hub-sec hub-guide" aria-label={guide.title}>
       <h3 className="hub-h t-label">Getting started: {guide.title}</h3>
+      {target && <p className="hub-target">{target}</p>}
       <ol className="hub-steps">
         {guide.steps.map((s, i) => {
           const done = s.done ? checks[s.done] : false;
@@ -227,11 +251,11 @@ function GuideSteps({ guide, tool }: { guide: Guide; tool: ToolEntry }) {
                 <div className="hub-step-do">
                   {t && plan && s.run && (
                     <Button
-                      action={chipWorks(s.run.action, s.run.needs) ? s.run.action : undefined}
+                      action={chipWorks(s.run.action, s.run.needs) ? (plan.ok ? plan.action : s.run.action) : undefined}
                       className="hub-btn"
                       tabIndex={-1}
                       aria-disabled={!plan.ok || undefined}
-                      {...tip(plan.ok ? (s.run.writes ? "Opens its dialog; nothing changes until you confirm there" : s.run.label) : plan.reason, { reason: plan.ok ? "Ctrl+click opens beside" : undefined })}
+                      {...tip(plan.ok ? (s.run.writes ? "Opens its dialog. Confirm there to make a change." : s.run.label) : plan.reason, { reason: plan.ok && registry.get(plan.action)?.opens === "view" ? besideHint : undefined })}
                       onMouseDown={keepFocus}
                       onClick={(e: MouseEvent) => void runToolTry(t, e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : null)}
                     >
@@ -252,10 +276,13 @@ function GuideSteps({ guide, tool }: { guide: Guide; tool: ToolEntry }) {
 
 /** The getting-started paths at the top of the list: each opens the entry that shows it. */
 function StartHere({ pane, onOpen }: { pane: string; onOpen: () => void }) {
+  const context = usePaneContext(pane);
+  const problems = useHealth((s) => s.snapshot?.context === context && s.totals.count > 0);
+  const guides = problems ? GUIDES : [...GUIDES].sort((a, b) => Number(a.id === "start-investigate") - Number(b.id === "start-investigate"));
   return (
     <div className="hub-start" role="group" aria-label="Start here">
       <span className="hub-start-label t-label">Start here</span>
-      {GUIDES.map((g) => (
+      {guides.map((g) => (
         <Button
           key={g.id}
           variant="tertiary"
@@ -280,6 +307,7 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
   const built = tool.built();
   const extra = TOOL_EXTRAS[tool.id];
   const guide = guideForTool(tool.id);
+  const openKey = useBindings("nav.open")[0];
   // `:mcp demo` exists only in the browser dev build (docs/plan-features.md §2.11)
   // an action without a key already shows its `:command` in its own row: not twice
   const shownAsRow = new Set(
@@ -306,6 +334,7 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
           </button>
         )}
       </div>
+      {built && guide?.id === "start-investigate" && <GuideSteps guide={guide} tool={tool} />}
       <p className="hub-answers">{inline(tool.help.answers)}</p>
       {tool.help.notFor && (
         <p>
@@ -323,7 +352,7 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
         </p>
       )}
       {!built && <p className="hub-coming">Not built yet: this tool is coming in a later version of kns.</p>}
-      {built && guide && <GuideSteps guide={guide} tool={tool} />}
+      {built && guide && guide.id !== "start-investigate" && <GuideSteps guide={guide} tool={tool} />}
 
       <section className="hub-sec">
         <h3 className="hub-h t-label">How to start</h3>
@@ -350,7 +379,7 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
             </ul>
           </>
         )}
-        {built && <p className="muted">Every action is also in the palette (Ctrl+K) under its name.</p>}
+        {built && <p className="muted">Find actions by name in the palette <ExampleKey action="palette.open" />.</p>}
       </section>
 
       {built && tool.try && (
@@ -362,7 +391,7 @@ function Detail({ tool, pane, onClose }: { tool: ToolEntry; pane: string; onClos
             className="hub-btn hub-try"
             tabIndex={-1}
             aria-disabled={!plan.ok || undefined}
-            {...tip(plan.ok ? "Enter, or double-click the row" : plan.reason, { reason: plan.ok ? "Ctrl+click opens beside" : undefined })}
+            {...tip(plan.ok ? (openKey ? `${bindingText(openKey, platform)} or double-click the row` : "Double-click the row") : plan.reason, { reason: plan.ok && registry.get(plan.action)?.opens === "view" ? besideHint : undefined })}
             onMouseDown={keepFocus}
             onClick={runTryClick}
           >
@@ -433,7 +462,7 @@ export default function HubView({ pane, view, focused }: ViewProps<"hub">) {
       if (!row || row.type !== "item") return;
       live.current = { ...live.current, index: i, current: row.tool };
       // the cursor is the entry's `tool`: back / forward come back to it, hub.open changes it
-      replaceView(pane, (v) => (v.kind === "hub" ? { kind: "hub", tool: row.tool.id } : v));
+      replaceView(pane, (v) => (v.kind === "hub" ? hubView(row.tool.id, v, pane) : v));
     },
     [pane],
   );

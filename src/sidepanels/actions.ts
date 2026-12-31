@@ -135,7 +135,9 @@ registerActions({
     run: (ctx) => {
       const ns = sidebarNamespace(ctx);
       if (ns === null) return;
-      openFaults(ns, ctx.newPane);
+      const context = ctx.source === "pointer" ? ctx.args[1] : getHealth().snapshot?.context;
+      const level = ctx.args[2];
+      openFaults(ns, ctx.newPane, context, level === "error" || level === "warn" ? level : "all");
       if (side() === "left") leavePanel();
     },
   },

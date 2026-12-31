@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NsHealth, NsHealthSnapshot } from "../ipc/types";
-import { faultsResource, healthText, knows, merged, nsCount, nsSeverity, problemsFirst, shareEntries, totals } from "./health-model";
+import { healthText, knows, merged, nsCount, nsFailing, nsSeverity, problemsFirst, shareEntries, totals } from "./health-model";
 
 const spike: NsHealth = { namespace: "kns-spike", podsFailing: 2, podsWarn: 1, workloads: [{ kind: "deployments", down: 1, degraded: 1 }] };
 const games: NsHealth = { namespace: "games", podsFailing: 0, podsWarn: 1, workloads: [] };
@@ -10,6 +10,7 @@ const snap = (namespaces: NsHealth[], state: NsHealthSnapshot["state"] = "live")
 describe("namespace health model", () => {
   it("counts and grades a namespace", () => {
     expect(nsCount(spike)).toBe(5);
+    expect(nsFailing(spike)).toBe(3);
     expect(nsSeverity(spike)).toBe("error");
     expect(nsSeverity(games)).toBe("warn");
     expect(nsSeverity(undefined)).toBeNull();
@@ -19,11 +20,6 @@ describe("namespace health model", () => {
     expect(healthText(spike)).toBe("2 pods failing, 1 pod warning, 1 deployment down, 1 deployment degraded");
     expect(healthText(dbOnly)).toBe("1 statefulset degraded");
     expect(healthText(undefined)).toBe("healthy");
-  });
-  it("opens pods, or the faulty workload kind", () => {
-    expect(faultsResource(spike)).toBe("pods");
-    expect(faultsResource(dbOnly)).toBe("statefulsets");
-    expect(faultsResource(undefined)).toBe("pods");
   });
   it("sums every namespace", () => {
     const t = totals(snap([spike, games]));

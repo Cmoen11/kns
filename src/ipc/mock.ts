@@ -251,7 +251,8 @@ function makeRow(resource: string, ns: string | undefined, i: number): Row {
   }
 }
 
-const COUNT: Record<string, number> = { pods: 9, nodes: 1, namespaces: NAMESPACES.length, events: 12, applications: 7, applicationsets: 1 };
+// Every generated pod names a ReplicaSet, including the extra shop/orders deployment.
+const COUNT: Record<string, number> = { pods: 9, replicasets: 9, nodes: 1, namespaces: NAMESPACES.length, events: 12, applications: 7, applicationsets: 1 };
 /** Kinds the mock only has in the namespaces Argo CD deploys to. */
 const ARGO_ONLY = new Set(["applications", "applicationsets"]);
 const tables = new Map<string, Row[]>();
@@ -502,7 +503,11 @@ export const mockBackend: Backend = {
       })),
     ),
   // stable across calls: the pods of the mock table whose app label is the workload's
-  podsFor: (ref) => {
+  podsFor: (ref, expectedUid) => {
+    if (expectedUid) {
+      const selected = tables.get(`${ref.context}/${ref.gvr.group}/${ref.gvr.resource}`)?.find((r) => r.name === ref.name && r.namespace === ref.namespace);
+      if (selected?.uid !== expectedUid) return Promise.reject({ code: 409, reason: "ObjectReplaced", message: "The selected object was replaced. Select it again." });
+    }
     const app = ref.name.replace(/-nightly$/, "").split("-")[0];
     const names =
       ref.gvr.resource === "pods"
@@ -510,7 +515,7 @@ export const mockBackend: Backend = {
         : rowsFor({ context: ref.context, gvr: { group: "", version: "v1", resource: "pods" }, namespace: ref.namespace, labelSelector: `app=${app}` }).map((r) => r.name);
     return delay(
       (names.length ? names : [`${app}-${rsHash(app)}-00000`]).map(
-        (name): PodRef => ({ namespace: ref.namespace ?? "default", name, containers: ["main", "sidecar"], initContainers: ["init"], ephemeralContainers: [], phase: "Running", node: "node-7f3a9c21" }),
+        (name): PodRef => ({ uid: tables.get(`${ref.context}//pods`)?.find((r) => r.name === name && r.namespace === ref.namespace)?.uid, namespace: ref.namespace ?? "default", name, containers: ["main", "sidecar"], initContainers: ["init"], ephemeralContainers: [], phase: "Running", node: "node-7f3a9c21" }),
       ),
     );
   },

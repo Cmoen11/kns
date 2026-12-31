@@ -3,9 +3,10 @@
 // panes and live undos. Each item knows how to run itself.
 import { knownNamespaceNames } from "../catalog/namespaces";
 import { contextDetail } from "../store/context-label";
+import { connOf } from "../store/cluster";
 import { contextFlags } from "../store/settings";
 import {
-  crumbsOf, focusPane, getCluster, openView, paneIndex, paneNamespace, paneOrder, paneView, registry, resourceFor, setNamespace,
+  crumbsOf, focusPane, getCluster, openView, paneContext, paneIndex, paneNamespace, paneOrder, paneView, registry, resourceFor, setNamespace,
   switchContext, tableView, toasts, type ActionId,
 } from "../foundation";
 import { TOOLS } from "../hub/catalog";
@@ -45,7 +46,8 @@ export function resourceItems(pane: PaneId | null): Item[] {
   // a built-in command word wins over a resource of the same name (`:why`, `:env`); such a
   // resource is listed, and reachable after `:`, as `resource.group`
   const words = builtCommandWords(registry.list());
-  for (const r of getCluster().aliases.byGvr.values()) {
+  const conn = connOf(paneContext(pane ?? undefined));
+  for (const r of (conn.discovered ? conn : getCluster()).aliases.byGvr.values()) {
     const id = `${r.gvr.group}/${r.gvr.resource}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -131,7 +133,7 @@ export function favouriteItems(favourites: readonly FavoriteView[], layouts: rea
       key: `layout:${l.id}`,
       group: "Layouts",
       label: l.name,
-      detail: treeSummary(l.root, l.views),
+      detail: (l.workload ? "Selected workload · " : "") + treeSummary(l.root, l.views),
       slot: picker ? String(l.slot ?? "") : undefined,
       fav: { kind: "layout", id: l.id, name: l.name },
       run: () => recallLayout(l),
@@ -142,12 +144,13 @@ export function favouriteItems(favourites: readonly FavoriteView[], layouts: rea
 
 export function namespaceItems(pane: PaneId | null): Item[] {
   const view = pane ? paneView(pane) : undefined;
-  if (!pane || view?.kind !== "table" || resourceFor(view.gvr)?.namespaced === false) return [];
+  const context = paneContext(pane ?? undefined);
+  if (!pane || (view?.kind !== "faults" && (view?.kind !== "table" || resourceFor(view.gvr, context)?.namespaced === false))) return [];
   const use = (ns: string) => () => {
     setNamespace(ns, pane);
     noteNamespaceUsed(ns);
   };
-  const shown = visibleNamespaces(knownNamespaceNames(), {
+  const shown = visibleNamespaces(knownNamespaceNames(context), {
     hideSystem: getSettings().nsHideSystem,
     keep: view.namespace,
   });
@@ -217,9 +220,10 @@ export function buildRows(items: readonly Item[], query: string, recents: readon
       const a = age.get(it.key);
       return a === undefined ? 0 : Math.max(2, 16 - a);
     };
-    for (const r of rank(items, q, { text: (it) => it.label, keywords: (it) => it.keywords, bonus })) {
+    for (const r of rank(items, q, { text: (it) => it.label, keywords: (it) => it.keywords, scope: (it) => it.scope, bonus })) {
       // `untagged`: the section the whole list is about (">" lists actions) needs no tag per row
-      rows.push(toRow(r.item, r.positions, r.item.group === untagged ? undefined : r.item.group.toLowerCase()));
+      const tag = r.item.scope !== undefined ? r.item.group : r.item.group.toLowerCase();
+      rows.push(toRow(r.item, r.positions, r.item.group === untagged ? undefined : tag));
       out.push(r.item);
     }
     return { rows, items: out };

@@ -6,9 +6,9 @@
 .db-pad { padding: var(--k-luft-1) var(--k-luft-15); }
 .db-spacer { flex: 1; }
 
-.db-bar { flex: none; display: flex; align-items: center; gap: var(--k-luft-2); min-height: var(--k-h-row); padding: 0 var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line); background: var(--k-bg-header); white-space: nowrap; overflow: hidden; }
+.db-bar { flex: none; display: flex; flex-wrap: wrap; row-gap: var(--k-luft-1); align-items: center; column-gap: var(--k-luft-2); min-height: var(--k-h-row); padding: var(--k-luft-05) var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line); background: var(--k-bg-header); white-space: nowrap; max-height: 36%; overflow: hidden auto; }
 .db-engine { color: var(--k-text); }
-.db-where { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.db-where { flex: 1 1 20ch; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .db-select { flex: 0 1 auto; min-width: 10ch; font: inherit; color: var(--k-text-2); background: var(--k-bg-input); border: var(--k-hair) solid var(--k-line); border-radius: var(--k-radius); height: var(--k-h-line); max-width: 28ch; }
 .db-mode { flex: none; font: inherit; cursor: pointer; color: var(--k-text-2); background: transparent; border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); padding: 0 var(--k-luft-1); height: var(--k-h-line); }
 .db-mode[data-on] { color: var(--k-st-warn); border-color: var(--k-st-warn); }
@@ -76,3 +76,6 @@
 .db-warn { color: var(--k-st-warn); }
 .db-provider { flex: none; padding: 0 var(--k-luft-1); border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); color: var(--k-text); }
 .db-provider[data-provider^="aurora"], .db-provider[data-provider^="rds"] { border-color: var(--k-accent); }
+
+.db-impact { display: flex; flex-wrap: wrap; gap: var(--k-luft-1) var(--k-luft-3); padding: var(--k-luft-15); background: var(--k-bg-input); color: var(--k-text); overflow-wrap: anywhere; }
+.db-role, .db-relay { flex: none; color: var(--k-text); }

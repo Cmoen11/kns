@@ -29,3 +29,11 @@
 
 .c2-trap-target { margin-block: var(--k-luft-1); }
 .c2-trap-lines { color: var(--k-text-muted); }
+
+.c2:has(.c2-row) .c2-head { flex-wrap: wrap; height: auto; min-height: var(--k-h-col-header); gap: 0 var(--k-luft-2); }
+.c2-head > .k-abtn { flex: none; margin-inline-start: auto; }
+.c2-revision, .c2-excerpt { overflow: auto; overflow-wrap: anywhere; white-space: normal; padding: var(--k-luft-1) var(--k-luft-15); }
+.c2-revision { flex: none; max-height: 23%; background: var(--k-bg-header); }
+.c2-excerpt { flex: 0 1 42%; min-height: 0; border-top: var(--k-hair) solid var(--k-line); }
+.c2-row[data-pin] .c2-time { color: var(--k-focus); font-weight: 600; }
+.c2-row[data-focus] .c2-what, .c2:has(.c2-excerpt) .c2-what { white-space: normal; overflow-wrap: anywhere; }

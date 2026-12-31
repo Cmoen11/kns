@@ -333,8 +333,11 @@ pub fn post(port: u16, token: &str, extra: &[(&str, String)], body: &[u8], conne
         head.push_str(&format!("{k}: {v}\r\n"));
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(body)?;
+    // Send small requests together. A 401 may otherwise close the socket
+    // between these writes and hide the actionable error behind a reset.
+    let mut request = head.into_bytes();
+    request.extend_from_slice(body);
+    stream.write_all(&request)?;
     stream.flush()?;
     let mut raw = Vec::new();
     stream.take(MAX_RESPONSE as u64 + 1).read_to_end(&mut raw)?;

@@ -3,16 +3,18 @@
 // inside the same scroller, so it follows horizontal scroll (wide mode) for free.
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { engine, openMenu, PaneSlot, PaneToolbar, runAction, setSelection, zoomFactor } from "../foundation";
+import { engine, getSelection, openMenu, PaneSlot, ActionButton, runAction, setSelection, zoomFactor } from "../foundation";
+import { ForbiddenTable } from "../catalog/ForbiddenTable";
 import { setPaneFaults } from "../store/pane-status";
 import { useSettings } from "../store/settings";
 import { ActionHint, EmptyState, FilterChip, Toolbar } from "../ui";
+import { columnText } from "./cells";
 import { ColumnMenu } from "./ColumnMenu";
 import { FilterBar } from "./FilterBar";
 import { chipOf } from "./filter";
 import { Header } from "./Header";
 import { HEADER_H, type GridSource, type TableModel } from "./model";
-import { BULK_ACTIONS, CHECK_HIT, paneToolbar, rowMenu } from "./pointer";
+import { BULK_ACTIONS, CHECK_HIT, paneToolbar, rowMenu, tableMore } from "./pointer";
 import { usePrefs } from "./prefs";
 import { attachModel, detachModel } from "./registry";
 import { TableRow } from "./Row";
@@ -47,7 +49,9 @@ export function Grid({ model, source, focused, visible }: GridProps) {
   const fullRows = Math.floor((size.h - HEADER_H - size.bar) / rowH);
   model.rowH = rowH;
   model.viewH = fullRows >= 1 ? fullRows * rowH : Math.max(0, size.h - HEADER_H - size.bar);
-  const d = model.derive(source, prefs, size.w, now);
+  // A dedicated menu gutter prevents pointer actions from covering IP / NODE, even in wide mode.
+  const gutter = 28;
+  const d = model.derive(source, prefs, Math.max(0, size.w - gutter), now);
   const { order, fit } = d;
   // the pane header and tab hint: faulty rows in this table (status colours)
   useEffect(() => setPaneFaults(source.pane, d.faults), [source.pane, d.faults]);
@@ -151,18 +155,19 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     return () => clearInterval(t);
   }, [period, visible]);
 
+  const cursorIndex = model.cursorIndex;
   const rangeExtractor = useCallback(
     (range: Range) => {
       const out = defaultRangeExtractor(range);
       // the cursor row stays mounted (§12.1)
-      const c = model.cursorIndex;
+      const c = cursorIndex;
       if (c >= 0 && c < range.count && out.length > 0) {
         if (c < out[0]) out.unshift(c);
         else if (c > out[out.length - 1]) out.push(c);
       }
       return out;
     },
-    [model],
+    [cursorIndex],
   );
   const estimateSize = useCallback(() => rowH, [rowH]);
   const virt = useVirtualizer({
@@ -262,7 +267,7 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     const kept = model.markedRefs().length > 0 && !model.marks.has(hit.uid) ? new Set(model.marks) : null;
     if (kept) model.clearMarks();
     const restore = kept ? () => model.restoreMarks(kept) : undefined;
-    if (!model.point(hit.uid) || !openMenu({ at, items: rowMenu(ns, pane), pane, onCancel: restore })) restore?.();
+    if (!model.point(hit.uid) || !openMenu({ at, items: rowMenu(ns, getSelection(pane).focused), pane, onCancel: restore })) restore?.();
   };
   // the one row action bar follows the pointer; the hovered row keeps its hover look under the bar
   const hover = (el: Element | null) => {
@@ -292,18 +297,26 @@ export function Grid({ model, source, focused, visible }: GridProps) {
     bar.current?.hide();
   };
 
-  const toolbar = useMemo(() => paneToolbar(source.faultsOnly, source.wide, source.stripNsPrefix), [source.faultsOnly, source.wide, source.stripNsPrefix]);
+  const toolbar = useMemo(() => paneToolbar(source.faultsOnly), [source.faultsOnly]);
+  const ns = source.namespaceColumn ? cursorRow?.namespace ?? null : null;
+  const more = tableMore(ns, cursorRow ? source.refOf(cursorRow) : null, source.wide, source.stripNsPrefix);
+  const marks = model.marks;
+  const markedCount = marks.size > 0 ? model.markedRefs().length : 0;
+  const hiddenCount = marks.size - markedCount;
+  const rowId = (uid: string) => `row-${pane}-${encodeURIComponent(uid)}`;
+  useLayoutEffect(() => {
+    const grid = scroller.current;
+    if (!grid || !focused || !visible || model.filter.open) return;
+    const active = document.activeElement;
+    if (active === document.body || active === grid.closest(".pane")) grid.focus({ preventScroll: true });
+  }, [focused, visible, model.filter.open, d.cursor]);
 
   const compact = size.w < EMPTY_MIN_W || size.h < EMPTY_MIN_H;
   const filtered = chips > 0 || model.filter.open;
   let empty: ReactNode = null;
   if (order.length === 0) {
     if (source.state === "forbidden") {
-      empty = (
-        <EmptyState compact={compact} title="Forbidden">
-          {source.message || `You may not list ${source.resource} here.`}
-        </EmptyState>
-      );
+      empty = <ForbiddenTable pane={pane} resource={source.resource} compact={compact} message={source.message} />;
     } else if (source.state === "error") {
       empty = (
         <EmptyState compact={compact} title="Watch failed">
@@ -318,7 +331,8 @@ export function Grid({ model, source, focused, visible }: GridProps) {
         <EmptyState compact={compact} title="No matches">
           {d.total} {source.resource} hidden by the filter.{" "}
           {/* while the input is open Esc drops what is typed; after that it removes the last chip */}
-          {model.filter.open ? <ActionHint action="filter.cancel" label="cancel the filter" /> : <ActionHint action="filter.clear" label="remove the last chip" />}
+          {model.filter.open ? <ActionHint action="filter.cancel" label="cancel the filter" />
+            : hiddenCount === 0 && <ActionHint action="filter.clear" label="remove the last chip" />}
         </EmptyState>
       );
     } else {
@@ -338,14 +352,14 @@ export function Grid({ model, source, focused, visible }: GridProps) {
 
   const items = virt.getVirtualItems();
   const firstAppended = d.unsorted > 0 ? order.length - d.unsorted : -1;
-  const width = Math.max(fit.total, size.w);
-  const marks = model.marks;
-  // marks on rows the filter hides are kept but not counted (the same rule as the selection store)
-  const markedCount = marks.size > 0 ? model.markedRefs().length : 0;
+  const width = Math.max(fit.total + gutter, size.w);
+  const podDetail = source.resource === "pods" && (source.faultsOnly || source.scopeTest) && !source.wide && cursorRow && !empty ? cursorRow : null;
+  const details = podDetail ? d.specs.filter((s) => ["status", "restarts", "age", "@cpu", "@mem"].includes(s.id))
+    .map((s) => ({ name: s.title, value: columnText(podDetail, s, d.ctx) })).filter((cell) => cell.value) : [];
 
   return (
     <div className="tbl" data-focused={focused || undefined} data-rows={rowH} data-marks={source.marks || undefined} data-marking={markedCount > 0 || undefined}>
-      <PaneToolbar items={toolbar} label="Table actions" />
+      <PaneSlot name="toolbar"><Toolbar items={toolbar} overflow={more} label="Table actions" /></PaneSlot>
       <PaneSlot name="chips">
         {model.filter.open ? (
           <FilterBar model={model} filters={source.filters} />
@@ -365,12 +379,24 @@ export function Grid({ model, source, focused, visible }: GridProps) {
       </PaneSlot>
       <PaneSlot name="count">{markedCount > 0 ? `${markedCount} marked` : source.synced ? `${order.length}/${d.total}` : ""}</PaneSlot>
 
+      {hiddenCount > 0 && filtered && (
+        <div className="tbl-mark-note t-ui">
+          <span>{hiddenCount} marked outside filter</span>
+          {!model.filter.open && <>
+            <ActionHint action="mark.clear" label="clear all marks" />
+            <ActionButton action="filter.clear" icon="close" showLabel label="Remove last filter" tooltip={false} />
+          </>}
+        </div>
+      )}
       <div className="tbl-view" ref={view}>
         <div
           className="tbl-scroll"
           ref={scroller}
           style={order.length > 0 && fullRows >= 1 ? { height: HEADER_H + fullRows * rowH + size.bar } : undefined}
           role="grid"
+          tabIndex={-1}
+          aria-label={source.resource}
+          aria-activedescendant={cursorRow && items.some((it) => order[it.index] === d.cursor) ? rowId(cursorRow.uid) : undefined}
           aria-rowcount={order.length + 1}
           aria-multiselectable={source.marks}
           onScroll={(e) => {
@@ -414,6 +440,7 @@ export function Grid({ model, source, focused, visible }: GridProps) {
                 return (
                   <TableRow
                     key={uid}
+                    id={rowId(uid)}
                     row={row}
                     cols={fit.cols}
                     ctx={d.ctx}
@@ -430,16 +457,23 @@ export function Grid({ model, source, focused, visible }: GridProps) {
                   />
                 );
               })}
-              {/* after the rows: it paints over them, and under the sticky header */}
-              <RowBar ref={bar} model={model} pane={pane} width={size.w} rowH={rowH} />
+              {/* The menu stays in the space after the last cell. */}
+              <RowBar ref={bar} model={model} pane={pane} width={width} rowH={rowH} />
             </div>
           )}
         </div>
       </div>
+      {podDetail && (
+        <div className="tbl-pod-detail t-ui" aria-label="Selected pod">
+          <strong>{podDetail.namespace}/{podDetail.name}</strong>
+          {podDetail.created && <span>Created <b>{new Date(podDetail.created).toLocaleString()}</b></span>}
+          {details.map(({ name, value }) => <span key={name}>{name} <b>{value}</b></span>)}
+        </div>
+      )}
       {markedCount > 0 && (
         <div className="tbl-bulk" role="group" aria-label="Marked rows">
           <span className="tbl-bulk-count t-ui num">{markedCount} marked</span>
-          <Toolbar items={BULK_ACTIONS} label="Actions on the marked rows" />
+          <Toolbar items={BULK_ACTIONS} overflow={[{ action: "res.delete", label: "Delete marked rows" }]} label="Actions on the marked rows" />
         </div>
       )}
       {model.columnsOpen && <ColumnMenu model={model} display={d} prefs={prefs} />}

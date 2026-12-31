@@ -65,7 +65,8 @@ const SINCES: [LogSince, number][] = [["1m", 60], ["5m", 300], ["15m", 900], ["3
 export function logsTarget(row: TimelineRow | undefined, base: ObjectRef, nowMs = Date.now()): LogsView | null {
   if (!row) return null;
   const pod = row.ref && row.ref.gvr.group === "" && row.ref.gvr.resource === "pods" ? toObjectRef(row.ref) : null;
-  const target = pod ?? (["pods", "deployments", "statefulsets", "daemonsets", "replicasets", "jobs", "services"].includes(base.gvr.resource) ? base : null);
+  const exact = pod && base.gvr.resource === "pods" && pod.namespace === base.namespace && pod.name === base.name;
+  const target = (exact ? base : pod) ?? (["pods", "deployments", "statefulsets", "daemonsets", "replicasets", "jobs", "services"].includes(base.gvr.resource) ? base : null);
   if (!target) return null;
   const at = Date.parse(row.at);
   const age = Number.isNaN(at) ? Infinity : (nowMs - at) / 1000 + 30;
@@ -94,4 +95,19 @@ export function countLabel(rows: readonly TimelineRow[]): string {
 /** Plain text of the rows (copy). */
 export function rowsText(rows: readonly TimelineRow[]): string {
   return rows.map((r) => `${r.at}  ${SOURCE_LABEL[r.source].padEnd(7)}  ${r.what}`).join("\n");
+}
+
+/** Only compare rows from this timeline. A rollout timestamp establishes order, not cause. */
+export function atTime(rows: readonly TimelineRow[], selected: TimelineRow, context: string, namespace?: string) {
+  const at = Date.parse(selected.at);
+  const nearby: TimelineRow[] = [];
+  let revision: TimelineRow | undefined;
+  for (const row of rows) {
+    if (row.ref && row.ref.context !== context) continue;
+    const t = Date.parse(row.at);
+    if (Math.abs(t - at) <= 120_000) nearby.push(row);
+    if (row.source !== "replicaSet" || (row.ref && row.ref.namespace !== namespace)) continue;
+    if (t <= at && (!revision || t > Date.parse(revision.at))) revision = row;
+  }
+  return { nearby, revision, at };
 }

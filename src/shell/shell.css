@@ -36,15 +36,15 @@
 }
 
 .titlebar-group { display: flex; align-items: center; gap: var(--k-luft-1); min-width: 0; flex: 1 1 0; }
-.titlebar-right { justify-content: flex-end; gap: var(--k-luft-2); }
-.titlebar-centre { display: flex; justify-content: center; flex: 0 1 auto; min-width: 0; }
+.titlebar-right { min-width: max-content; justify-content: flex-end; gap: var(--k-luft-2); }
+.titlebar-centre { display: flex; justify-content: center; flex: 0 1 auto; min-width: max-content; }
 /* §8.3: the focused pane is in another context than the window; never hidden by width */
-.titlebar-window { color: var(--k-text-3); white-space: nowrap; flex: none; }
+.titlebar-window { color: var(--k-text-3); white-space: nowrap; flex: 0 1 auto; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
 /* context tabs (§2.4, §8.2): the titlebar is the tab strip. The active tab is a piece of pane
    surface (--k-bg-pane, hairline frame) on the app background; the others are text only, so the
    strip reads like a browser's without competing with the panes below. */
 .titlebar-tabs { gap: var(--k-luft-05); }
-.ctx-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 0 1 auto; }
+.ctx-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: auto hidden; scrollbar-width: none; flex: 0 1 auto; }
 .ctx-tab {
   position: relative; display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 6em; max-width: 16em;
   height: calc(var(--k-h-titlebar) - 2 * var(--k-luft-1)); border-radius: var(--k-radius); color: var(--k-text-3);
@@ -76,7 +76,8 @@
 .titlebar-palette[aria-disabled] { opacity: 0.5; }
 .titlebar-buttons { display: inline-flex; align-items: center; gap: var(--k-luft-05); flex: none; }
 .titlebar-buttons .k-abtn { height: var(--k-h-row); min-width: var(--k-h-row); }
-.titlebar-item { display: inline-flex; align-items: center; gap: var(--k-luft-1); min-width: 0; }
+.titlebar-item { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none; }
+.titlebar-item:empty { display: none; }
 
 /* ── bottom row (20px): padding-inline 8, hint gap 12, key-to-label gap 6 ── */
 .bottom {
@@ -124,10 +125,31 @@
 
 /* ── responsiveness (§15) ── */
 @container app (max-width: 1280px) {
+  .titlebar-palette-text { min-width: 12ch; }
+}
+@container app (max-width: 1050px) {
+  .titlebar-buttons > :is([data-action="help.overlay"], [data-action="settings.open"]) { display: none; }
+  .titlebar-right { gap: var(--k-luft-1); }
+}
+@container app (max-width: 900px) {
+  .titlebar-palette-text, .titlebar-palette .k-keys { display: none; }
+  .titlebar, .titlebar-right { gap: var(--k-luft-1); }
+}
+@container app (max-width: 740px) {
+  .titlebar-buttons > [data-action] { display: none; }
+  .titlebar-item[data-item="tools"] { display: none; }
+  .titlebar-window { max-width: 10ch; }
+}
+@container app (max-width: 580px) {
+  .titlebar .ctx-tab-close { display: none; }
+  .titlebar .ctx-tab { min-width: 6ch; }
+  .titlebar .health-context { max-width: 9ch; }
 }
 @container app (max-width: 1100px) {
   .titlebar-item[data-item="layout"] { display: none; }
 }
+.titlebar-item[data-item="layout"] { max-width: 16ch; }
+.titlebar-item[data-item="layout"] > span { overflow: hidden; text-overflow: ellipsis; }
 /* under 900 the bottom row drops cpu/mem, then flux, then pf; the connection glyph never hides */
 @container app (max-width: 900px) {
   .bottom-item[data-item="metrics"] { display: none; }

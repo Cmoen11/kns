@@ -3,35 +3,18 @@
 // built or not in the pane's scopes (shell on a deployment, scale on a pod) drops out by itself.
 import { looksLikeDatabase, mayUseDatabase } from "../database/model";
 import { offerSearch } from "../search/model";
-import { getSelection, type ActionId, type IconName, type MenuEntry, type ToolbarAction, type ToolbarItem } from "../foundation";
-import type { PaneId } from "../types";
+import { type ActionId, type IconName, type MenuEntry, type ToolbarAction, type ToolbarItem } from "../foundation";
+import type { ObjectRef } from "../types";
 
 const i = (action: ActionId, icon?: IconName): ToolbarAction => (icon ? { action, icon } : { action });
 
-/**
- * Row actions in priority order: a narrow pane shows the first few, the rest are in "more".
- * The hover bar runs them on the hovered row, the pane toolbar on the cursor row (or the marks).
- */
+/** Only frequently used row actions get permanent space in the pane header. */
 export const ROW_ACTIONS: readonly ToolbarAction[] = [
-  i("res.logs"),
-  i("pod.shell"),
-  i("res.describe"),
-  i("res.why"),
-  i("workload.scale"),
-  i("workload.restart", "restart"),
-  i("res.yaml"),
-  i("res.edit"),
-  i("pf.start"),
-  i("res.timeline"),
-  i("dev.fromWorkload"),
-  i("pod.debug"),
-  i("res.pack"),
-  i("cronjob.trigger", "play"),
-  i("flux.reconcile", "sync"),
-  i("flux.suspendResume", "pause"),
-  i("namespace.use", "open"),
-  i("secret.decode", "eye"),
-  i("res.delete"),
+  { action: "res.why", label: "Why", showLabel: true },
+  { action: "res.logs", label: "Logs", showLabel: true },
+  { action: "res.logsPrevious", label: "Previous logs", showKeys: true },
+  { action: "pod.shell", label: "Shell", showLabel: true },
+  { action: "res.whyBeside", label: "Investigate beside", icon: "split-right", sequence: ["pane.newPrefixRight", "res.why"] },
 ];
 
 /**
@@ -40,7 +23,7 @@ export const ROW_ACTIONS: readonly ToolbarAction[] = [
  * the clipboard and marks, and the destructive actions last.
  */
 export const ROW_MENU_GROUPS: readonly (readonly ActionId[])[] = [
-  ["nav.open", "res.describe", "res.yaml", "res.edit", "res.why", "res.timeline"],
+  ["nav.open", "res.describe", "res.yaml", "res.edit", "res.why", "res.whyBeside", "res.timeline", "fav.inspect"],
   ["res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "res.database", "res.opensearch", "pf.start", "secret.decode", "dev.fromWorkload", "res.reach", "res.trap", "snippet.run"],
   [
     "workload.scale", "workload.restart", "cronjob.trigger", "cronjob.suspend", "flux.reconcile", "flux.reconcileWithSource",
@@ -59,9 +42,8 @@ const RELATED = 3;
  * (`namespace.pick <ns>`). "open database" is offered on rows named like a database (`:db` works
  * on any pod, workload or Service).
  */
-export function rowMenu(ns: string | null, pane?: PaneId): readonly MenuEntry[] {
+export function rowMenu(ns: string | null, row: ObjectRef | null): readonly MenuEntry[] {
   const out: MenuEntry[] = [];
-  const row = pane ? getSelection(pane).focused : null;
   // a database's row, or an app's whose env may name one (Aurora, RDS): Rust says when there is none
   const offered = (id: ActionId) =>
     (id !== "res.database" || (row !== null && (looksLikeDatabase(row) || mayUseDatabase(row)))) &&
@@ -89,31 +71,31 @@ export const BULK_ACTIONS: readonly ToolbarItem[] = [
   i("res.diff"),
   i("res.pack"),
   i("copy.name"),
-  i("res.delete"),
   "|",
   { action: "mark.all", icon: "check" },
   { action: "mark.clear", icon: "close" },
 ];
 
 /** The pane header's toolbar. The filter comes first, so the overflow never hides it. */
-export function paneToolbar(faultsOnly: boolean, wide: boolean, stripNs = false): ToolbarItem[] {
+export function paneToolbar(faultsOnly: boolean): ToolbarItem[] {
   return [
     "filter.open",
     { action: "filter.faults", icon: "fault", active: faultsOnly },
     "|",
     ...ROW_ACTIONS,
-    "|",
-    { action: "view.wide", icon: "wide", active: wide },
-    { action: "view.stripNs", icon: "prefix", active: stripNs },
-    "view.columns",
-    "view.refresh",
-    // shown only where it applies (the containers view: crash card)
-    "hub.help",
   ];
 }
 
-/** How many row-bar buttons a pane of this width shows before "more". */
-export const rowBarMax = (width: number): number => (width < 320 ? 2 : width < 480 ? 3 : width < 640 ? 4 : width < 880 ? 6 : 8);
+export function tableMore(ns: string | null, row: ObjectRef | null, wide: boolean, stripNs = false): MenuEntry[] {
+  const quick = new Set(ROW_ACTIONS.map((a) => a.action));
+  return [
+    "view.refresh", "view.columns",
+    { action: "view.wide", label: wide ? "turn off wide view" : "wide view" },
+    { action: "view.stripNs", label: stripNs ? "show namespace prefix" : "hide namespace prefix" },
+    "hub.help", "|",
+    ...rowMenu(ns, row).filter((item) => item === "|" || !quick.has(typeof item === "string" ? item : item.action)),
+  ];
+}
 
 /** px from a row's left edge that count as its checkbox: the 12px gutter plus the name cell's padding */
 export const CHECK_HIT = 18;

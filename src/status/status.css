@@ -11,3 +11,10 @@
 .ns-badge:hover, .health-summary:hover { background: var(--k-row-marked); text-decoration: underline; text-underline-offset: 3px; }
 .side-row[data-focus] .ns-badge { color: var(--k-text); }
 .health-summary { height: var(--k-h-row); padding-inline: var(--k-luft-1); gap: var(--k-luft-1); }
+.ns-badges, .health-summary-group { display: inline-flex; align-items: center; gap: var(--k-luft-05); white-space: nowrap; }
+.health-context { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; color: var(--k-text-2); }
+.health-summary[data-state="progress"] { color: var(--k-text-3); }
+@container app (max-width: 880px) {
+  .health-word { display: none; }
+  .health-summary { gap: var(--k-luft-05); padding-inline: var(--k-luft-05); }
+}

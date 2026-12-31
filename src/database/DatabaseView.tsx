@@ -5,12 +5,13 @@
 // opened the way the human picks: a relay pod in the app's namespace (asked first: it is a cluster
 // write; not offered in a read-only context), straight from this machine, or a port-forward. Left: schemas and
 // tables. Right: the table's rows page by page (click a header to sort), its columns and indexes,
-// and a SQL editor. Read-only unless writes are turned on for this view.
+// and a SQL editor. Read-only unless writes are turned on for this connection.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Button, EmptyState, Tabs, backend, confirm, contextFlags, engine, flash, LAYERS, objectFacts, toObjRef, usePaneContext, type ViewProps,
 } from "../foundation";
 import type { BackendError, DbCredential, DbResult, DbSchema, DbSession, DbTableInfo, DbTarget, DbVia } from "../ipc/types";
+import { connectionEffect, endpointRole } from "./endpoint";
 import { setDatabaseControls } from "./actions";
 import {
   allTargets, approxRows, credentialLabel, defaultVia, filterTree, hostPort, preferredTarget, resultSummary, routeLabel, selectSql, targetKey, targetLabel, toTsv, viaLabel,
@@ -159,6 +160,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
           });
           if (!mounted.current) return void backend.dbClose(s.id);
           if (sessionRef.current) void backend.dbClose(sessionRef.current.id);
+          setWrites(false);
           sessionRef.current = s;
           setSession(s);
           setPhase({ k: "ready" });
@@ -189,6 +191,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   const pick = useCallback(
     (t: DbTarget, ask: boolean) => {
       const how = t.external ? defaultVia(t.external, context ? contextFlags(context).readOnly : false) : undefined;
+      setWrites(false);
       setTarget(t);
       setVia(how);
       if (sessionRef.current) {
@@ -304,6 +307,7 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
     if (!session || db === session.database) return;
     try {
       const s = await backend.dbUse(session.id, db);
+      setWrites(false);
       setSession(s);
       sessionRef.current = s;
       setSelected(null);
@@ -342,14 +346,14 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
     const ok = await confirm({
       tier: flags.protected ? 2 : 1,
       title: "Allow writes to the database",
-      body: `Statements in the SQL tab of this view run read-write and are committed, as ${session.user} in ${session.database || "the server"}. Turn it off again with the same button.`,
+      body: `SQL statements on this connection can commit changes as ${session.user} in ${session.database || "the server"}. Server permissions still apply.${target.external?.provider === "auroraReader" ? " A reader endpoint may reject writes." : ""} Switching connections turns writes off.`,
       facts: target.external
         ? [{ label: "database", value: `${target.external.label} · ${hostPort(target.external.host, target.port)}` }, ...objectFacts({ kind: "Pod", name: target.pod || "(none)", namespace: target.namespace, context, protected: flags.protected }).slice(2)]
         : objectFacts({ kind: "Pod", name: target.pod, namespace: target.namespace, context, protected: flags.protected }),
       typeToConfirm: flags.protected ? session.database : undefined,
       confirmLabel: "Allow writes",
     });
-    if (ok) setWrites(true);
+    if (ok && sessionRef.current === session) setWrites(true);
   }, [writes, context, session, target]);
 
   // the keys (db.run, db.refresh, db.writes) reach the view through these
@@ -440,6 +444,11 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
               );
             })}
           </div>
+          <div className="db-impact t-ui" role="status">
+            {endpointRole(ext.provider) && <span>Endpoint · {endpointRole(ext.provider)}</span>}
+            <span>SQL client · read-only</span>
+            <span className={via === "relay" ? "db-warn" : undefined}>{connectionEffect(via, target.namespace)}</span>
+          </div>
           {(target.notes?.length ?? 0) > 0 && <p className="t-ui db-warn">{target.notes?.join(" · ")}</p>}
           {target.credentials.length > 0 && <p className="t-ui db-muted">As {target.credentials.map(credentialLabel).join("; ")}</p>}
           <div className="db-login-actions">
@@ -527,6 +536,11 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
   return (
     <div className="db-view" data-pane-focused={focused || undefined}>
       <div className="db-bar t-ui">
+        {target.external && endpointRole(target.external.provider) && <span className="db-role">{endpointRole(target.external.provider)}</span>}
+        <button type="button" className="db-mode" data-on={writes || undefined} aria-pressed={writes} onClick={() => void toggleWrites()} title="Allow or block SQL writes for this connection">
+          SQL · {writes ? "writes on" : "read-only"}
+        </button>
+        {session.relay && <span className="db-relay" title={routeLabel(session)}>Relay pod</span>}
         <span className="db-engine">{engineLabel(session)}</span>
         {target.external ? (
           <>
@@ -582,10 +596,6 @@ export default function DatabaseView({ pane, view, focused }: ViewProps<"databas
             ))}
           </select>
         )}
-        <span className="db-spacer" />
-        <button type="button" className="db-mode" data-on={writes || undefined} onClick={() => void toggleWrites()} title="db.writes: turn writes on or off for this view">
-          {writes ? "writes on" : "read-only"}
-        </button>
       </div>
       {target.notes && target.notes.length > 0 && (
         <div className="db-notes t-ui">{target.notes.join(" · ")}</div>

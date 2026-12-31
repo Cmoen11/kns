@@ -60,6 +60,8 @@ export interface Tables {
   acquire(query: TableQuery, opts?: { live?: boolean }): Lease;
   /** The current snapshot; the same object until the next frame with changes. */
   get(key: string): TableSnapshot;
+  /** Read-only first pass for search. No new leases, paused panes or failed watches. */
+  live(context: string): { query: TableQuery; snapshot: TableSnapshot }[];
   rowByUid(key: string, uid: string): Row | undefined;
   subscribe(key: string, fn: () => void): () => void;
   /** Called once per changed frame, before the snapshot subscribers. */
@@ -296,6 +298,16 @@ export function createTables(opts: TablesOptions): Tables {
         fallback.set(key, s);
       }
       return s;
+    },
+    live(context) {
+      const result = [];
+      for (const e of entries.values()) {
+        const s = e.snapshot;
+        if (e.query.context === context && e.live > 0 && e.stop && e.state === "live" && s.synced && s.state === "live" && !s.stale) {
+          result.push({ query: e.query, snapshot: s });
+        }
+      }
+      return result;
     },
     rowByUid: (key, uid) => entries.get(key)?.rows.get(uid),
     subscribe(key, fn) {

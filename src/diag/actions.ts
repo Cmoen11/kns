@@ -44,6 +44,13 @@ registerActions({
     },
     run: openWhy,
   },
+  "res.whyBeside": {
+    when: applies,
+    enabled: () => !!whyTarget() || "no row selected",
+    run: (ctx) => openWhy({ ...ctx, newPane: ctx.newPane ?? "right" }),
+  },
+  "why.suggest": { when: () => !!ctl()?.hasSuggestion(), run: (ctx) => ctl()?.suggest(ctx.newPane) },
+  "why.raw": { when: () => !!ctl()?.hasLogs(), run: () => ctl()?.toggleRaw() },
   "why.copy": { enabled: loaded, run: () => void ctl()?.copy() },
 });
 

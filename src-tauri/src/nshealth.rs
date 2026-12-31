@@ -370,8 +370,13 @@ impl Aggregate {
         if self.kinds.values().any(|k| !k.synced) {
             return (NsHealthState::Syncing, None);
         }
-        if pods.state == Some(WatchState::Reconnecting) {
-            return (NsHealthState::Reconnecting, pods.message.clone());
+        // The badge sums four watches. A workload can lose its connection while
+        // the pods stream remains live. Its cached rows are then stale too.
+        for (kind, k) in &self.kinds {
+            if k.state == Some(WatchState::Reconnecting) {
+                let detail = k.message.as_deref().unwrap_or("reconnecting");
+                return (NsHealthState::Reconnecting, Some(format!("{}: {}", kind.resource(), detail)));
+            }
         }
         for (kind, k) in &self.kinds {
             if matches!(k.state, Some(WatchState::Forbidden | WatchState::Error)) {
@@ -584,6 +589,10 @@ mod tests {
         assert!(!s.message.unwrap().contains('\u{1b}'), "server text is cleaned");
 
         let mut a = synced();
+        a.apply(Kind::Workload(WorkloadKind::Daemonsets), TableEvent::State { state: WatchState::Reconnecting, message: None });
+        let s = a.snapshot("c", 0);
+        assert_eq!(s.state, NsHealthState::Reconnecting);
+        assert!(s.message.unwrap().contains("daemonsets"));
         a.apply(Kind::Workload(WorkloadKind::Daemonsets), TableEvent::State { state: WatchState::Forbidden, message: None });
         assert_eq!(a.snapshot("c", 0).state, NsHealthState::Partial);
         a.apply(Kind::Pods, TableEvent::State { state: WatchState::Reconnecting, message: None });

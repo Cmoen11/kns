@@ -63,6 +63,15 @@ export function step(rows: readonly ListRow[], from: number, delta: 1 | -1): num
 }
 export const first = (rows: readonly ListRow[]): number => rows.findIndex((r) => !r.group);
 
+/** A missing object must never select an unrelated replacement (including a new UID). */
+export function selectedIndex(rows: readonly ListRow[], key: string | null, requireChoice: boolean): number {
+  if (key !== null) {
+    const i = rows.findIndex((r) => !r.group && r.key === key);
+    if (i >= 0 || key.startsWith("obj:")) return i;
+  }
+  return requireChoice ? -1 : first(rows);
+}
+
 export const paneFromClick = (e: MouseEvent): NewPane => (e.ctrlKey || e.metaKey ? (e.shiftKey ? "down" : "right") : e.altKey ? "down" : null);
 
 interface RowProps {
@@ -211,6 +220,7 @@ export function ListBox({ rows, selected, onPick, onHover, onAction, id, maxRows
     <div
       ref={scroller}
       className="pal-list"
+      id={`${id}-list`}
       role="listbox"
       aria-label={label}
       onMouseMove={onMove}

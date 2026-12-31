@@ -3,6 +3,8 @@
 // gap marker, so one pod going away never restarts the others. Workload and selector targets are
 // re-resolved as pods come and go.
 import type { Backend, BackendError, Gvr, LogEvent, PodRef, Unsubscribe } from "../../ipc/types";
+import { toObjRef } from "../../store/selection";
+import type { ObjectRef } from "../../types";
 import type { PaneWatch } from "../../store/pane-status";
 import { ERROR, GAP, NOTE, type LineIn, type LogSession, type Phase } from "./session";
 import { expandSources, MAX_PODS, settingsKey, sinceQuery, sourceKey, streamKey, targetName, unionPods, type SourceSpec, type StreamConfig } from "./targets";
@@ -159,19 +161,19 @@ export class StreamManager {
     if (!cfg) return;
     const gen = this.gen;
     this.setPhase("resolving");
+    const resolveRef = (r: ObjectRef) => this.deps.backend.podsFor(toObjRef(r, cfg.context), r.uid);
     if (cfg.target.by === "object") {
-      const { gvr, namespace, name } = cfg.target.ref;
-      const ref = { context: cfg.context, gvr, namespace, name };
+      const ref = cfg.target.ref;
       const single = ref.gvr.resource === "pods";
       const run = () => {
-        this.deps.backend.podsFor(ref).then(
+        resolveRef(ref).then(
           (pods) => {
             if (gen === this.gen) this.apply(pods);
           },
           (e) => {
             if (gen !== this.gen) return;
             this.resolveFailed(message(e));
-            if (single) this.later(run, RESOLVE_RETRY_MS);
+            if (single && (e as BackendError)?.reason !== "ObjectReplaced") this.later(run, RESOLVE_RETRY_MS);
           },
         );
       };
@@ -182,11 +184,11 @@ export class StreamManager {
     }
     if (cfg.target.by === "objects") {
       // merged logs: every marked object resolved on its own, the pods unioned (§12.4: at most 8)
-      const refs = cfg.target.refs.map((r) => ({ context: cfg.context, gvr: r.gvr, namespace: r.namespace, name: r.name }));
+      const refs = cfg.target.refs;
       const podsOnly = refs.every((r) => r.gvr.group === "" && r.gvr.resource === "pods");
       let lastFailure: string | undefined;
       const run = () => {
-        Promise.allSettled(refs.map((r) => this.deps.backend.podsFor(r))).then((results) => {
+        Promise.allSettled(refs.map(resolveRef)).then((results) => {
           if (gen !== this.gen) return;
           const ok: PodRef[][] = [];
           let failure: string | undefined;
@@ -266,7 +268,7 @@ export class StreamManager {
     const want = new Map(sources.map((s) => [sourceKey(s), s]));
     const present = new Set(pods.map((p) => `${p.namespace}/${p.name}`));
     for (const [key, st] of [...this.streams]) {
-      if (want.has(key)) continue;
+      if (want.has(key) && want.get(key)?.uid === st.spec.uid) continue;
       this.close(st, false);
       this.streams.delete(key);
       this.lastSeen.delete(key);
@@ -391,7 +393,24 @@ export class StreamManager {
     const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** st.attempts);
     st.attempts++;
     st.timer = this.later(() => {
-      if (this.streams.get(st.key) === st) this.open(st);
+      if (this.streams.get(st.key) !== st) return;
+      const cfg = this.cfg;
+      if (!cfg) return;
+      const { uid, namespace, pod } = st.spec;
+      if (!uid) return this.open(st);
+      // A retry checks only this pod. A failed check for one marked object
+      // must never stop unrelated streams from reconnecting.
+      this.deps.backend.podsFor({ context: cfg.context, gvr: CORE_PODS, namespace, name: pod }, uid).then(
+        () => { if (this.streams.get(st.key) === st) this.open(st); },
+        (e) => {
+          if (this.streams.get(st.key) !== st) return;
+          st.state = "error";
+          if (st.lastError !== message(e)) this.session.note(ERROR, message(e));
+          st.lastError = message(e);
+          if ((e as BackendError)?.reason !== "ObjectReplaced") this.retry(st);
+          this.report();
+        },
+      );
     }, delay);
   }
 

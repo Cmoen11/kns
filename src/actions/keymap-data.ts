@@ -51,7 +51,7 @@ function digits(prefix: string, from = 1, to = 9): string {
   return out.join(" | ");
 }
 
-const NAV = "table containers list logs doc";
+const NAV = "table containers list logs doc review";
 const OPEN_BESIDE = "table containers list palette picker command";
 
 function rows() {
@@ -112,6 +112,7 @@ function rows() {
     a("fav.layoutN", "global", digits("Alt+"), "layout 1-9", { mac: digits("Alt+Cmd+") }),
     a("fav.layoutPrevious", "global", "Alt+0", "previous layout", { mac: "Alt+Cmd+0" }),
     a("fav.saveView", "global", "Mod+Shift+S", "save view", { opens: "dialog" }),
+    a("fav.inspect", "table", "", "inspect workload layout", { opens: "dialog", command: "inspect" }),
     a("fav.saveLayout", "global", "Mod+Shift+L", "save layout", { opens: "dialog", command: "layout save" }),
 
     (g("Panes"), a("pane.leader", "global", "Mod+.", "pane command")),
@@ -177,7 +178,7 @@ function rows() {
     a("nav.scrollLeftH", "table.scrollhl", "h", "scroll left", { alias: "nav.scrollLeft", repeat: true }),
     a("nav.scrollRightL", "table.scrollhl", "l", "scroll right", { alias: "nav.scrollRight", repeat: true }),
     a("nav.top", NAV, "g | Home", "top"),
-    a("nav.bottom", "table containers list doc", "G | End", "bottom"),
+    a("nav.bottom", "table containers list doc review", "G | End", "bottom"),
     a("nav.pageUp", NAV, "PgUp | Ctrl+Up", "page up", { mac: "PgUp | Ctrl+B", repeat: true }),
     a("nav.pageDown", NAV, "PgDn | Ctrl+Down", "page down", { mac: "PgDn | Ctrl+F", repeat: true }),
     a("nav.open", "table containers list", "Enter", "open", { opens: "view", hint: 5 }),
@@ -338,6 +339,10 @@ function rows() {
     a("review.toggleSplit", "review", "Tab", "split/unified", { hint: 3 }),
     a("review.rebase", "review.conflict", "r", "rebase", { hint: 0 }),
     a("review.revealSecret", "review.secret", "x", "reveal", { hint: 4 }),
+    a("review.nextChange", "review", "n", "next change", { hint: 6 }),
+    a("review.previousChange", "review", "N", "previous change", { hint: 7 }),
+    a("review.git", "review", "o", "change in Git", { hint: 9 }),
+    a("review.details", "review", "i", "review details", { hint: 8 }),
     a("review.suspendFlux", "review.flux", "T", "suspend flux", { write: true, hint: 5 }),
 
     (g("Terminal"), a("terminal.copy", "term term.placeholder", "Ctrl+Shift+C | Ctrl+Insert", "copy", { mac: "Cmd+C" })),
@@ -428,6 +433,21 @@ function rows() {
     a("hub.help", "pane", "", "help for this tool", { command: "tools help" }),
 
     (g("Debug"), a("res.why", "table containers", "W", "why", { command: "why", opens: "view", hint: 35 })),
+    a("res.whyBeside", "table containers", "", "investigate beside", { command: "investigate", opens: "view" }),
+    a("faults.inspect", "faults", "i", "toggle preview", { hint: 11 }),
+    a("faults.why", "faults", "W", "show diagnosis", { hint: 1 }),
+    a("faults.logs", "faults", "l", "log preview", { hint: 2 }),
+    a("faults.previous", "faults", "p", "previous logs", { hint: 3 }),
+    a("faults.timeline", "faults", "H", "timeline", { hint: 4 }),
+    a("faults.group", "faults", "o", "group by owner", { hint: 5 }),
+    a("faults.level", "faults", "!", "cycle severity", { hint: 6 }),
+    a("faults.kind", "faults", "t", "cycle kind", { hint: 7 }),
+    a("faults.snapshot", "faults", "b", "capture baseline", { hint: 8 }),
+    a("faults.changes", "faults", "v", "since baseline", { hint: 9 }),
+    a("faults.expand", "faults", "Space", "toggle group", { hint: 10 }),
+    a("why.suggest", "why", "p", "suggested next step", { opens: "view", hint: 2 }),
+    a("why.raw", "why", "i", "toggle full log lines", { hint: 7 }),
+    a("timeline.pin", "timeline", "t", "pin time / back to now", { hint: 3 }),
     a("why.copy", "why", "c", "copy findings", { hint: 10 }),
     a("res.timeline", "table", "H", "timeline", { command: "timeline", opens: "view" }),
     a("res.trap", "table", "", "trap", { command: "trap", opens: "dialog" }),

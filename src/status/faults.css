@@ -1,0 +1,67 @@
+/* Inspection is part of this pane. A narrow split stacks it underneath the queue. */
+.fq, .fq-list, .fq-preview {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+}
+.fq { container: faults / size; height: 100%; overflow: auto; color: var(--k-text); }
+.fq-layout { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.fq-layout[data-inspect] { grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); }
+.fq-layout[data-inspect] .fq-list { border-right: var(--k-hair) solid var(--k-divider); }
+.fq-toolbar {
+  display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: var(--k-luft-1);
+  padding: var(--k-luft-1) var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line);
+}
+.fq-toolbar .k-abtn { padding-inline: var(--k-luft-1); min-height: var(--k-h-row); max-width: 100%; }
+.fq-toolbar .k-abtn-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fq-mainbar { background: var(--k-bg-header); }
+.fq-footer { border-top: var(--k-hair) solid var(--k-line); border-bottom: none; min-height: var(--k-h-control); }
+.fq-warning { color: var(--k-st-warn); padding: var(--k-luft-1) var(--k-luft-2); font-size: var(--k-type-body); }
+.fq-meta { color: var(--k-text-3); }
+.fq-empty { color: var(--k-text-2); padding: var(--k-luft-3); }
+.fq-scroll { flex: 1; overflow: auto; outline: none; }
+.fq-row {
+  position: absolute; inset-inline: 0; display: flex; flex-direction: column;
+  border-bottom: var(--k-hair) solid var(--k-line); cursor: pointer;
+}
+.fq-row:hover { background: var(--k-row-hover); }
+.fq-row[data-focus] { background: var(--k-row-focus-idle); }
+.fq[data-focused] .fq-row[data-focus] {
+  background: var(--k-row-focus); box-shadow: inset var(--k-ring) 0 var(--k-focus);
+}
+.fq-row-body, .fq-owner { display: flex; align-items: center; gap: var(--k-luft-15); padding-inline: var(--k-luft-2); }
+.fq-owner { color: var(--k-text-2); justify-content: space-between; background: var(--k-bg-header); height: var(--k-h-col-header); }
+.fq-row-body { flex: 1; min-width: 0; }
+.fq-name { min-width: 0; flex: 1; }
+.fq-reason { text-align: right; max-width: 55%; }
+.fq-name span, .fq-reason span, .fq-owner span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fq-owner span:last-child, .fq-owner button { flex-shrink: 0; }
+.fq-owner button:hover { text-decoration: underline; color: var(--k-text); }
+.fq-finding strong .glyph { display: inline-block; margin-right: var(--k-luft-05); }
+.fq-row:not([data-focus]) .status-word[data-state="error"] { color: var(--k-st-error); }
+.fq-row:not([data-focus]) .status-word[data-state="warn"] { color: var(--k-st-warn); }
+.fq-report { flex: 1; min-height: 0; overflow: auto; overflow-wrap: anywhere; user-select: text; padding: var(--k-luft-3); }
+.fq-report h3 { margin: var(--k-luft-1) 0; font-size: var(--k-type-h4); font-weight: 500; }
+.fq-description { color: var(--k-text-2); margin-bottom: var(--k-luft-1); }
+.fq-chronology { margin-top: var(--k-luft-15); padding: var(--k-luft-15); background: var(--k-bg-header); }
+.fq-finding { margin-top: var(--k-luft-2); border-top: var(--k-hair) solid var(--k-line); padding-top: var(--k-luft-2); }
+.fq-finding strong { font-size: var(--k-type-body-s); font-weight: 500; display: block; }
+.fq-report p { margin-block: var(--k-luft-1); }
+.fq-suggest { margin-block: var(--k-luft-1); background: var(--k-bg-chip); }
+.fq-evidence {
+  border-left: var(--k-ring) solid var(--k-divider); padding-left: var(--k-luft-15); margin-block: var(--k-luft-2);
+}
+.fq-evidence .t-ui, .fq-evidence summary { color: var(--k-text-3); }
+.fq-evidence summary { cursor: pointer; }
+.fq-evidence div, .fq-evidence details { font: 400 var(--k-type-mono) / var(--k-h-line) var(--k-font-mono); white-space: pre-wrap; }
+@container faults (max-width: 730px) {
+  .fq-layout[data-inspect] { grid-template: minmax(0, 44fr) minmax(0, 56fr) / minmax(0, 1fr); }
+  .fq-layout[data-inspect] .fq-list { border-right: 0; border-bottom: var(--k-hair) solid var(--k-divider); }
+  .fq-toolbar { gap: var(--k-luft-05); padding: var(--k-luft-05) var(--k-luft-1); }
+  .fq-toolbar .k-abtn { padding-inline: var(--k-luft-05); }
+}
+@container faults (max-height: 460px) {
+  .fq-layout { min-height: 165px; }
+  .fq-mainbar { gap: 0 var(--k-luft-05); }
+}
+@container faults (max-height: 460px) and (max-width: 730px) {
+  .fq-layout[data-inspect] { min-height: 330px; }
+}

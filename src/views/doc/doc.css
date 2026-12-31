@@ -20,15 +20,23 @@
   padding: 0 var(--k-luft-15); color: var(--k-text-2); min-width: 0;
 }
 .doc-line .glyph { flex: none; }
-.doc-line-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.doc-line-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc-lines[role="alert"] { max-height: 35%; overflow: auto; }
+.doc-result { display: flex; flex-direction: column; max-height: 46%; }
+.doc-result[data-details] { max-height: 90%; }
+.doc-messages { min-height: 0; overflow: auto; }
+.doc-messages .doc-line { align-items: baseline; min-height: var(--k-h-line); padding-block: var(--k-luft-05); }
+.doc-target { flex-wrap: wrap; color: var(--k-text); overflow-wrap: anywhere; }
+.doc-outcome, .doc-change-nav { display: inline-flex; align-items: center; gap: var(--k-luft-1); margin-left: auto; }
+.doc-change-nav { color: var(--k-text-3); font-variant-numeric: tabular-nums; }
+.doc-review[data-navigated] .cm-activeLine { outline: var(--k-hair) solid var(--k-accent); outline-offset: calc(-1 * var(--k-hair)); }
+.doc-review:not([data-navigated]) .cm-activeLine:not(.cm-changedLine) { background: transparent; }
 .doc-line[data-state="error"] .doc-line-text { color: var(--k-st-error); }
 .doc-line[data-state="warn"] .doc-line-text { color: var(--k-st-warn); }
 /* the conflict banner is a message, not a status hue: the glyph carries the warning, the words
    stay readable, and a rule sets it apart from the dry-run line above */
 .doc-line.doc-conflict { border-top: var(--k-hair) solid var(--k-line); }
 .doc-line.doc-conflict .doc-line-text { color: var(--k-text); }
-.doc-line.doc-conflict .doc-line-hint { color: var(--k-text-2); }
-.doc-line-hint { display: inline-flex; align-items: center; gap: var(--k-luft-1); flex: none; margin-left: auto; color: var(--k-text-3); }
 .doc-line .t-label { color: var(--k-text); flex: none; }
 
 /* Mouse parity. The format switch is a segmented control: three doc.format buttons, joined. */
@@ -54,7 +62,7 @@
   .pane-header > .pane-toolbar:has(> .doc-tb) { min-width: calc(21 * var(--k-h-chip)); }
 }
 /* Apply / Back in REVIEW: labelled, with their keys, always visible under the result lines */
-.doc-review-acts { gap: var(--k-luft-1); padding-block: var(--k-luft-05); }
+.doc-review-acts { flex-wrap: wrap; flex: none; gap: var(--k-luft-1); padding-block: var(--k-luft-05); }
 .doc-review-acts .doc-act { height: var(--k-luft-35); }
 .doc-act { color: var(--k-text); padding-inline: var(--k-luft-1); box-shadow: inset 0 0 0 var(--k-hair) var(--k-frame); }
 .doc-act[data-action="review.apply"]:not([data-disabled]) { background: var(--k-btn-bg); color: var(--k-btn-fg); box-shadow: none; }

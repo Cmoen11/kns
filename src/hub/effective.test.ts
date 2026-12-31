@@ -81,9 +81,19 @@ describe("getting-started paths", () => {
   });
 
   it("opens from :tools <guide id>", () => {
+    expect(hubTarget("start-investigate", undefined)).toEqual({ tool: "why" });
     expect(hubTarget("start-local-dev", undefined)).toEqual({ tool: "env" });
     expect(hubTarget("start-agent", undefined)).toEqual({ tool: "mcp" });
     expect(guideById("nope")).toBeUndefined();
+  });
+
+  it("uses registered action IDs for binding examples in every guide and catalog entry", () => {
+    const prose = [...GUIDES.flatMap((g) => g.steps.map((s) => s.body)), ...TOOLS.flatMap((t) => Object.values(t.help))];
+    for (const text of prose) {
+      expect(text).not.toMatch(/(?:Ctrl|Cmd|Mod)\+/);
+      for (const [, id] of text.matchAll(/`@([^`]+)`/g)) expect(rowIds.has(id), id).toBe(true);
+    }
+    expect(toolById("palette")?.help.example).toContain("`@palette.open`");
   });
 
   it("only opens dialogs for steps that would change something", () => {
