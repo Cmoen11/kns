@@ -278,7 +278,9 @@ fn steps_per_kind() {
     let kinds: Vec<(&str, Vec<&str>)> = payloads().iter().map(|p| (kind(p), steps(p))).collect();
     assert_eq!(kinds[0], ("devSetUp", vec!["up", "export"]));
     assert_eq!(kinds[1], ("forward", vec!["forward"]));
-    assert_eq!(kinds.len(), 10);
+    assert_eq!(kinds[10], ("duel", vec!["duel"]));
+    assert_eq!(kinds[11], ("breakpoint", vec!["breakpoint"]));
+    assert_eq!(kinds.len(), 12);
     assert!(kinds.iter().all(|(_, s)| s.len() == 1 || s.len() == 2));
 }
 

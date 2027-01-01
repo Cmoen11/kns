@@ -20,6 +20,8 @@ import type {
   LogsBackend,
   PackBackend,
   TrafficBackend,
+  DuelBackend,
+  IncidentBackend,
   RoutesBackend,
   DataStoresBackend,
   SearchBackend,
@@ -407,6 +409,8 @@ export type Backend = BaseBackend &
   CatalogBackend &
   GithubBackend &
   TrafficBackend &
+  DuelBackend &
+  IncidentBackend &
   RoutesBackend &
   DataStoresBackend &
   DbBackend &

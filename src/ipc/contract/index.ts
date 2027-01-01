@@ -14,6 +14,8 @@ export * from "./github";
 export * from "./health";
 export * from "./logs";
 export * from "./pack";
+export * from "./duel";
+export * from "./incident";
 export * from "./routes";
 export * from "./search";
 export * from "./traffic";

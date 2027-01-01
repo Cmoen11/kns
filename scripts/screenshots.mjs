@@ -111,7 +111,62 @@ function driver(page) {
 }
 
 // ---- scenes: file name → steps; captions live in README.md ----
+async function checkoutLogs(d) {
+  await d.page.setViewportSize({ ...VIEWPORT, height: 1080 });
+  await d.cmd("pods shop");
+  await d.row("checkout");
+  await d.key("l", 1300);
+}
+
 const scenes = {
+  contrast: async (d) => {
+    await checkoutLogs(d);
+    await d.cmd("contrast /api/checkout");
+    await d.page.locator(".li-table").first().waitFor({ timeout: 5000 });
+  },
+  trace: async (d) => {
+    await checkoutLogs(d);
+    await d.cmd("trace demo-failed demo-ok");
+    await d.key("Enter", 1200);
+    await d.page.locator(".li-trace tr[data-diff]", { hasText: "payment timeout" }).first().waitFor({ timeout: 8000 });
+  },
+  breakpoint: async (d) => {
+    await d.cmd("deploy shop");
+    await d.row("orders");
+    await d.cmd("breakpoint status=500 path=/api/checkout");
+    await d.until("Arm a log breakpoint", 5000);
+    await d.key("End");
+  },
+  incident: async (d) => {
+    await d.cmd("pods shop");
+    await d.row("checkout");
+    await d.cmd("breakpoint status=500 path=/api/checkout");
+    await d.page.getByText("5 seconds", { exact: true }).click();
+    await d.page.getByRole("button", { name: /Arm breakpoint/ }).click();
+    await d.page.locator(".inc-panel").first().waitFor({ timeout: 45000 });
+    await d.page.locator(".inc-time button", { hasText: "Capture time" }).click();
+    await d.page.locator(".k-toast").first().waitFor({ state: "hidden", timeout: 12000 });
+  },
+  whatif: async (d) => {
+    await d.cmd("svc shop");
+    await d.row("web");
+    await d.cmd("whatif");
+    await d.page.locator(".impact .tl-row.row").first().waitFor({ timeout: 6000 });
+    await d.key("j");
+  },
+  promote: async (d) => {
+    await d.cmd("promote shop/orders test prod");
+    await d.page.locator(".impact .tl-row.row", { hasText: "kafka-credentials" }).last().click({ timeout: 7000 });
+  },
+  duel: async (d) => {
+    await d.cmd("duel");
+    await d.page.locator(".duel button[data-tip-action='duel.save']").click({ timeout: 6000 });
+    await d.page.getByText("Run suite", { exact: false }).first().waitFor({ timeout: 6000 });
+    await d.page.locator(".duel button[data-tip-action='duel.run']").click({ timeout: 6000 });
+    await d.page.locator(".duel [data-verdict='Different']").first().waitFor({ timeout: 5000 });
+    for (const summary of await d.page.locator(".duel details summary").all()) await summary.click({ timeout: 3000 });
+    await d.page.locator(".duel h2, .duel .t-label").first().click({ timeout: 1500 }).catch(() => {});
+  },
   // Split panes: pods, deployments and services side by side; staging open as a second context tab
   panes: async (d) => {
     await d.cmd("ctx staging");
@@ -139,6 +194,17 @@ const scenes = {
     await d.row("orders");
     await d.key("+", 200);
     await d.key("Shift+E", 2500);
+  },
+
+  "agent-checkout": async (d) => {
+    await d.cmd("deploy shop");
+    await d.row("checkout");
+    await d.cmd("mcp demo checkout");
+    await d.until("agent 1", 15000);
+    await d.page.locator(".k-toast").first().waitFor({ state: "hidden", timeout: 15000 });
+    await d.page.getByText("agent 1", { exact: true }).first().click({ timeout: 5000 });
+    await d.until("agent's exact match after masking", 5000);
+    await d.wait(1000);
   },
 
   // An agent asks to start a dev set; the request waits for approval in kns

@@ -1,0 +1,41 @@
+.impact { min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; }
+.impact-head, .impact-detail {
+  padding: var(--k-luft-2) var(--k-luft-3);
+  overflow-wrap: anywhere;
+  background: var(--k-bg-header);
+  color: var(--k-text-2);
+}
+.impact-head { border-bottom: var(--k-hair) solid var(--k-frame); }
+.impact-title { color: var(--k-text); margin-bottom: var(--k-luft-1); }
+.impact-summary, .impact-options, .impact-counts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--k-luft-2); }
+.impact-summary { justify-content: space-between; }
+.impact-counts { color: var(--k-text-muted); font-variant-numeric: tabular-nums; }
+.impact-counts [data-alert] { color: var(--k-st-error); }
+.impact-counts [data-review] { color: var(--k-st-warn); }
+.impact-options { margin-top: var(--k-luft-2); }
+.impact-options input, .impact-options button {
+  height: var(--k-h-row); padding-inline: var(--k-luft-15); color: var(--k-text);
+  border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius); background: var(--k-bg-chip);
+}
+.impact-options input { width: 7em; }
+.impact-options button:disabled { color: var(--k-disabled); }
+.impact-options button:not(:disabled) { cursor: pointer; }
+.impact-options button:not(:disabled):hover { background: var(--k-row-hover); }
+.impact-options :focus-visible { outline: var(--k-ring) solid var(--k-focus); }
+.impact > .tl { flex: 1; }
+.impact .tl[data-view] .tl-row .tl-cell:first-of-type { flex: 0 1 clamp(12em, 34%, 34em); color: inherit; }
+.impact .tl[data-view] .tl-row .tl-cell:nth-of-type(2) { flex: 1 1 42%; color: var(--k-text-muted); }
+.impact .tl-group { overflow: hidden; }
+.impact .tl-value { color: var(--k-text-3); }
+.impact-detail { border-top: var(--k-hair) solid var(--k-frame); min-height: 4.8em; max-height: 26%; overflow-y: auto; }
+.impact-detail span { display: block; }
+.impact-detail .t-cell { color: var(--k-text); margin-bottom: var(--k-luft-1); }
+
+/* In a three-pane review the detail column moves to the selected row's footer. */
+.impact { container: impact / inline-size; }
+@container impact (max-width: 440px) {
+  .impact .tl[data-view] .tl-row .tl-cell:first-of-type { flex: 1 1 0; }
+  .impact .tl[data-view] .tl-row .tl-cell:nth-of-type(2) { display: none; }
+  .impact-head, .impact-detail { padding: var(--k-luft-15); }
+  .impact-options, .impact-summary { gap: var(--k-luft-1); }
+}

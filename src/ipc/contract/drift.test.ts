@@ -30,7 +30,9 @@ describe("contract drift fixtures", () => {
   it("carry every ProposalPayload kind and BackendEvent type", async () => {
     const agents = await import("./__fixtures__/agents");
     const events = await import("./__fixtures__/events");
-    expect(new Set(agents.payloads.map((p) => p.kind)).size).toBe(10);
+    expect(new Set(agents.payloads.map((p) => p.kind))).toEqual(
+      new Set(["devSetUp", "forward", "envExport", "devSetDelete", "devSetUpdate", "scale", "restart", "delete", "reconcile", "apply", "duel", "breakpoint"]),
+    );
     expect(new Set(events.events.map((e) => e.type)).size).toBe(9);
   });
 });

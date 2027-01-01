@@ -38,8 +38,8 @@ const focusedCheckbox = (): HTMLInputElement | null => {
 
 export const unregisterUiActions = registerActions({
   "dialog.confirm": {
-    // Let Enter open a focused native disclosure without submitting the dialog behind it.
-    when: (ctx) => !!topDialog() && !(ctx.source === "key" && document.activeElement?.matches("summary")),
+    // Let Enter activate a focused button or disclosure instead of submitting its dialog.
+    when: (ctx) => !!topDialog() && !(ctx.source === "key" && ctx.chord === "Enter" && document.activeElement?.matches("summary, button")),
     enabled: () => {
       const p = topDialog()?.props;
       return !p?.confirmDisabled || (p.confirmDisabledReason ?? "not ready to confirm");

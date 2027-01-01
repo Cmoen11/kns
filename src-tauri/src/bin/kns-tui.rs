@@ -53,7 +53,17 @@ fn main() {
 }
 
 #[cfg(unix)]
+#[path = "../tui"]
 mod cli {
+    mod evidence;
+    mod incident;
+    #[path = "../incident_file.rs"]
+    mod incident_file;
+    type Command = fn(&str, &[String]) -> Result<(), Fail>;
+    mod investigation;
+    mod impact;
+    mod duel;
+
     use std::sync::mpsc;
 
     use serde_json::{Value, json};
@@ -69,6 +79,11 @@ mod cli {
 
 usage:
   kns-tui [resource] [-c context] [-n namespace|-A] [-l selector]   the TUI
+  kns-tui contrast|trace …             compare requests or follow a correlation ID
+  kns-tui whatif|promote …              preview a change or compare environments
+  kns-tui duel …                        compare a local GET with a running forward
+  kns-tui breakpoint|incident …         capture evidence or read a .kns file offline
+  kns-tui <command> --help              detailed options for the commands above
   kns-tui logs [ctx/]ns/pod [-C container] [--previous]            follow logs
   kns-tui logs [ctx/]ns/<resource>/<name> --workload                logs of every pod of a workload
   kns-tui exec [ctx/]ns/pod [-C container] [-- command…]            a shell in a pod
@@ -97,6 +112,26 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 kns not reachable.";
             Some("-V" | "--version") => {
                 println!("kns-tui {}", env!("CARGO_PKG_VERSION"));
                 return 0;
+            }
+            Some(cmd @ ("contrast" | "trace" | "whatif" | "promote" | "breakpoint" | "incident" | "duel")) => {
+                let help = args[1..].iter().any(|a| a == "--help" || a == "-h");
+                let (usage, run): (&str, Command) = match cmd {
+                    "contrast" | "trace" => (investigation::USAGE, investigation::run),
+                    "whatif" | "promote" => (impact::USAGE, impact::run),
+                    "duel" => (duel::USAGE, |_, args| duel::run(args)),
+                    _ => (incident::USAGE, incident::run),
+                };
+                if help {
+                    println!("{usage}");
+                    return 0;
+                }
+                match run(cmd, &args[1..]) {
+                    Err(Fail::Usage(m)) => {
+                        eprintln!("kns-tui: {m}\n\n{usage}");
+                        return 2;
+                    }
+                    r => r,
+                }
             }
             Some("logs") => logs(&args[1..]),
             Some("exec") => exec_cmd(&args[1..]),
@@ -131,6 +166,7 @@ Exit codes: 0 ok, 1 error, 2 usage, 3 kns not reachable.";
         }
     }
 
+    #[derive(Debug)]
     enum Fail {
         Usage(String),
         Down(String),

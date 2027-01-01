@@ -23,8 +23,8 @@ export const ROW_ACTIONS: readonly ToolbarAction[] = [
  * the clipboard and marks, and the destructive actions last.
  */
 export const ROW_MENU_GROUPS: readonly (readonly ActionId[])[] = [
-  ["nav.open", "res.describe", "res.yaml", "res.edit", "res.why", "res.whyBeside", "res.timeline", "fav.inspect"],
-  ["res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "res.database", "res.opensearch", "pf.start", "secret.decode", "dev.fromWorkload", "res.reach", "res.trap", "snippet.run"],
+  ["nav.open", "res.describe", "res.yaml", "res.edit", "res.why", "res.whyBeside", "res.timeline", "res.whatif", "res.promote", "fav.inspect"],
+  ["res.logs", "res.logsPrevious", "pod.shell", "pod.attach", "res.database", "res.opensearch", "pf.start", "secret.decode", "dev.fromWorkload", "res.reach", "res.trap", "res.breakpoint", "res.incident", "snippet.run"],
   [
     "workload.scale", "workload.restart", "cronjob.trigger", "cronjob.suspend", "flux.reconcile", "flux.reconcileWithSource",
     "flux.suspendResume", "node.cordon", "node.uncordon", "pod.debug",
@@ -60,6 +60,8 @@ export function rowMenu(ns: string | null, row: ObjectRef | null): readonly Menu
 /** The bulk bar: only actions that apply to every marked row (describe and shell take one row; logs merge the marks). */
 export const BULK_ACTIONS: readonly ToolbarItem[] = [
   i("res.logs"),
+  i("res.breakpoint"),
+  i("res.incident"),
   i("workload.restart", "restart"),
   i("workload.scale"),
   i("cronjob.trigger", "play"),

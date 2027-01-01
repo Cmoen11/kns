@@ -1,7 +1,7 @@
 // The pane area (docs/ux.md §3). Panes are flat, absolutely positioned siblings keyed by pane id,
 // placed from the computed geometry: a split, move, fold or zoom never remounts a pane (a terminal
 // or editor keeps its state), and hidden panes stay mounted so their sessions keep running.
-import { memo, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, Suspense, memo, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { bindingText, engine, platform } from "../keys";
 import { moveDivider, type DividerGeom, type Geometry, type SplitGeom, type StripGeom } from "../store/geometry";
 import {
@@ -28,6 +28,10 @@ import { titleOf } from "../views/registry";
 import { usePaneDrag } from "./drag";
 import { usePaneModes } from "./modes";
 import { Pane } from "./Pane";
+
+import { useCluster } from "../store/cluster";
+
+const OfflineIncidents = lazy(() => import("../incident/IncidentView"));
 
 const px = (n: number) => `${n}px`;
 /** §3.3: 8px hit area around the 1px line. */
@@ -197,6 +201,7 @@ function Strip({ strip, order, panes }: { strip: StripGeom; order: readonly Pane
 
 export function PaneTree() {
   const ref = useRef<HTMLDivElement>(null);
+  const offline = useCluster((s) => s.status === "offline");
   const panes = useWorkspace((ws) => ws?.panes);
   const root = useWorkspace((ws) => ws?.root);
   const focused = useWorkspace((ws) => ws?.focused ?? null);
@@ -230,7 +235,11 @@ export function PaneTree() {
     prevFolded.current = folded;
   }, [folded]);
 
-  if (!panes || !root) return <div className="panes" ref={ref} />;
+  if (!panes || !root) return <div className="panes" ref={ref}>
+    {offline && <Suspense fallback={null}>
+      <OfflineIncidents pane="offline" focused visible view={{ kind: "incident" }} />
+    </Suspense>}
+  </div>;
   // DOM order is the stable creation order: reordering DOM nodes would reset scroll positions
   const ids = Object.keys(panes);
   for (const id of lastRects.current.keys()) if (!panes[id]) lastRects.current.delete(id);

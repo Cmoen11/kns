@@ -20,6 +20,8 @@ export interface UiState {
 export type ProposalPayload =
   | { kind: "devSetUp"; devSet: string; hash: string; exportEnv?: { format: EnvFormat } }
   | { kind: "forward"; context: string; target: ForwardTarget; remotePort: PortRef; localPort?: number }
+  | { kind: "duel"; context: string; forwardId: string; target: ForwardTarget; remotePort: PortRef; localPort: number; path: string }
+  | { kind: "breakpoint"; ref: ObjRef; field: string; value: string; timeoutSeconds: number }
   /** destination is always a file */
   | { kind: "envExport"; devSet?: string; spec: EnvSpec; rewrites: Rewrite[] }
   | { kind: "devSetDelete"; devSet: string }

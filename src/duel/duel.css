@@ -1,0 +1,54 @@
+.duel {
+  height: 100%; overflow: auto; color: var(--k-text-2);
+  container-type: inline-size;
+}
+.duel-form, .duel-section {
+  display: flex; flex-direction: column; gap: var(--k-luft-15);
+  padding: var(--k-luft-2) var(--k-luft-3); border-bottom: var(--k-hair) solid var(--k-line);
+}
+.duel-title, .duel-fields, .duel-actions, .duel-pair, .duel-case {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--k-luft-15);
+}
+.duel-title h2, .duel-title h3 { color: var(--k-text); }
+.duel-title .t-mono { overflow-wrap: anywhere; }
+.duel-title .duel-note { margin-left: auto; }
+.duel-fields label, .duel-summary { display: flex; flex-direction: column; gap: var(--k-luft-05); min-width: 0; flex: 1 1 15em; }
+.duel-fields .duel-port { flex: 0 1 14em; }
+.duel-fields .duel-ignore { flex: 0 1 20em; }
+.duel input, .duel select {
+  width: 100%; min-width: 0; height: var(--k-h-control); padding-inline: var(--k-luft-15);
+  border: var(--k-hair) solid var(--k-frame); border-radius: var(--k-radius);
+  color: var(--k-text); background: var(--k-bg-input);
+}
+.duel select { cursor: pointer; }
+.duel .duel-note { color: var(--k-text-3); }
+.duel .duel-error, .duel [data-verdict="Unavailable"], .duel [data-verdict="HTTP error"] { color: var(--k-st-error); }
+.duel .duel-warning, .duel [data-verdict="Different"], .duel [data-verdict="Partial"] { color: var(--k-st-warn); }
+.duel [data-verdict="Match"] { color: var(--k-st-ok); }
+.duel-pair { padding: var(--k-luft-15); border-radius: var(--k-radius); background: var(--k-bg-input); }
+.duel-summary .t-mono { color: var(--k-text); }
+.duel-grid { overflow: auto; }
+.duel-line {
+  display: grid; grid-template-columns: minmax(8em, 1.2fr) repeat(2, minmax(7em, 1fr));
+  border-bottom: var(--k-hair) solid var(--k-line); overflow-wrap: anywhere;
+}
+.duel-line > * { padding: var(--k-luft-1); }
+.duel-line.t-colhead { color: var(--k-text-3); }
+.duel-line.t-mono > span:nth-child(2) { background: var(--k-diff-del); color: var(--k-text); }
+.duel-line.t-mono > span:nth-child(3) { background: var(--k-diff-add); color: var(--k-text); }
+.duel-link { cursor: pointer; margin-inline-start: var(--k-luft-15); padding-inline: var(--k-luft-1); min-height: var(--k-h-row); text-decoration: underline; }
+.duel-link:hover, .duel summary:hover { color: var(--k-text); }
+.duel summary { cursor: pointer; }
+.duel pre {
+  overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh;
+  padding: var(--k-luft-15); background: var(--k-bg-input); border-radius: var(--k-radius);
+}
+.duel-case { min-height: var(--k-h-row); padding-right: var(--k-luft-1); border-radius: var(--k-radius); }
+.duel-case:hover { background: var(--k-row-hover); }
+.duel-case[data-current] { background: var(--k-row-focus-idle); box-shadow: inset var(--k-ring) 0 0 var(--k-accent); }
+.duel-load { display: flex; flex-wrap: wrap; gap: var(--k-luft-1); padding: var(--k-luft-1) var(--k-luft-15); flex: 1 1 12em; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.duel button:disabled, .duel select:disabled { cursor: default; }
+@container (max-width: 425px) {
+  .duel-fields label.duel-port, .duel-fields label.duel-ignore { flex: 1 1 100%; }
+  .duel-form, .duel-section { padding-inline: var(--k-luft-15); }
+}

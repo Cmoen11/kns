@@ -520,7 +520,7 @@ pub(crate) fn record_call(state: &AppState, r: CallRecord<'_>) {
         st.bytes += r.result_bytes;
         st.redactions += u64::from(r.redactions);
     }
-    let (args, _) = audit::args_for_audit(r.args);
+    let (args, _) = audit::args_for_audit(r.tool, r.args);
     let row = AuditRow {
         ts: iso(now),
         client: r.client.into(),

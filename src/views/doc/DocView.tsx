@@ -159,6 +159,7 @@ function DocToolbar({ pane, view }: { pane: PaneId; view: DocViewState }) {
         { action: "review.apply", icon: "check", label: "Apply", showLabel: true },
         { action: "review.back", icon: "back", label: "Back", showLabel: true },
         "|",
+        { action: "res.whatif", label: "Impact", showLabel: true },
         { action: "review.toggleSplit", icon: "columns" },
         { action: "editor.wrap", icon: "wrap", active: wrap },
         { action: "review.revealSecret", icon: "eye", active: reviewRevealed },

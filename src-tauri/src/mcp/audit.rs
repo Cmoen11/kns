@@ -24,9 +24,22 @@ pub const ARGS_CAP: usize = 1024;
 pub struct AuditLock(Mutex<()>);
 
 /// Redacted arguments, cut at 1 KiB (an over-long value becomes `{"truncated": "<prefix>"}`).
-pub fn args_for_audit(args: &Json) -> (Json, u32) {
+pub fn args_for_audit(tool: &str, args: &Json) -> (Json, u32) {
     let mut r = Redactor::new();
     let mut v = args.clone();
+    // Invalid calls are also audited. A literal, path or correlation ID could
+    // contain credentials with no obvious key name, even on a rejected request.
+    let omit: &[&str] = match tool {
+        "propose_breakpoint" => &["value"],
+        "propose_duel" | "contrast_logs" => &["path"],
+        "trace_request" => &["id", "compare"],
+        _ => &[],
+    };
+    if let Some(fields) = v.as_object_mut() {
+        for key in omit {
+            fields.remove(*key);
+        }
+    }
     redact_leaves(&mut r, &mut v);
     let text = v.to_string();
     let v = if text.len() > ARGS_CAP {
@@ -179,12 +192,20 @@ mod tests {
     }
 
     #[test]
+    fn request_identifiers_and_filters_stay_out_of_the_audit() {
+        for (tool, field) in [("trace_request", "id"), ("trace_request", "compare"), ("propose_breakpoint", "value"), ("propose_duel", "path"), ("contrast_logs", "path")] {
+            let (result, _) = args_for_audit(tool, &json!({"context":"test", (field):"private"}));
+            assert_eq!(result, json!({"context":"test"}));
+        }
+    }
+
+    #[test]
     fn args_are_redacted_and_capped() {
-        let (v, n) = args_for_audit(&json!({ "grep": "password=hunter2", "token": "abc123", "tail": 10 }));
+        let (v, n) = args_for_audit("get_logs", &json!({ "grep": "password=hunter2", "token": "abc123", "tail": 10 }));
         let s = v.to_string();
         assert!(!s.contains("hunter2") && !s.contains("abc123"), "{s}");
         assert!(n >= 2);
-        let (v, _) = args_for_audit(&json!({ "grep": "x".repeat(5000) }));
+        let (v, _) = args_for_audit("get_logs", &json!({ "grep": "x".repeat(5000) }));
         assert!(v["truncated"].as_str().unwrap().len() <= ARGS_CAP);
     }
 }

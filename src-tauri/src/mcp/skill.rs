@@ -56,7 +56,7 @@ pub fn skill_md(cli: &str, token: bool) -> String {
     format!(
         r#"---
 name: kns
-description: Look at the human's Kubernetes clusters through kns (their Kubernetes desktop app) with the kns-mcp command-line tool. Use when asked about pods, deployments, services, logs, events, why something is broken or crash-looping, what a workload depends on, setting up port-forwards or a local dev environment (.env) against the cluster, or when the human says "this pod" / "what I'm looking at" in kns. Read-only unless the human approves a proposal in the kns window.
+description: Look at the human's Kubernetes clusters through kns (their Kubernetes desktop app) with the kns-mcp command-line tool. Use when asked about pods, deployments, services, logs, events, why something is broken or crash-looping, tracing requests, capturing incidents, previewing changes, checking promotions, what a workload depends on, setting up port-forwards or a local dev environment (.env) against the cluster, or when the human says "this pod" / "what I'm looking at" in kns. Read-only unless the human approves a proposal in the kns window.
 ---
 
 # kns: the human's Kubernetes clusters, through the kns-mcp CLI
@@ -90,6 +90,21 @@ Examples:
 {q} call get_logs ref.kind=pod ref.name=web-7d9f ref.namespace=shop tail=200 grep=error
 {q} call get_workload_dependencies ref.kind=deploy ref.name=web ref.namespace=shop
 ```
+
+## Investigate an incident
+
+Use explicit refs from `get_selection` or `list_resources`. Add `refs.1`, `refs.2` and so on for other services. These are bounded samples. Report omissions and separate correlation from cause.
+
+```
+{q} call contrast_logs refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout path=/api/checkout
+{q} call trace_request refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout id=demo-failed compare=demo-ok
+{q} call capture_incident refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout sinceMinutes=30
+{q} call preview_impact ref.kind=deploy ref.namespace=shop ref.name=orders replicas=0
+{q} call check_promotion ref.kind=deploy ref.namespace=shop ref.name=orders ref.context=test targetContext=prod
+```
+
+- To wait for a new failure use `propose_breakpoint` with a field and value. For an anonymous HTTP comparison use `list_forwards` and `propose_duel`. Both require human approval and `wait_proposal`. Use `help` to inspect the parameters.
+- `capture_incident` returns a portable document in `incident`. Review before sharing. Do not access local files or the human's interactive socket to get around a policy decision.
 
 ## Rules
 
@@ -166,7 +181,7 @@ mod tests {
         let md = skill_md(r"C:\Program Files\kns\kns-mcp.exe", false);
         assert!(md.contains(r#"`"C:\Program Files\kns\kns-mcp.exe" call get_status`"#), "{md}");
         assert!(md.contains("KNS_MCP_TOKEN"));
-        for name in ["get_status", "get_selection", "list_resources", "explain_why", "get_logs", "get_workload_dependencies", "wait_proposal"] {
+        for name in ["get_status", "get_selection", "list_resources", "explain_why", "get_logs", "get_workload_dependencies", "wait_proposal", "contrast_logs", "trace_request", "capture_incident", "preview_impact", "check_promotion", "propose_breakpoint", "propose_duel"] {
             assert!(md.contains(name), "{name}");
             assert!(super::super::describe::find(name).is_some(), "{name} is in the tool table");
         }

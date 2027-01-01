@@ -8,7 +8,7 @@ import { mockMcpCallAsync, mockDemoSetup, mockPropose } from "../ipc/mock/agents
 import { mockSaveDevSet } from "../ipc/mock/dev";
 import type { Json, Proposal, ProposalPayload } from "../ipc/types";
 import { execute } from "./approve";
-import { demoScript } from "./demo";
+import { demoScript, checkoutScript } from "./demo";
 
 const C = "claude-code";
 const call = (tool: string, args: Record<string, unknown> = {}) => mockMcpCallAsync(C, tool, args);
@@ -112,4 +112,21 @@ describe("the dev-config flow in the mock", () => {
     const id = (asked as unknown as { data: { proposal: { id: string } } }).data.proposal.id;
     expect(await call("cancel_proposal", { id })).toMatchObject({ ok: true, data: { proposal: { state: "cancelled" } } });
   });
+});
+
+it("investigates checkout and waits for an approved log watch in the browser demo", async () => {
+  await mockBackend.publishUiState({ context: "default", connected: ["default"], marked: [] });
+  await mockDemoSetup(C);
+  const calls: string[] = [];
+  const out = await checkoutScript(async (tool, args) => {
+    calls.push(tool);
+    if (tool === "wait_proposal") {
+      const id = String(args!.id);
+      await mockBackend.proposalClaim(id);
+      await mockBackend.proposalApprove(id, {});
+    }
+    return call(tool, args);
+  }, async () => {}, () => {});
+  expect(calls).toEqual(["get_status", "contrast_logs", "trace_request", "propose_breakpoint", "wait_proposal"]);
+  expect(out).toBe("breakpoint hit");
 });

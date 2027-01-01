@@ -18,6 +18,8 @@ import { healthTauri } from "./tauri/health";
 import { logsTauri } from "./tauri/logs";
 import { packTauri } from "./tauri/pack";
 import { trafficTauri } from "./tauri/traffic";
+import { duelTauri } from "./tauri/duel";
+import { incidentTauri } from "./tauri/incident";
 import { routesTauri } from "./tauri/routes";
 import { datastoresTauri } from "./tauri/datastores";
 import { updateTauri } from "./tauri/update";
@@ -109,6 +111,8 @@ export const tauriBackend: Backend = {
   ...catalogTauri,
   ...githubTauri,
   ...trafficTauri,
+  ...duelTauri,
+  ...incidentTauri,
   ...routesTauri,
   ...datastoresTauri,
   ...dbTauri,

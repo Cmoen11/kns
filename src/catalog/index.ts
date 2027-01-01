@@ -16,7 +16,7 @@ export function register(): void {
     kinds: ["deploys"],
     component: () => import("./DeploysView"),
     crumbs: (v) => [{ label: v.namespace, action: "namespace.pick" }, { label: "deploys" }],
-    toolbar: () => ["filter.open", "|", { action: "deploys.reload", icon: "history" }],
+    toolbar: () => ["filter.open", { action: "res.promote", label: "Preflight", showLabel: true }, "|", { action: "deploys.reload", icon: "history" }],
   });
   registerTextSource("changes", loadChanges);
 }

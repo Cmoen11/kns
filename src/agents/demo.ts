@@ -55,13 +55,7 @@ export async function demoScript(call: Call, wait: (ms: number) => Promise<void>
   if (!proposed.ok) throw new Error(proposed.error.message);
   const pid = String((proposed.data as { proposal: { id: string } }).proposal.id);
   log(`propose_dev_set_up: ${pid} is waiting for you · leader y or "agent 1" in the bottom row`, "warn");
-  let final: Record<string, unknown> | null = null;
-  for (let i = 0; i < 60 && !final; i++) {
-    const w = await call("wait_proposal", { id: pid, timeoutSeconds: 30 });
-    if (!w.ok) throw new Error(w.error.message);
-    const p = (w.data as { proposal: Record<string, unknown> }).proposal;
-    if (!["pending", "reviewing", "executing"].includes(String(p.state))) final = p;
-  }
+  const final = await waitForDecision(call, pid);
   if (!final) return "gave up waiting";
   const result = final.result as { message?: string; data?: Json } | undefined;
   log(`wait_proposal: ${String(final.state)}${result?.message ? ` · ${result.message}` : ""}${result?.data ? ` · ${JSON.stringify(result.data)}` : ""}`, final.state === "approved" ? "ok" : "info");
@@ -74,8 +68,52 @@ export async function demoScript(call: Call, wait: (ms: number) => Promise<void>
   return String(final.state);
 }
 
+async function waitForDecision(call: Call, pid: string) {
+  let final: Record<string, unknown> | null = null;
+  for (let i = 0; i < 60 && !final; i++) {
+    const w = await call("wait_proposal", { id: pid, timeoutSeconds: 30 });
+    if (!w.ok) throw new Error(w.error.message);
+    const p = (w.data as { proposal: Record<string, unknown> }).proposal;
+    if (!["pending", "reviewing", "executing"].includes(String(p.state))) final = p;
+  }
+  return final;
+}
+
+/** A second browser-only scenario, using the same mock policies, audit and approval UI. */
+export async function checkoutScript(call: Call, wait: (ms: number) => Promise<void>, log: (s: string, kind?: "info" | "ok" | "warn") => void): Promise<string> {
+  const read = async (tool: string, args?: Record<string, unknown>) => {
+    const reply = await call(tool, args);
+    if (!reply.ok) throw new Error(reply.error.message);
+    return reply.data as Record<string, unknown>;
+  };
+  await read("get_status");
+  const ref = { namespace: "shop", kind: "deploy", name: "checkout" };
+  const stats = await read("contrast_logs", { refs: [ref], method: "POST", path: "/api/checkout" });
+  const [top] = stats.differences as { field: string; value: string }[];
+  log(`contrast_logs · ${stats.failed} failed, ${stats.successful} succeeded${top ? ` · check ${top.field} ${top.value}` : ""}`);
+  await wait(850);
+  const refs = ["web", "worker"].map((name) => ({ ...ref, name, kind: "pod" }));
+  const trace = await read("trace_request", { refs, id: "demo-failed", compare: "demo-ok" });
+  const index = Number(trace.firstDifference) - 1;
+  const event = (trace.events as { operation: string }[])[index];
+  const other = (trace.comparisonEvents as { operation: string }[])[index];
+  log(event && other ? `trace_request · ${event.operation} vs ${other.operation}` : "trace_request · inconclusive sample");
+  await wait(850);
+  const request = await read("propose_breakpoint", {
+    ref, field: "status", value: "500", timeoutSeconds: 60,
+    reason: "Check the next checkout failure for another payment timeout.",
+  });
+  log("Open agent 1 to review the one-minute log watch", "warn");
+  const result = await waitForDecision(call, (request.proposal as { id: string }).id);
+  if (result?.state !== "approved") return String(result?.state ?? "timed out");
+  const data = (result.result as { data?: { breakpoint?: { matched: boolean } } })?.data;
+  if (!data?.breakpoint?.matched) return "no match";
+  log("wait_proposal · received a masked summary of the matching line", "ok");
+  return "breakpoint hit";
+}
+
 /** `:mcp demo`. */
-export async function runDemo(): Promise<void> {
+export async function runDemo(scenario?: "checkout"): Promise<void> {
   if (!demoAvailable()) {
     flash("the scripted agent runs only in the browser dev build (pnpm dev)", "warn");
     return;
@@ -89,7 +127,8 @@ export async function runDemo(): Promise<void> {
     const m = await import("../ipc/mock/agents");
     const ready = await m.mockDemoSetup(DEMO_CLIENT);
     if (ready) say(ready);
-    const out = await demoScript((tool, args) => m.mockMcpCallAsync(DEMO_CLIENT, tool, args ?? {}), (ms) => new Promise((r) => setTimeout(r, ms)), say);
+    const run = scenario === "checkout" ? checkoutScript : demoScript;
+    const out = await run((tool, args) => m.mockMcpCallAsync(DEMO_CLIENT, tool, args ?? {}), (ms) => new Promise((r) => setTimeout(r, ms)), say);
     say(`done (${out})`, "ok");
   } catch (e) {
     toasts.error(`demo agent: ${e instanceof Error ? e.message : String(e)}`);

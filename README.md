@@ -1,10 +1,164 @@
 # kns
 
-kns is a graphical k9s: a keyboard-first Kubernetes desktop app for Windows and macOS. It keeps the k9s idea of driving everything from the keyboard, and adds what a terminal makes hard: split panes, virtualized tables, a real YAML editor with server dry run, a diagnosis view that explains why something is broken, tools for running a service locally against the cluster (port-forwards plus a rewritten `.env`), and a local MCP server so a coding agent can look at the cluster and ask for changes that you approve in the kns window. It is built with Tauri 2 (Rust, kube-rs) and React 19 / TypeScript, starts fast, stays small and updates itself from GitHub Releases.
+**Find the request that failed. See what changed. Test the fix against the running service.**
 
-![Split panes: pods, deployments and services side by side, with staging open as a second context tab](docs/img/panes.png)
+kns is a keyboard-first Kubernetes desktop app for Windows and macOS. If you know k9s, start with `:pods`. Open logs beside a rollout, follow a request across services and compare your local API with the deployed version. Your coding agent can investigate through the same app, within the contexts and namespaces you choose.
+
+[Download kns](https://github.com/Cmoen11/kns/releases/latest) · [Try the demo](#try-the-checkout-demo) · [Connect an agent](#connect-an-agent) · [Use the terminal](#run-it-from-the-terminal) · [All tools](docs/tools.md)
+
+![A failing checkout and a successful one follow the same steps until the payment worker times out](docs/img/trace.png)
+
+**The first two steps match. The third explains where to look.** In this demo, both requests create an order and reserve stock. From stock reservation, one payment takes 160 ms. The other times out after 2.22 seconds. kns lines up the log records and highlights the first observed difference.
+
+## Try the checkout demo
+
+From a checkout of this repository with Node.js and pnpm installed, start the browser demo. It runs entirely on simulated data. You need no Kubernetes cluster, cloud login or agent token.
+
+```sh
+pnpm install
+pnpm dev
+```
+
+Open [localhost:1420](http://localhost:1420). Press `:` to open the command bar, type the command and press Enter.
+
+1. Run `:pods shop`, click a `checkout` pod and press `l` for logs.
+2. Run `:contrast /api/checkout`. Select the version or payment method to see a failure beside a success.
+3. Press Esc, run `:trace demo-failed demo-ok` and choose **Search namespace**. Follow both orders to the payment worker.
+4. Close the dialog. Run `:mcp demo checkout` and click **agent 1** in the bottom row. A simulated agent asks to watch for the next failure. Try approving or rejecting the request.
+
+## Give your agent a question it can check
+
+> Why did checkout start returning 500s? Compare the failures with successful requests on the same route. Follow one of each across services, tell me where they diverge and show me what you couldn't verify. Stay read-only.
+
+kns serves structured JSON over MCP and through `kns-mcp call`. An agent can use your current selection, inspect a bounded log sample, compare two environments and return an offline incident document. The built-in `investigate_http` MCP prompt guides it through a read-only investigation.
+
+| What you want to know | In kns | From a shell | Agent tool |
+|---|---|---|---|
+| What's different about the failures? | `:contrast` | `kns-tui contrast` | `contrast_logs` |
+| Where did these requests diverge? | `:trace` | `kns-tui trace` | `trace_request` |
+| What happened around the next 500? | `:breakpoint` | `kns-tui breakpoint` | `propose_breakpoint` |
+| Can a teammate replay the evidence? | `:incident` | `kns-tui incident` | `capture_incident` |
+| What depends on this resource? | `:whatif` | `kns-tui whatif` | `preview_impact` |
+| Does my local fix change the response? | `:duel` | `kns-tui duel` | `propose_duel` |
+| Is the target environment ready? | `:promote` | `kns-tui promote` | `check_promotion` |
+
+The five read tools work with `read` access. The log watch and HTTP comparison require `propose` access **and your approval for each run**. You see the exact target, scope and reason before anything starts. Access is off by default.
+
+![The approval dialog names the agent, the checkout Deployment, the 60-second limit and the exact status match](docs/img/agent-checkout.png)
+
+After [setup](#connect-an-agent), a shell agent can start with these commands. Replace `test`, `shop`, resource names and example IDs with values from the connected cluster.
+
+```sh
+kns-mcp call get_status
+kns-mcp call get_selection
+kns-mcp call contrast_logs refs.0.context=test refs.0.namespace=shop \
+  refs.0.kind=deploy refs.0.name=checkout method=POST path=/api/checkout
+kns-mcp call trace_request \
+  refs.0.context=test refs.0.namespace=shop refs.0.kind=deploy refs.0.name=checkout \
+  refs.1.context=test refs.1.namespace=shop refs.1.kind=deploy refs.1.name=orders \
+  id=demo-failed compare=demo-ok
+```
+
+Use `kns-mcp help trace_request` to see the argument schema and a complete example. The [agent guide](docs/agent-investigations.md) covers all seven calls, JSON on stdin, evidence export, policy errors and collecting approved results with `wait_proposal`.
+
+## From a 500 to a tested fix
+
+### Find the clearest difference
+
+Run `:contrast /api/checkout` in the logs. In this sample, version `2.14.1` appears in **159 of 159 failures** and **46 of 163 successes**. That's a 71.8 percentage point gap. Start there, inspect the matching records and check the rollout before drawing a conclusion.
+
+![Contrast ranks version, payment method and container, with one failed and one successful log entry underneath](docs/img/contrast.png)
+
+Choose **Compare traces** to see two requests side by side, as in the opening screenshot. `:trace orderId=829134` also works when the service logs business IDs. Include recent namespace logs or query an OpenSearch index you've already opened. [Explore log investigations](docs/log-investigation.md)
+
+### Catch the next failure while you keep working
+
+On a pod or workload, run `:breakpoint status=500 path=/api/checkout`. Pick how much time to keep before and after the match. Switch panes and keep working. The next matching log entry triggers a capture while the application continues running.
+
+![Arm a breakpoint with an exact status and path, a 30-second window on either side and optional connection sampling](docs/img/breakpoint.png)
+
+### Hand off the incident, including the timeline
+
+Open `:incidents`, move the playhead and watch the log window, event history and available metrics together. Use `:incident workspace` for an immediate snapshot of supported panes in the current context. Review the panels, export a `.kns` file and let a teammate open it with `:incident open`, even offline.
+
+![An offline capture showing the log window, a pod timeline, CPU and memory samples and diagnostic findings](docs/img/incident.png)
+
+Masking is best effort. Search and the playhead change the preview only. Review the full contents of each checked panel before sharing. [Capture and replay guide](docs/incidents.md)
+
+### See which route a change could break
+
+Open `:svc shop`, choose `web` and run `:whatif`. In the demo, removing this Service would take the backend away from `shop.example.com/`. Follow the finding to the route. On a Deployment, use `:whatif scale 0` to preview scaling. In a YAML review, click **Impact** to inspect the draft before applying it.
+
+![The deletion preview flags an Ingress backend, possible workload clients and the GitOps controller](docs/img/whatif.png)
+
+### Catch a wrong response hiding behind HTTP 200
+
+Use `:duel` to send the same anonymous GET to an existing kns forward and your local app. Here, both return **200 OK**. The deployed API returns a total of **1299** and the local one returns **1199**. Ignore `timestamp`, save the case and rerun the suite after your next edit.
+
+![A side-by-side comparison of two order responses with a single difference in total](docs/img/duel.png)
+
+The browser demo simulates both responses. In the desktop app and CLI these are real requests. Use known read-only paths and keep credentials out of saved cases. [Compare APIs and save a suite](docs/duel.md)
+
+### Check the destination before promotion
+
+Run `:promote shop/orders test prod` in the demo. Both rollouts look healthy, but the check finds a missing key in `kafka-credentials` at the destination. Inspect the key name, image versions, recent restarts and linked commits before you ship. The report leaves both environments unchanged and opens no pull request.
+
+![The promotion report identifies a missing key in the target Kafka credentials despite two completed rollouts](docs/img/promote.png)
+
+The desktop can use your catalog and GitHub CLI for extra context. Agent checks use the live Deployment declarations in two allowed contexts. [Impact and promotion checks](docs/impact.md)
+
+## Run it from the terminal
+
+**For agents on Windows and macOS**, use [`kns-mcp`](docs/agent-investigations.md). It uses the desktop's agent policies, approvals and audit log. **For your own macOS terminal**, `kns-tui` uses the human session over the local socket. Keep that broader access in mind when granting shell access to an agent.
+
+To try the commands from this source tree, [install the build prerequisites](#install-and-build) and build matching binaries. Run the matching desktop app for live commands.
+
+```sh
+(cd src-tauri && cargo build --bins)
+export PATH="$PWD/src-tauri/target/debug:$PATH"
+```
+
+Try a comparison without connecting to anything. The two lines below produce a 100 percentage point gap for version `2.14.1`.
+
+```sh
+kns-tui contrast --stdin --json <<'JSONL'
+{"method":"POST","path":"/checkout","status":200,"version":"2.14.0"}
+{"method":"POST","path":"/checkout","status":500,"version":"2.14.1"}
+JSONL
+```
+
+For a live investigation, substitute your exact context and Deployment names. Use `--help` after any command to see its options.
+
+```sh
+kns-tui contrast shop/deploy/checkout -c test --path /api/checkout --json
+kns-tui trace shop/deploy/checkout shop/deploy/orders -c test --id orderId=829134 --json
+
+# Watch for five minutes and keep 15 seconds on each side of the first match.
+kns-tui breakpoint shop/deploy/checkout -c test --timeout 300 --window 15 \
+  --match 'status=500 path=/api/checkout' -o checkout.kns
+
+# Capture immediately, or search and replay the previous file offline.
+kns-tui incident shop/deploy/orders -c test -o orders.kns
+kns-tui incident open checkout.kns --find timeout --json
+kns-tui incident open checkout.kns --play
+
+kns-tui whatif shop/deploy/orders scale 0 -c test --json
+kns-tui promote shop/shop-orders -c test --to prod --json
+
+# Choose a running HTTP forward and your local app's listening port.
+kns-tui duel --list -c test
+kns-tui duel /api/orders/123 -c test --forward 31001 --local 8080 --ignore timestamp --save
+kns-tui duel --suite -c test --forward 31001 --local 8080 --json
+```
+
+The CLI reads newline-delimited JSON with `contrast --stdin` and `trace --stdin`. Incident files use the same format as the desktop. A completed impact or promotion report can still contain risks. Check its findings in automation.
+
 
 ## Features
+
+Keep a live pod table, a log stream and a YAML review side by side. Switch context tabs without losing your place. The desktop app is built with Tauri 2, Rust, kube-rs, React 19 and TypeScript.
+
+![Split panes: pods, deployments and services side by side, with staging open as a second context tab](docs/img/panes.png)
 
 Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `⌘` on macOS; `leader` is `Mod+.` followed by one key. Every feature, with its keys, mouse paths and an example, is in [docs/tools.md](docs/tools.md), and in the app in the Tools hub (`Mod+Shift+H`, `leader g` or `:tools`).
 
@@ -89,8 +243,8 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 
 ![An agent asks to start a dev set; the request waits for approval in kns](docs/img/agent-approval.png)
 
-- A local MCP server on `127.0.0.1` (`:mcp setup`) with 19 read tools (status, selection, objects, events, logs, `explain_why`, `check_reach`, timeline, dependencies, packs …) and 13 tools that draft dev sets or ask for changes.
-- An agent never changes anything itself: forwards, env exports, scale, restart, delete, reconcile and apply arrive as requests you review with `leader y`.
+- A local MCP server on `127.0.0.1` (`:mcp setup`) with 24 read tools (status, selection, objects, events, logs, `explain_why`, `check_reach`, timeline, dependencies, packs …) and 15 tools for dev sets and approval requests.
+- Review requests for HTTP comparisons, temporary log watches, forwards, env exports, scale, restart, delete, reconcile and apply with `leader y`.
 - `leader c` (`:pack`) copies a redacted markdown bundle of the marked objects for pasting into any agent.
 
 ### Background, terminal and herdr
@@ -109,6 +263,8 @@ Keys below are the defaults (all rebindable). `Mod` is `Ctrl` on Windows and `�
 
 ## Install and build
 
+The screenshots and examples above track this source tree. To use the new CLI and agent tools before the next release, build the app and both clients from the same revision.
+
 CI (`.github/workflows/build.yml`) builds a Windows installer (NSIS `.exe`) and an Apple Silicon macOS `.dmg` on every push to `main`, and releases each push as the next patch version (a GitHub Release with a new `v*` tag; see `docs/auto-update.md`). The macOS app is signed with a Developer ID certificate and notarized, so Gatekeeper opens it without a warning. The Windows installer is not signed, so SmartScreen warns before the first start.
 
 On macOS you can also install it with Homebrew, which puts `kns-mcp` on your PATH as well:
@@ -123,7 +279,7 @@ The cask lives in [Cmoen11/homebrew-kns](https://github.com/Cmoen11/homebrew-kns
 
 Installed apps update themselves from the latest GitHub Release. They download the new version in the background and install it when you click `update <version>` in the bottom row, or run `:update`. See `docs/auto-update.md`.
 
-Platforms: **Windows** is used and verified. **macOS** is built in CI but has never been run by hand. Linux is not a target.
+The desktop targets Windows and Apple Silicon macOS. The socket-based `kns-tui` commands shown above are for macOS. The agent CLI `kns-mcp` runs on both supported desktop platforms.
 
 Prerequisites for building from source:
 
@@ -138,7 +294,7 @@ pnpm tauri dev    # the desktop app against your kubeconfig (KUBECONFIG or ~/.ku
 pnpm tauri build  # release build and installer for the current platform
 ```
 
-The mock backend needs no cluster and is what the screenshots show (dark mode; `node scripts/screenshots.mjs` retakes them). In the browser dev build, `:mcp demo` plays an agent through the dev-set flow against the mock.
+The mock backend needs no cluster and is what the screenshots show (dark mode; `node scripts/screenshots.mjs` retakes them). In the browser dev build, `:mcp demo` plays an agent through the dev-set flow against the mock. Use `:mcp demo checkout` for the incident workflow.
 
 ## Connect an agent
 
@@ -146,13 +302,11 @@ The mock backend needs no cluster and is what the screenshots show (dark mode; `
 2. Allow the agent to see a context: `:mcp policy read` (look only) or `:mcp policy propose` (look and ask for changes), optionally with a namespace allowlist: `:mcp policy propose default shop,payments`. Every context is `off` until you set it.
 3. Ask the agent something ("why is this pod broken", "set up a dev config against orders"). Requests show as a toast and an `agent 1` segment in the bottom row; `leader y` opens the oldest one.
 
-What an agent can do: read what kns shows you, redacted, in contexts you connected in this session and allowed; point at things (`show_in_kns` opens a view beside yours without taking focus); save its own dev sets (inert until started); and propose forwards, dev-set starts, env exports, scale, restart, delete, Flux reconcile and a single-document apply.
+An agent can read redacted evidence in the scopes you allow, open a view beside yours with `show_in_kns`, save its own inactive dev sets and propose individual actions. Use [the investigation guide](docs/agent-investigations.md) to connect a shell agent, request a watch or compare HTTP responses.
 
-What it cannot do: exec or attach, start debug containers, decode Secrets or read env values, kill pods, switch contexts or log in to one, run kubectl or raw API calls, pick arbitrary files or URLs, change policies or tokens.
+The MCP server never grants shell access, raw API calls, arbitrary URLs, a file picker controlled by the agent or permission to switch contexts. The agent cannot change policies or tokens. Approval is per request. Secret keys in env exports start unticked. Including one requires typing the workload name. A protected context or HTTP comparison requires typing the context name. Rust checks the choices again before execution.
 
-Approval model: every request opens the manual action's dialog (never by itself, no batch approve, no "always allow"; the primary button ignores input for half a second). Secret keys of an env export start unticked and ticking one means typing the workload name; a protected context means typing its name; a read-only context only offers Reject. Rust checks the choices again before anything runs.
-
-Tokens: one per agent, 32 random bytes, stored only as a SHA-256 hash, revocable from `:agents` (`x`), which also cancels its open requests and stops forwards it owns. The server is off by default, listens on `127.0.0.1` only, rejects any request with an `Origin` header and checks `Host`. Every call is written to an audit log shown in `:agents`. Clients that only speak stdio use the bundled `kns-mcp` shim with the token in `KNS_MCP_TOKEN`; it adds no access of its own. Agents without an MCP server use the same tools from the shell (`kns-mcp tools`, `kns-mcp call explain_why ref.kind=deploy ref.name=web ref.namespace=shop`); `:mcp skill` installs a Claude Code skill that teaches them, optionally with a CLI token.
+The server stores a hash of each client token. A registered client or the optional CLI token file retains the actual token. Revoke one with `x` in `:agents` to cancel its open requests and stop forwards it owns. The server is off by default, listens on `127.0.0.1` only, rejects any request with an `Origin` header and checks `Host`. Every call is written to an audit log shown in `:agents`. Clients that only speak stdio use the bundled `kns-mcp` shim with the token in `KNS_MCP_TOKEN`; it adds no access of its own. Agents without an MCP server use the same tools from the shell (`kns-mcp tools`, `kns-mcp call explain_why ref.kind=deploy ref.name=web ref.namespace=shop`); `:mcp skill` installs a Claude Code skill that teaches them, optionally with a CLI token.
 
 Details: [docs/tools.md](docs/tools.md#agents) and the design in [docs/plan-features.md](docs/plan-features.md) §5.
 
@@ -160,7 +314,7 @@ Details: [docs/tools.md](docs/tools.md#agents) and the design in [docs/plan-feat
 
 - **Credentials stay in Rust.** The webview never sees kubeconfigs or tokens; all cluster access goes through Rust commands (kube-rs). Cluster text is treated as untrusted and never rendered as HTML; the production build has a strict CSP.
 - **Redaction.** Secret values are masked in Rust before text reaches an agent, a pack, a trap bundle or a Secret diff. It is best effort: an unknown resource can keep a secret under an innocent-looking key, so kns reports how many values it masked and never claims the text is safe.
-- **Proposals, not writes.** Agents only propose; the human approves each request in a dialog. Agent-authored text (its "reason") is shown quoted and marked unverified.
+- **Human approval.** Review each proposed action in a dialog. Agent-authored text (its "reason") is shown quoted and marked unverified.
 - **Protected and read-only contexts.** `:protect on` marks a context so every cluster write needs its name typed; `:ro on` makes a context read-only, which disables write keys and caps agents at `read`. Pod kill sits behind a separate kill switch (`:kill`).
 - **Limits of the token.** It keeps other programs from calling the MCP server. It does not protect against malware running as your user, which can read the agent's config, your shell history and any `.env` you exported.
 
@@ -168,16 +322,22 @@ Details: [docs/tools.md](docs/tools.md#agents) and the design in [docs/plan-feat
 
 Checked with the test suites, by walking the UX journeys in a browser against the mock backend, and partly in the Windows release build against a real k3s cluster.
 
+- **Checkout investigation tools** were exercised with simulated data in the browser, CLI fixtures and an in-memory Kubernetes client behind the MCP server. They still need a live-cluster run. Screenshots use the browser demo.
 - **Verified in the Windows app against a real cluster:** tables with metrics, sort, filter, describe, YAML, logs, shell, palette, port-forward, side panels, row buttons and right-click menus, scale, restart, edit → review (server dry run) → conflict → rebase → apply, delete with confirm, strict CSP. From the first feature wave: the Tools hub, `W` on a crash-looping pod, a Service forward surviving a rollout restart, the env view of a Deployment, and the MCP server (401 without token, 403 with `Origin`, `get_status`, `explain_why`, a masked Secret from `get_object`).
 - **Verified against the mock only:** open beside, palette object search, vim mode, most pointer interactions; the rest of feature wave 1 (diff, field owners, merged and structured logs, patterns, dev sets, env export, the other MCP read tools); everything from feature waves 2 and 3 (timeline, journal, traps, debug containers, names on one port, connection strings, packs, agent proposals, `:reach`, `:relations`, the stdio shim); and the later views: `:traffic`, `:routes`, the database and OpenSearch views, `:datastores`, `:toolbox` (its setup script was also run on Ubuntu: zsh, Oh My Zsh, the theme, every tool, kubectl, Claude Code and the CLAUDE.md; the ServiceAccount and bindings are not yet tried against a real cluster). Waves 2 and 3 also have in-process tests of the MCP gate and the stdio shim.
 - **No verification recorded beyond tests:** namespace health, status colours, the action log and pane fault hints (the most recent work; they render in the mock, as the screenshots show).
-- **Not verified:** macOS at all; clipboard actions in the webview; forbidden, error and reconnect states (the mock cannot produce them); opening a forward in the browser from the app.
+- **Not verified:** full native macOS UI workflows, clipboard actions in the webview; forbidden, error and reconnect states (the mock cannot produce them); opening a forward in the browser from the app.
 - **Not built:** parked workspaces and `Alt+0`; `:flux` / `:flux!`; dry run and uid precondition on delete; keyboard scrolling in review; set image, rollback, drain, file transfer, Flux trace, used-by and a few other P1 items; drag to move panes.
 
 The per-wave log is in [docs/status.md](docs/status.md).
 
 ## Documentation
 
+- [Agent investigations](docs/agent-investigations.md) with MCP, shell commands and approvals
+- [Contrasting and tracing requests](docs/log-investigation.md)
+- [Log breakpoints and portable incidents](docs/incidents.md)
+- [Change impact and release readiness](docs/impact.md)
+- [Comparing deployed and local APIs](docs/duel.md)
 - [docs/requirements.md](docs/requirements.md): the product requirements
 - [docs/ux.md](docs/ux.md): flows, layout, keymap and visual spec
 - [docs/architecture.md](docs/architecture.md): process model, Rust modules, IPC

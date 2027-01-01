@@ -32,6 +32,8 @@ export function viewNamespace(v: ViewState | undefined, follow: (pane: PaneId) =
       return nsOf(v.ref);
     case "reach":
       return nsOf(v.from);
+    case "impact":
+      return v.namespace ?? nsOf(v.ref);
     case "deploys":
       return v.namespace || undefined;
     case "traffic":

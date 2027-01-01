@@ -150,6 +150,21 @@ fn autostart_once(state: &AppState, context: &str) {
 // ───────────────────────── session ─────────────────────────
 
 impl Session {
+    #[cfg(test)]
+    pub(crate) fn test_client(context: &str, client: Client) -> Self {
+        Self {
+            client,
+            context: context.into(),
+            cluster: "fixture".into(),
+            user: "test".into(),
+            server: "in-memory".into(),
+            discovery: Default::default(),
+            discovery_refresh: Default::default(),
+            access: Default::default(),
+            allocatable: Default::default(),
+        }
+    }
+
     pub async fn build(context: &str) -> Result<Self> {
         let (kubeconfig, _) = load_kubeconfig().await?;
         let ctx = kubeconfig

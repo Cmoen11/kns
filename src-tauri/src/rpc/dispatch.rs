@@ -286,6 +286,9 @@ pub async fn call(state: &AppState, conn: &Conn, sub: &Json, method: &str, p: &J
         "github_status" => ok(Ok(github::status().await)),
         "github_env_images" => ok(github::env_images(&arg::<String>(p, "repo")?, &arg::<String>(p, "imageFile")?).await),
         "github_compare" => ok(github::compare(&arg::<String>(p, "repo")?, &arg::<String>(p, "base")?, &arg::<String>(p, "head")?).await),
+        "incident_mask" => ok(incident::incident_mask(arg(p, "data")?).await),
+        "duel_save" => ok(duel::save(s, arg(p, "req")?, arg(p, "ignore")?).await),
+        "duel_get" => ok(duel::get(s, arg(p, "req")?).await),
         "traffic_sample" => ok(traffic::sample(s, &arg(p, "req")?).await),
         "route_map" => ok(crate::routes::route_map(s, &arg(p, "req")?).await),
         "data_stores" => ok(crate::datastores::data_stores(s, &arg(p, "req")?).await),
@@ -320,7 +323,7 @@ pub const METHODS: &[&str] = &[
     "field_owners", "revisions", "debug_container", "debug_copy", "toolbox_create", "debug_pods_list", "debug_pod_delete", "snippet_run", "context_pack",
     "mcp_status", "mcp_set_enabled", "mcp_set_port", "mcp_client_revoke", "mcp_policy_set", "mcp_audit_tail",
     "subscribe_ns_health", "catalog_load", "catalog_open", "github_status", "github_env_images", "github_compare",
-    "traffic_sample", "route_map", "data_stores", "update_status", "update_check",
+    "incident_mask", "duel_get", "duel_save", "traffic_sample", "route_map", "data_stores", "update_status", "update_check",
 ];
 
 #[cfg(test)]

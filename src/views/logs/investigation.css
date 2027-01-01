@@ -1,0 +1,50 @@
+.k-scrim:has(.log-investigation) { padding-block: var(--k-luft-2); }
+.k-dialog:has(.log-investigation) {
+  width: 820px; max-height: 100%; padding-block: var(--k-luft-2); gap: var(--k-luft-15);
+}
+.log-investigation {
+  display: flex; flex-direction: column; gap: var(--k-luft-15); min-width: 0;
+  color: var(--k-text-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.log-investigation h3 { color: var(--k-text-3); }
+.li-muted { color: var(--k-text-3); }
+.li-bad { color: var(--k-st-error); }
+.li-good { color: var(--k-st-ok); }
+.li-fields, .li-actions, .li-summary {
+  display: flex; flex-wrap: wrap; gap: var(--k-luft-2); align-items: center;
+}
+.li-fields { align-items: end; }
+.li-fields > .k-field, .li-fields > .li-muted { flex: 2 1 180px; }
+.li-fields > .k-field:first-child { flex: 1 1 112px; }
+.li-fields > .li-muted { align-self: center; flex-grow: 4; }
+.li-summary, .li-evidence {
+  background: var(--k-bg-input); padding: var(--k-luft-2); border-radius: var(--k-radius);
+}
+.li-summary { gap: var(--k-luft-4); }
+.li-evidence { display: flex; flex-direction: column; gap: var(--k-luft-15); }
+.li-actions .k-btn { padding-inline: var(--k-luft-2); max-width: 100%; white-space: normal; height: auto; min-height: var(--k-h-control); }
+.li-issues { color: var(--k-st-warn); max-height: calc(5 * var(--k-h-line)); overflow-y: auto; }
+.li-table { overflow: auto; }
+.li-table table { min-width: 514px; border-collapse: collapse; width: 100%; text-align: left; }
+.li-table th { background: var(--k-bg-header); font-weight: inherit; color: var(--k-text); }
+.li-table :is(td, th) { padding: var(--k-luft-15); border-bottom: var(--k-hair) solid var(--k-line); }
+.li-table table:not(.li-trace) :is(th, td):not(:first-child) { text-align: right; white-space: nowrap; }
+.li-table table:not(.li-trace) th:is(:nth-child(2), :nth-child(3)) { width: 27%; }
+.li-table :is([data-picked], [data-diff]) { background: var(--k-row-focus); box-shadow: inset var(--k-ring) 0 0 var(--k-accent); }
+.li-table td > button {
+  text-align: left; width: 100%; min-height: var(--k-h-list); padding: var(--k-luft-1);
+  border-radius: var(--k-radius); overflow-wrap: anywhere; color: var(--k-text);
+}
+.li-table td > button:hover, .li-table td > button[aria-pressed="true"] { background: var(--k-row-marked); }
+.li-bar { height: 3px; background: var(--k-line); margin-top: var(--k-luft-05); }
+.li-bar span { height: 100%; display: block; background: var(--k-text-3); }
+.li-table .li-trace { table-layout: fixed; min-width: 0; }
+.li-trace td { vertical-align: top; padding: var(--k-luft-05) var(--k-luft-1); }
+.li-step { display: flex; flex-wrap: wrap; gap: var(--k-luft-1); }
+.li-step > :last-child { margin-left: auto; }
+@media (max-height: 700px) {
+  .k-dialog:has(.log-investigation) { padding: var(--k-luft-15); gap: var(--k-luft-1); }
+  .log-investigation { gap: var(--k-luft-1); }
+  .li-fields .k-field-box { height: var(--k-h-list); }
+  .li-table :is(td, th) { padding-block: var(--k-luft-05); }
+}

@@ -148,6 +148,8 @@ registerActions({
     },
   ),
   "logs.structured": logs((f) => f.pl.session.setStructured(!f.pl.session.structured)),
+  "logs.contrast": logs((f, ctx) => showOverlay("logs.contrast", { pane: f.pane, context: focusedContext(), args: ctx.args })),
+  "logs.trace": logs((f, ctx) => showOverlay("logs.trace", { pane: f.pane, context: focusedContext(), args: ctx.args })),
   "logs.filters": logs((f) => open("palette.logFilters", LAYERS.pickerLogs, { session: f.pl.session })),
   "logs.clearFilters": logs(
     (f) => f.pl.session.setFieldFilters([]),

@@ -125,7 +125,7 @@ export type ToolId =
   // OpenSearch / Elasticsearch browser (src/search)
   | "opensearch"
   // every database and search cluster the apps use (src/datastores)
-  | "datastores";
+  | "datastores" | "contrast" | "trace" | "whatif" | "promote" | "duel" | "breakpoint" | "incident";
 
 export interface FaultsView {
   kind: "faults";
@@ -245,7 +245,22 @@ export interface HubView {
   tool?: ToolId;
 }
 
+export interface ImpactView {
+  kind: "impact";
+  mode: "whatif" | "promote";
+  ref?: ObjectRef;
+  namespace?: string;
+  system?: string;
+  app?: string;
+  source?: string;
+  target?: string;
+  change?: "delete" | "scale" | "edit";
+  replicas?: number;
+  draftPane?: PaneId;
+}
+
 export type FeatureViewState =
+  | ImpactView | { kind: "duel" } | { kind: "incident"; id?: string }
   | FaultsView | WhyView | TimelineView | DiffView | PatternsView | EnvView | DevSetsView | TextView | RelationsView | ReachView | HubView | DeploysView | TrafficView | DatabaseView | RoutesView | OpenSearchView | DataStoresView;
 
 export type ViewState = TableView | ContainersView | DocView | LogsView | ShellView | ToolView | FeatureViewState;

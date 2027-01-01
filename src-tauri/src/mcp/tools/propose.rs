@@ -10,6 +10,8 @@
 //!   kns and the frontend runs it through the gated commands.
 //! - Agent-written env specs in `envExport` and `devSetUpdate` proposals pass the same override
 //!   rule as agent saves (`devset::agent_override_ok`), and never carry secret-key inclusion.
+use rmcp::schemars;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
@@ -40,6 +42,43 @@ use crate::{
 
 type R = Result<Reply, McpError>;
 
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProposeDuelParams {
+    /// Running kns forward id in this context from list_forwards.
+    pub forward_id: String,
+    /// Port of the developer's local HTTP app on 127.0.0.1 (1024–65535). Never a kns forward.
+    pub local_port: u16,
+    /// GET path such as /api/orders/123. No query, host, URL encoding or credentials.
+    pub path: String,
+    /// Kubernetes context, defaulting to the one open in kns.
+    #[serde(default)]
+    pub context: Option<String>,
+    /// Why this GET is safe and what you plan to compare.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProposeBreakpointParams {
+    /// Namespaced workload, Pod or Service whose new logs to watch.
+    #[serde(rename = "ref")]
+    pub obj: crate::mcp::describe::RefArg,
+    /// Non-sensitive log field, for example status or level.
+    pub field: String,
+    /// Exact literal to match after masking. No regex or executable expression.
+    pub value: String,
+    /// Seconds to wait after approval, from 1 to 120. Default 60.
+    #[serde(default)]
+    pub timeout_seconds: Option<u32>,
+    /// Why the human should approve this watch.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 /// The tools this module serves.
 pub const NAMES: &[&str] = &[
     "show_in_kns",
@@ -49,6 +88,8 @@ pub const NAMES: &[&str] = &[
     "stop_dev_set",
     "propose_dev_set_up",
     "propose_forward",
+    "propose_duel",
+    "propose_breakpoint",
     "propose_env_export",
     "propose_scale",
     "propose_restart",
@@ -75,6 +116,8 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
         "stop_dev_set" => stop(state, client, parse(args)?, r).await,
         "propose_dev_set_up" => propose_up(state, client, parse(args)?, r).await,
         "propose_forward" => propose_forward(state, client, parse(args)?, r).await,
+        "propose_duel" => propose_duel(state, client, parse(args)?, r).await,
+        "propose_breakpoint" => propose_breakpoint(state, client, parse(args)?, r).await,
         "propose_env_export" => propose_env_export(state, client, parse(args)?, r).await,
         "propose_scale" => propose_scale(state, client, parse(args)?, r).await,
         "propose_restart" => propose_restart(state, client, parse(args)?, r).await,
@@ -85,7 +128,7 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
             let p: ProposalParams = parse(args)?;
             own_proposal(state, client, &p.id)?;
             let done = proposals::cancel(state, &p.id, client).map_err(|e| from_backend(e, r))?;
-            Ok(proposal_reply(done))
+            Ok(proposal_reply(done, r))
         }
         other => Err(McpError::new("Invalid", format!("unknown tool \"{}\"", clean_untrusted(other, 80)))),
     }
@@ -668,6 +711,32 @@ async fn propose_up(state: &AppState, client: &str, p: ProposeDevSetUpParams, r:
     }
     let payload = ProposalPayload::DevSetUp { dev_set: set.id.clone(), hash: set.hash.clone(), export_env: p.export_env.map(|e| ExportEnv { format: format_in(e.format) }) };
     create(state, client, &set.context, payload, p.reason.as_deref(), r)
+}
+
+async fn propose_duel(state: &AppState, client: &str, p: ProposeDuelParams, r: &mut Redactor) -> R {
+    let cx = access(state, p.context.as_deref(), Need::Propose)?;
+    let f = crate::forward::get(state, &p.forward_id)
+        .filter(|f| f.context == cx.context && cx.scope.allows(Some(f.target.namespace())))
+        .ok_or_else(|| super::not_visible("forward", &p.forward_id, "see list_forwards"))?;
+    let payload = ProposalPayload::Duel {
+        context: cx.context.clone(), forward_id: f.id, target: f.target.clone(),
+        remote_port: f.remote_port, local_port: p.local_port, path: p.path,
+    };
+    crate::duel::validate_agent(&payload, &crate::forward::snapshots(state)).map_err(|e| from_backend(e, r))?;
+    can(state, &cx.context, "create", Gvr::new("", "v1", "pods"), Some("portforward"), Some(f.target.namespace())).await?;
+    create(state, client, &cx.context, payload, p.reason.as_deref(), r)
+}
+
+async fn propose_breakpoint(state: &AppState, client: &str, p: ProposeBreakpointParams, r: &mut Redactor) -> R {
+    let timeout_seconds = p.timeout_seconds.unwrap_or(60);
+    proposals::checks::validate_filter(&p.field, &p.value, timeout_seconds).map_err(|e| from_backend(e, r))?;
+    let (cx, obj, _) = target_for(state, &p.obj, Need::Propose, r).await?;
+    check_name("name", &obj.name)?;
+    check_name("namespace", obj.ns().unwrap_or_default())?;
+    proposals::checks::validate_ref(&obj).map_err(|e| from_backend(e, r))?;
+    can(state, &cx.context, "get", Gvr::new("", "v1", "pods"), Some("log"), obj.ns()).await?;
+    let payload = ProposalPayload::Breakpoint { obj_ref: obj, field: p.field, value: p.value, timeout_seconds };
+    create(state, client, &cx.context, payload, p.reason.as_deref(), r)
 }
 
 async fn propose_forward(state: &AppState, client: &str, p: ProposeForwardParams, r: &mut Redactor) -> R {

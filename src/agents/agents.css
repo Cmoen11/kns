@@ -1,3 +1,4 @@
 /* agents feature: dialog notes (tokens only, docs/frontend.md §5) */
 .agents-note { margin: 0; color: var(--k-text-muted); }
 .agents-note[data-kind="warn"] { color: var(--k-text); }
+.k-dialog-body > .k-untrusted-wrap { overflow-wrap: anywhere; }

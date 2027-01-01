@@ -36,6 +36,11 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
         "get_object" => get_object(state, parse(args)?, r).await,
         "describe_object" => describe_object(state, parse(args)?, r).await,
         "list_events" => list_events(state, parse(args)?, r).await,
+        "contrast_logs" => super::investigation::contrast(state, parse(args)?, r).await,
+        "trace_request" => super::investigation::trace(state, parse(args)?, r).await,
+        "preview_impact" => super::impact::whatif(state, parse(args)?, r).await,
+        "check_promotion" => super::impact::promote(state, parse(args)?, r).await,
+        "capture_incident" => super::incident::capture(state, parse(args)?, r).await,
         "get_logs" => get_logs(state, parse(args)?, r).await,
         "explain_why" => explain_why(state, parse(args)?, r).await,
         "get_timeline" => {
@@ -62,9 +67,9 @@ pub async fn run(state: &AppState, client: &str, name: &str, args: &Json, r: &mu
         "list_dev_sets" => list_dev_sets(state, client, parse(args)?, r).await,
         "get_proposal" => {
             let p: ProposalParams = parse(args)?;
-            own_proposal(state, client, &p.id).map(proposal_reply)
+            own_proposal(state, client, &p.id).map(|p| proposal_reply(p, r))
         }
-        "wait_proposal" => wait_proposal(state, client, parse(args)?).await,
+        "wait_proposal" => wait_proposal(state, client, parse(args)?, r).await,
         "make_pack" => {
             let p: crate::mcp::describe::MakePackParams = parse(args)?;
             if p.refs.is_empty() || p.refs.len() > 10 {
@@ -471,17 +476,23 @@ async fn list_dev_sets(state: &AppState, client: &str, p: ListDevSetsParams, r: 
 /// One of the client's own proposals; another client's is "not found" (ids are sequential).
 pub(super) fn own_proposal(state: &AppState, client: &str, id: &str) -> Result<crate::ipc::Proposal, McpError> {
     match crate::proposals::get(state, id) {
-        Ok(p) if p.client == client => Ok(p),
+        Ok(p) if p.client == client && crate::proposals::checks::visible(state, &p) => Ok(p),
         _ => Err(McpError::new("NotFound", format!("you have no proposal \"{}\"", crate::redact::clean_untrusted(id, 40)))),
     }
 }
 
-pub(super) fn proposal_reply(p: crate::ipc::Proposal) -> Reply {
+pub(super) fn proposal_reply(p: crate::ipc::Proposal, r: &mut Redactor) -> Reply {
+    let check = matches!(p.payload, crate::ipc::ProposalPayload::Duel { .. } | crate::ipc::ProposalPayload::Breakpoint { .. });
     let v = serde_json::to_value(p).unwrap_or(Value::Null);
-    Reply::new(json!({ "proposal": v }), &["proposal.reason", "proposal.result.error.message", "proposal.result.message"])
+    let mut reply = Reply::new(json!({ "proposal": v }), &["proposal.reason", "proposal.result.error.message", "proposal.result.message"]);
+    if check {
+        reply.untrusted.extend(["proposal.payload", "proposal.result.data.duel", "proposal.result.data.breakpoint"]);
+        scrub(r, &mut reply.data);
+    }
+    reply
 }
 
-async fn wait_proposal(state: &AppState, client: &str, p: WaitProposalParams) -> R {
+async fn wait_proposal(state: &AppState, client: &str, p: WaitProposalParams, r: &mut Redactor) -> R {
     let timeout = Duration::from_secs(u64::from(p.timeout_seconds.unwrap_or(50).clamp(1, 60)));
     let first = own_proposal(state, client, &p.id)?;
     let start = first.state;
@@ -492,7 +503,7 @@ async fn wait_proposal(state: &AppState, client: &str, p: WaitProposalParams) ->
         tokio::time::sleep(Duration::from_millis(400)).await;
         now = own_proposal(state, client, &p.id)?;
     }
-    let mut reply = proposal_reply(now.clone());
+    let mut reply = proposal_reply(now.clone(), r);
     if matches!(now.state, ProposalState::Pending | ProposalState::Reviewing) {
         reply.data["hint"] = json!("the human has not decided yet: call wait_proposal again");
     }

@@ -356,6 +356,35 @@ export const payloads = [
       "namespace": "default"
     },
     "yaml": "apiVersion: v1\nkind: ConfigMap\n"
+  },
+  {
+    "context": "default",
+    "forwardId": "f1",
+    "kind": "duel",
+    "localPort": 8080,
+    "path": "/health",
+    "remotePort": 9094,
+    "target": {
+      "kind": "service",
+      "name": "kafka",
+      "namespace": "kafka"
+    }
+  },
+  {
+    "field": "status",
+    "kind": "breakpoint",
+    "ref": {
+      "context": "default",
+      "gvr": {
+        "group": "apps",
+        "resource": "deployments",
+        "version": "v1"
+      },
+      "name": "web",
+      "namespace": "default"
+    },
+    "timeoutSeconds": 60,
+    "value": "500"
   }
 ] satisfies T.ProposalPayload[];
 

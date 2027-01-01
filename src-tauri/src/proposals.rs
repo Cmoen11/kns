@@ -30,6 +30,8 @@ use crate::{
     state::{AppState, lock},
 };
 
+pub(crate) mod checks;
+
 pub const PENDING_TTL: Duration = Duration::from_secs(10 * 60);
 pub const REVIEW_CAP: Duration = Duration::from_secs(30 * 60);
 /// A proposal the human unclaims keeps at least this long before it can expire.
@@ -90,6 +92,8 @@ pub fn steps(payload: &ProposalPayload) -> Vec<&'static str> {
         ProposalPayload::DevSetUp { export_env: Some(_), .. } => vec!["up", "export"],
         ProposalPayload::DevSetUp { .. } => vec!["up"],
         ProposalPayload::Forward { .. } => vec!["forward"],
+        ProposalPayload::Duel { .. } => vec!["duel"],
+        ProposalPayload::Breakpoint { .. } => vec!["breakpoint"],
         ProposalPayload::EnvExport { .. } => vec!["export"],
         ProposalPayload::DevSetDelete { .. } => vec!["delete"],
         ProposalPayload::DevSetUpdate { .. } => vec!["update"],
@@ -106,6 +110,8 @@ pub fn kind(payload: &ProposalPayload) -> &'static str {
     match payload {
         ProposalPayload::DevSetUp { .. } => "devSetUp",
         ProposalPayload::Forward { .. } => "forward",
+        ProposalPayload::Duel { .. } => "duel",
+        ProposalPayload::Breakpoint { .. } => "breakpoint",
         ProposalPayload::EnvExport { .. } => "envExport",
         ProposalPayload::DevSetDelete { .. } => "devSetDelete",
         ProposalPayload::DevSetUpdate { .. } => "devSetUpdate",
@@ -120,9 +126,9 @@ pub fn kind(payload: &ProposalPayload) -> &'static str {
 /// Well-known default ports of data services (§5.5): forwarding them in a protected context is tier 2.
 pub const WELL_KNOWN_PORTS: &[u16] = &[5432, 3306, 6379, 9092, 27017, 5672, 11211];
 
-/// Kinds that are tier 2 by themselves: `apply` of RBAC / Secret / ServiceAccount objects (§5.3).
+/// Tier 2 includes a GET to a local app as well as sensitive apply operations.
 pub fn tier2_kind(payload: &ProposalPayload) -> bool {
-    matches!(payload, ProposalPayload::Apply { parsed, .. }
+    matches!(payload, ProposalPayload::Duel { .. }) || matches!(payload, ProposalPayload::Apply { parsed, .. }
         if matches!(parsed.gvr.resource.as_str(), "roles" | "rolebindings" | "secrets" | "serviceaccounts"))
 }
 
@@ -165,8 +171,9 @@ fn denied(message: impl Into<String>) -> BackendError {
 /// The context a payload acts on, when it names one (dev-set kinds take the set's context).
 pub fn payload_context(payload: &ProposalPayload) -> Option<&str> {
     match payload {
-        ProposalPayload::Forward { context, .. } | ProposalPayload::Apply { context, .. } => Some(context),
+        ProposalPayload::Forward { context, .. } | ProposalPayload::Duel { context, .. } | ProposalPayload::Apply { context, .. } => Some(context),
         ProposalPayload::Scale { obj_ref, .. }
+        | ProposalPayload::Breakpoint { obj_ref, .. }
         | ProposalPayload::Restart { obj_ref }
         | ProposalPayload::Delete { obj_ref }
         | ProposalPayload::Reconcile { obj_ref, .. } => Some(&obj_ref.context),
@@ -181,6 +188,8 @@ const OPEN: [ProposalState; 2] = [ProposalState::Pending, ProposalState::Reviewi
 
 struct Entry {
     proposal: Proposal,
+    /// Bind an agent check to one credential, never sent to the webview or MCP.
+    check_owner: Option<String>,
     created_ms: i64,
     expires_ms: i64,
     steps: Vec<&'static str>,
@@ -298,7 +307,7 @@ impl Store {
             result: None,
             resolved_at: None,
         };
-        self.entries.push_back(Entry { proposal: proposal.clone(), created_ms: now, expires_ms, steps, choices: None, done: Vec::new(), in_flight: None, progress_ms: now });
+        self.entries.push_back(Entry { proposal: proposal.clone(), check_owner: None, created_ms: now, expires_ms, steps, choices: None, done: Vec::new(), in_flight: None, progress_ms: now });
         self.trim();
         Ok(proposal)
     }
@@ -565,7 +574,17 @@ fn policy(state: &AppState, context: &str) -> Option<McpPolicy> {
 
 /// Creates a proposal for `client` (H2's propose tools) and asks for the human's attention.
 pub fn create(state: &AppState, client: &str, context: &str, payload: ProposalPayload, reason: Option<&str>) -> Result<Proposal> {
-    let p = with_store(state, |s| s.create(client, context, payload, reason, now_ms()))?;
+    let owner = if matches!(payload, ProposalPayload::Duel { .. } | ProposalPayload::Breakpoint { .. }) {
+        Some(checks::credential(state, client).ok_or_else(|| denied("The requesting client is no longer registered."))?)
+    } else {
+        None
+    };
+    let p = with_store(state, |s| -> Result<Proposal> {
+        let now = now_ms();
+        let p = s.create(client, context, payload, reason, now)?;
+        s.entry(&p.id, now)?.check_owner = owner;
+        Ok(p)
+    })?;
     changed(state);
     crate::notify::attention_for_proposal(state, &p);
     Ok(p)
@@ -598,7 +617,15 @@ pub async fn approve(state: &AppState, id: &str, choices: ApprovalChoices) -> Re
     let check = approve_check(state, &p).await?;
     let p = with_store(state, |s| s.approve(id, choices, &check, now_ms()));
     changed(state);
-    audited(state, p)
+    let approved = audited(state, p)?;
+    // Run these one-shot checks from the immutable ticket only. There is no webview
+    // command that accepts replacement arguments, response bodies or a fabricated hit.
+    if matches!(approved.payload, ProposalPayload::Duel { .. } | ProposalPayload::Breakpoint { .. }) {
+        let ticket = gate(state, id, kind(&approved.payload))?;
+        let outcome = checks::execute(state, &ticket).await;
+        return finish_step(state, &ticket, outcome);
+    }
+    Ok(approved)
 }
 
 pub fn resolve(state: &AppState, id: &str, resolution: ProposalResolution) -> Result<Proposal> {

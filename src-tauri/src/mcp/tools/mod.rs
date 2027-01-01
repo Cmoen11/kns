@@ -5,6 +5,9 @@
 //! Every successful result is a JSON object (`structuredContent`, and the same JSON as the text
 //! block) carrying `untrusted` (the fields holding cluster text) and `redactions`
 //! (`{count, byRule}`). Errors are tool errors (`isError: true`) with `{error: {code, message, hint}}`.
+pub(crate) mod impact;
+pub(crate) mod incident;
+pub(crate) mod investigation;
 pub mod propose;
 pub mod read;
 pub mod shape;

@@ -159,6 +159,12 @@ async function decide(p: Proposal, d: Decision, props: Omit<ReviewProps, "onDeci
     void refreshProposals();
     return;
   }
+  // Rust executes these directly from the approved ticket. The normal proposal event
+  // announces completion even if this view closed while a log watch was running.
+  if (approved.payload.kind === "duel" || approved.payload.kind === "breakpoint") {
+    void refreshProposals();
+    return;
+  }
   quietOutcome(p.id);
   const end = await execute(approved, props);
   void refreshProposals();

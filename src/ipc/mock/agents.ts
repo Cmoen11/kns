@@ -34,6 +34,7 @@ const PENDING_MS = 10 * 60_000;
 const REVIEW_CAP_MS = 30 * 60_000;
 
 const proposals = new Map<string, Proposal>();
+const checkOwners = new Map<string, string>();
 const policies = new Map<string, { policy: McpPolicy; namespaces?: string[] }>();
 const clients = new Map<string, { createdAt: string; lastUsedAt?: string; calls: number; bytes?: number; redactions?: number }>();
 const audit: AuditRow[] = [];
@@ -63,15 +64,17 @@ function expectedTyped(p: Proposal, choices: ApprovalChoices): string | null {
     if (p.payload.kind === "envExport") return p.payload.spec.workload.name;
     if (p.payload.kind === "devSetUp") return mockDevSet(p.payload.devSet)?.env?.workload.name ?? p.context;
   }
-  const tier2 = p.payload.kind === "apply" && ["roles", "rolebindings", "secrets", "serviceaccounts"].includes(p.payload.parsed.gvr.resource);
+  const tier2 = p.payload.kind === "duel" || (p.payload.kind === "apply" && ["roles", "rolebindings", "secrets", "serviceaccounts"].includes(p.payload.parsed.gvr.resource));
   return flags.protected || tier2 ? p.context : null;
 }
 
 function contextOf(payload: ProposalPayload, fallback: string): string {
   switch (payload.kind) {
+    case "duel":
     case "forward":
     case "apply":
       return payload.context;
+    case "breakpoint":
     case "scale":
     case "restart":
     case "delete":
@@ -104,6 +107,7 @@ export function mockPropose(client: string, payload: ProposalPayload, reason?: s
     payload,
   };
   proposals.set(p.id, p);
+  if (payload.kind === "duel" || payload.kind === "breakpoint") checkOwners.set(p.id, client);
   const known = clients.get(client) ?? { createdAt: nowIso(), calls: 0 };
   clients.set(client, { ...known, lastUsedAt: nowIso(), calls: known.calls + 1 });
   audit.push({ ts: nowIso(), client, tool: `propose_${payload.kind}`, resultBytes: 64, redactions: 0, outcome: "ok", proposalId: p.id, ms: 3 });
@@ -127,6 +131,11 @@ const MOCK_TOOLS: McpStatus["tools"] = [
   ["describe_object", "Describe object", "A kubectl-describe-like summary of one object: metadata, status, conditions, containers and recent events."],
   ["list_events", "List events", "Kubernetes events of one object (`ref`) or of a namespace, newest first."],
   ["get_logs", "Get logs", "Log lines of a pod's container (or of the first pod behind a workload or Service)."],
+  ["contrast_logs", "Contrast logs", "Compare failing HTTP requests with successful ones across recent logs of named objects."],
+  ["trace_request", "Trace a request", "Follow a correlation ID through the named objects and optionally compare another ID."],
+  ["preview_impact", "Preview impact", "Preview likely effects of deleting an object or scaling a workload."],
+  ["check_promotion", "Check promotion", "Compare the same Deployment in two allowed contexts before a promotion."],
+  ["capture_incident", "Capture incident", "Build a redacted .kns incident from the timeline, diagnosis and logs of up to four named objects."],
   ["explain_why", "Explain why", "Why an object is broken or not ready: deterministic findings with verbatim evidence (status, events, log lines)."],
   ["get_timeline", "Timeline", "What happened to an object, in order: events, restarts, rollouts and state changes in the last `sinceMinutes`."],
   ["get_service_info", "Service info", "A Service's ports, ready endpoints, backing workload and detected kind (HTTP, Postgres, Kafka listeners …)."],
@@ -280,6 +289,28 @@ export const agentsMock: AgentsBackend = {
     if (mockEffectivePolicy(p.context) !== "propose") return reject("PolicyDenied", `the agent policy for ${p.context} is not "propose"`);
     const typed = expectedTyped(p, choices);
     if (typed !== null && choices.typed !== typed) return reject("NeedsApproval", `type "${typed}" to approve`);
+    const pl = p.payload;
+    if (pl.kind === "duel" || pl.kind === "breakpoint") {
+      if (!visibleCheck(p)) return reject("PolicyDenied", "This check is no longer allowed.");
+      if (pl.kind === "duel") {
+        const f = mockForwards.get(pl.forwardId);
+        if (!f || f.status !== "active" || f.context !== pl.context || f.remotePort !== pl.remotePort ||
+            JSON.stringify(f.target) !== JSON.stringify(pl.target) || isForwardPort(pl.localPort)) {
+          return reject("Invalid", "The approved forward or local endpoint changed.");
+        }
+      }
+      // Demo values only. The mock never opens a socket or starts a log reader.
+      const data = pl.kind === "duel" ? {
+        duel: { cluster: { status: 200, bytes: 142, elapsedMs: 29, redactions: 1 }, local: { status: 200, bytes: 143, elapsedMs: 4, redactions: 1 },
+          comparable: true, equalAfterMasking: false, changedPaths: ["$.total"], truncated: false },
+      } : {
+        breakpoint: { matched: true, timedOut: false, observed: 3, streams: 1, truncated: false, redactions: 1,
+          hit: { ts: nowIso(), pod: `${pl.ref.name}-demo`, container: "app", level: "error", message: "Demo breakpoint matched" }, before: [] },
+      };
+      Object.assign(p, { state: "approved", resolvedAt: nowIso(), result: { data } });
+      changed();
+      return delay({ ...p });
+    }
     // the gated commands of the other mocks read the choices from here (like Rust's ticket)
     return import("../mock").then((m) => {
       installMockGate(m.mockBackend);
@@ -336,6 +367,7 @@ export const agentsMock: AgentsBackend = {
   mcpClientAdd: (name) => {
     if (!/^[A-Za-z0-9._-]{1,40}$/.test(name)) return reject("Invalid", `invalid client name "${cleanUntrusted(name, 60)}": use 1-40 of A-Z a-z 0-9 . _ -`);
     const rekeyed = clients.has(name);
+    if (rekeyed) forgetChecks(name);
     clients.set(name, { createdAt: nowIso(), calls: 0 });
     auditEvent(name, rekeyed ? "token replaced" : "token added");
     emitStatus();
@@ -344,6 +376,7 @@ export const agentsMock: AgentsBackend = {
   mcpSkillInstall: (token) => {
     if (token) {
       const rekeyed = clients.has("kns-cli");
+      if (rekeyed) forgetChecks("kns-cli");
       clients.set("kns-cli", { createdAt: nowIso(), calls: 0 });
       auditEvent("kns-cli", rekeyed ? "token replaced" : "token added");
       auditEvent("kns-cli", "cli token written");
@@ -355,6 +388,7 @@ export const agentsMock: AgentsBackend = {
   mcpClientRevoke: (name) => {
     if (!clients.has(name)) return reject("NotFound", `no MCP client named "${name}"`, 404);
     clients.delete(name);
+    forgetChecks(name);
     auditEvent(name, "token revoked");
     for (const p of proposals.values()) {
       if (p.client === name && (p.state === "pending" || p.state === "reviewing")) {
@@ -578,6 +612,8 @@ const H2_TOOLS: McpStatus["tools"] = [
   ["stop_dev_set", "Stop dev set", "Stops the forwards of a dev set that your approved proposal started."],
   ["propose_dev_set_up", "Propose dev set up", "Asks the human to start a saved dev set, optionally writing its env to a file, all in one approval."],
   ["propose_forward", "Propose forward", 'Asks the human to start one port-forward to 127.0.0.1 ("talk to X").'],
+  ["propose_duel", "Propose HTTP comparison", "Asks the human to compare an active forward with a local HTTP app using one GET per endpoint."],
+  ["propose_breakpoint", "Propose log breakpoint", "Asks the human to watch new logs for one exact field match and share a short masked window."],
   ["propose_env_export", "Propose env export", "Asks the human to write a workload's environment to a file they pick in a save dialog, without starting forwards."],
   ["propose_scale", "Propose scale", "Asks the human to scale a Deployment, StatefulSet or ReplicaSet to `replicas`."],
   ["propose_restart", "Propose restart", "Asks the human to roll out a restart of a Deployment, StatefulSet or DaemonSet."],
@@ -635,6 +671,19 @@ function scopeOk(ctx: string, namespaces: readonly (string | undefined)[]): McpE
   const bad = namespaces.find((n) => !n || !ns.includes(n));
   return bad === undefined && !namespaces.some((n) => !n) ? null : { code: "PolicyDenied", message: `namespace ${bad ?? "(cluster)"} is outside this context's allowlist`, hint: `allowed: ${ns.join(", ")}` };
 }
+
+function forgetChecks(client: string) {
+  for (const [id, owner] of checkOwners) if (owner === client) checkOwners.delete(id);
+}
+
+function visibleCheck(p: Proposal): boolean {
+  const pl = p.payload;
+  if (pl.kind !== "duel" && pl.kind !== "breakpoint") return true;
+  return checkOwners.get(p.id) === p.client && !access(p.context, "read") &&
+    !scopeOk(p.context, [pl.kind === "duel" ? pl.target.namespace : pl.ref.namespace]);
+}
+
+const isForwardPort = (port: number) => [...mockForwards.values()].some((f) => f.address === "127.0.0.1" && f.localPort === port);
 
 function setArgOut(set: DevSet): Args {
   return {
@@ -725,6 +774,32 @@ const FINAL = ["approved", "rejected", "expired", "failed", "cancelled"];
 async function runToolAsync(client: string, tool: string, args: Args): Promise<MockCallResult> {
   const cur = uiState.context;
   switch (tool) {
+    case "contrast_logs":
+    case "trace_request":
+    case "capture_incident": {
+      const max = tool === "capture_incident" ? 4 : 8;
+      if (!Array.isArray(args.refs) || !args.refs.length || args.refs.length > max) {
+        return failWith({ code: "Invalid", message: `pass 1–${max} refs` });
+      }
+      const refs: ObjRef[] = [];
+      for (const item of args.refs) {
+        const ref = refIn(item, cur);
+        if (isErr(ref)) return failWith(ref);
+        if (!ref.namespace || !/^[a-z0-9.-]{1,253}$/.test(ref.name) || !/^[a-z0-9-]{1,63}$/.test(ref.namespace) ||
+            (refs.length && ref.context !== refs[0].context) || (tool !== "capture_incident" && ref.gvr.resource === "kustomizations")) {
+          return failWith({ code: "Invalid", message: "pass named, namespaced targets in one context" });
+        }
+        refs.push(ref);
+      }
+      const context = refs[0].context;
+      const check = () => access(context, "read") ?? scopeOk(context, refs.map((r) => r.namespace));
+      const denied = check();
+      if (denied) return failWith(denied);
+      const { demoInvestigation } = await import("./investigation");
+      const result = await demoInvestigation(tool, args, refs);
+      const changed = check();
+      return changed ? failWith(changed) : result;
+    }
     case "get_workload_dependencies": {
       const ref = refIn(args.ref, cur);
       if (isErr(ref)) return failWith(ref);
@@ -733,6 +808,28 @@ async function runToolAsync(client: string, tool: string, args: Args): Promise<M
       const report = await devMock.envResolve(ref, str(args.container));
       const rows = report.rows.map((r) => (r.source === "secret" || r.masked ? { key: r.key, source: r.source, from: r.from, masked: true, hits: r.hits } : r));
       return { ok: true, data: { container: report.container, rows, deps: report.deps, warnings: report.warnings, overrides: report.overrides } as unknown as Json };
+    }
+    case "preview_impact":
+    case "check_promotion": {
+      const ref = refIn(args.ref, cur);
+      if (isErr(ref)) return failWith(ref);
+      const promote = tool === "check_promotion";
+      const target = promote ? str(args.targetContext) : undefined;
+      const allowed = promote ? ["ref", "targetContext"] : ["ref", "replicas"];
+      if (Object.keys(args).some((k) => !allowed.includes(k)) || !ref.namespace || !/^[a-z0-9.-]+$/.test(ref.name)) {
+        return failWith({ code: "Invalid", message: "Give a namespaced object and only the supported preview arguments." });
+      }
+      if (promote && (!target || target === ref.context || ref.gvr.resource !== "deployments")) {
+        return failWith({ code: "Invalid", message: "Choose a Deployment and a different targetContext." });
+      }
+      const gate = () => access(ref.context, "read") ?? scopeOk(ref.context, [ref.namespace]) ??
+        (target ? access(target, "read") ?? scopeOk(target, [ref.namespace]) : null);
+      const denied = gate();
+      if (denied) return failWith(denied);
+      const { simulateImpact } = await import("./impact-agents");
+      const result = await simulateImpact(ref, target, args.replicas);
+      const changed = gate();
+      return changed ? failWith(changed) : result;
     }
     case "list_dev_sets": {
       const sets = (await devMock.devSetsList(str(args.context))).filter((s) => !access(s.context, "read"));
@@ -844,6 +941,42 @@ async function runToolAsync(client: string, tool: string, args: Args): Promise<M
       if (ee && !set.env) return failWith({ code: "Invalid", message: `dev set ${set.name} has no env to export` });
       return propose(client, set.context, { kind: "devSetUp", devSet: set.id, hash: set.hash, ...(ee ? { exportEnv: { format: ee.format ?? "dotenv" } } : {}) }, args.reason);
     }
+    case "list_forwards": {
+      const forwards = [...mockForwards.values()].filter((f) => !access(f.context, "read") && !scopeOk(f.context, [f.target.namespace]));
+      return { ok: true, data: { forwards, untrusted: ["forwards.label"] } as unknown as Json };
+    }
+    case "propose_duel": {
+      const ctx = str(args.context) ?? cur;
+      const d = access(ctx, "propose");
+      if (d) return failWith(d);
+      const f = mockForwards.get(String(args.forwardId ?? ""));
+      if (!f || f.context !== ctx || scopeOk(f.context, [f.target.namespace])) return failWith({ code: "NotFound", message: "No such forward" });
+      const port = args.localPort;
+      const path = str(args.path);
+      if (Object.keys(args).some((k) => !["context", "forwardId", "localPort", "path", "reason"].includes(k)) ||
+          f.status !== "active" || typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65535 || isForwardPort(port) ||
+          !path || !/^\/(?!\/)[A-Za-z0-9/._-]{0,255}$/.test(path) || path.split("/").some((s) => s === "." || s === "..")) {
+        return failWith({ code: "Invalid", message: "Choose an active forward, local app port and a GET path without a host or query." });
+      }
+      return propose(client, f.context, { kind: "duel", context: f.context, forwardId: f.id, target: f.target, remotePort: f.remotePort, localPort: port, path }, args.reason);
+    }
+    case "propose_breakpoint": {
+      const ref = refIn(args.ref, cur);
+      if (isErr(ref)) return failWith(ref);
+      const d = access(ref.context, "propose") ?? scopeOk(ref.context, [ref.namespace]);
+      if (d) return failWith(d);
+      const field = str(args.field);
+      const value = str(args.value);
+      const timeoutSeconds = args.timeoutSeconds ?? 60;
+      if (Object.keys(args).some((k) => !["ref", "field", "value", "reason", "timeoutSeconds"].includes(k)) ||
+          !ref.namespace || !["", "apps", "batch"].includes(ref.gvr.group) || !field || !/^[A-Za-z0-9._-]{1,64}$/.test(field) ||
+          /token|password|authorization|key|cookie|secret|auth|signature/i.test(field) ||
+          !value || value.length > 128 || value.trim() !== value || cleanUntrusted(value, 128) !== value || value.includes("\n") ||
+          typeof timeoutSeconds !== "number" || !Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 120) {
+        return failWith({ code: "Invalid", message: "Choose a namespaced workload, non-sensitive field, literal and timeout from 1 to 120." });
+      }
+      return propose(client, ref.context, { kind: "breakpoint", ref, field, value, timeoutSeconds }, args.reason);
+    }
     case "propose_forward": {
       const ctx = str(args.context) ?? cur;
       const d = access(ctx, "propose");
@@ -912,7 +1045,7 @@ async function runToolAsync(client: string, tool: string, args: Args): Promise<M
     case "cancel_proposal": {
       const id = String(args.id ?? "");
       let p = proposals.get(id);
-      if (!p || p.client !== client) return failWith({ code: "NotFound", message: `you have no proposal "${cleanUntrusted(id, 40)}"` });
+      if (!p || p.client !== client || !visibleCheck(p)) return failWith({ code: "NotFound", message: `you have no proposal "${cleanUntrusted(id, 40)}"` });
       if (tool === "cancel_proposal") {
         if (p.state !== "pending") return failWith({ code: "Conflict", message: `proposal ${id} is ${p.state}, not pending` });
         Object.assign(p, { state: "cancelled", resolvedAt: nowIso(), result: { message: "withdrawn by the agent" } });
@@ -928,7 +1061,9 @@ async function runToolAsync(client: string, tool: string, args: Args): Promise<M
           p = proposals.get(id);
         }
       }
-      const out: Args = { proposal: { ...p! } };
+      if (!p || p.client !== client || !visibleCheck(p)) return failWith({ code: "NotFound", message: "No such proposal" });
+      const out: Args = { proposal: { ...p } };
+      if (p.payload.kind === "duel" || p.payload.kind === "breakpoint") out.untrusted = ["proposal.payload", "proposal.reason", "proposal.result.data.duel", "proposal.result.data.breakpoint"];
       if (p && (p.state === "pending" || p.state === "reviewing")) out.hint = "the human has not decided yet: call wait_proposal again";
       return { ok: true, data: out as Json };
     }
@@ -945,7 +1080,8 @@ export async function mockMcpCallAsync(client: string, tool: string, args: Args 
   const started = Date.now();
   const res = await runToolAsync(client, tool, args);
   const bytes = JSON.stringify(res).length;
-  const k = clients.get(client) ?? known;
+  const k = clients.get(client);
+  if (!k) return { ok: false, error: { code: "Unauthorized", message: "HTTP 401: unknown or revoked token" } };
   clients.set(client, { ...k, lastUsedAt: nowIso(), calls: k.calls + 1, bytes: (k.bytes ?? k.calls * 512) + bytes });
   const outcome = res.ok ? "ok" : ["PolicyDenied", "NotConnected"].includes(res.error.code) ? "denied" : "error";
   const pid = res.ok && tool.startsWith("propose") ? (res.data as { proposal?: { id?: string } } | null)?.proposal?.id : undefined;

@@ -15,9 +15,12 @@ import { diffMock } from "./mock/diff";
 import { eventsMock } from "./mock/events";
 import { fwdMock, mockExtraObjects, mockRollout } from "./mock/fwd";
 import { githubMock } from "./mock/github";
+import { shopDeployment, shopRow } from "./mock/impact";
 import { logsMock } from "./mock/logs";
 import { packMock } from "./mock/pack";
 import { trafficMock } from "./mock/traffic";
+import { duelMock } from "./mock/duel";
+import { incidentMock } from "./mock/incident";
 import { routesMock } from "./mock/routes";
 import { datastoresMock } from "./mock/datastores";
 import { updateMock } from "./mock/update";
@@ -272,7 +275,7 @@ function rowsFor(q: TableQuery): Row[] {
     // named objects the feature mocks describe in detail (svc/kafka, deploy/orders, ...)
     for (const x of mockExtraObjects(q.gvr.resource)) {
       const row = makeRow(q.gvr.resource, x.namespace, 0);
-      all.push({ ...row, uid: `${q.gvr.resource}-${x.namespace}-${x.name}`, name: x.name, labels: { app: x.name, ...x.labels }, cells: [x.name, ...(x.cells ?? row.cells.slice(1))] });
+      all.push(shopRow(q, { ...row, uid: `${q.gvr.resource}-${x.namespace}-${x.name}`, name: x.name, labels: { app: x.name, ...x.labels }, cells: [x.name, ...(x.cells ?? row.cells.slice(1))] }));
     }
     tables.set(key, all);
   }
@@ -453,6 +456,8 @@ export const mockBackend: Backend = {
     const owners = (row?.owners ?? []).map((o) => ({ apiVersion: o.apiVersion, kind: o.kind, name: o.name, uid: o.uid, controller: true }));
     if (ref.gvr.group === "argoproj.io" && ref.gvr.resource === "applications") return delay(mockApplication(ref, row?.created ?? ago(86_400_000)));
     const tracking = trackingAnnotation(ref);
+    const deployment = shopDeployment(ref, row, tracking);
+    if (deployment) return delay(deployment);
     return delay({
       apiVersion: ref.gvr.group ? `${ref.gvr.group}/${ref.gvr.version}` : ref.gvr.version,
       kind: kindOf(ref.gvr),
@@ -641,6 +646,8 @@ export const mockBackend: Backend = {
   ...catalogMock,
   ...githubMock,
   ...trafficMock,
+  ...duelMock,
+  ...incidentMock,
   ...routesMock,
   ...datastoresMock,
   ...dbMock,

@@ -100,6 +100,38 @@ function Body(props: ReviewProps & { ticked: ReadonlySet<string>; onTick: (k: st
           <p className="agents-note">The set is deleted and its running forwards stop. Nothing in the cluster changes.</p>
         </>
       );
+    case "duel":
+      return (
+        <>
+          <NoteAndFacts
+            p={p}
+            requestedBy={requestedBy}
+            facts={[
+              { label: "local app", value: `127.0.0.1:${pl.localPort}` },
+              { label: "forward", value: `${targetText(pl.target)}:${pl.remotePort} in ${pl.target.namespace} (${pl.forwardId})` },
+              { label: "context", value: pl.context },
+            ]}
+          />
+          <Untrusted text={`GET ${pl.path}`} label="agent's path on both endpoints" />
+          <p className="agents-note">Approve only if both endpoints are safe to call. kns sends one anonymous HTTP GET to each without following redirects. The agent receives status, timing, size and a masked comparison. Response bodies stay private.</p>
+        </>
+      );
+    case "breakpoint":
+      return (
+        <>
+          <NoteAndFacts
+            p={p}
+            requestedBy={requestedBy}
+            facts={[
+              { label: "target", value: `${pl.ref.gvr.resource}/${pl.ref.name} in ${pl.ref.namespace}` },
+              { label: "context", value: p.context },
+              { label: "watch", value: `New logs for up to ${pl.timeoutSeconds}s across up to six containers` },
+            ]}
+          />
+          <Untrusted text={`${pl.field} = ${JSON.stringify(pl.value)}`} label="agent's exact match after masking" />
+          <p className="agents-note">On the first match the agent receives a redacted summary of that line and up to six preceding lines, including parsed messages. No process is paused.</p>
+        </>
+      );
     case "forward":
       return (
         <>
@@ -273,7 +305,7 @@ export default function ProposalDialog({ props, close }: OverlayProps<ReviewProp
         <Field
           label={
             <>
-              Type <Literal>{expected}</Literal> to {ticked.size > 0 ? "include secret values" : "approve in a protected context"}
+              Type <Literal>{expected}</Literal> to {ticked.size > 0 ? "include secret values" : kind === "duel" ? "approve both HTTP requests" : "approve in a protected context"}
             </>
           }
           value={typed}

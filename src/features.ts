@@ -23,6 +23,9 @@ import { register as routes } from "./routes";
 import { register as datastores } from "./datastores";
 import { register as database } from "./database";
 import { register as search } from "./search";
+import { register as impact } from "./impact";
+import { register as duel } from "./duel";
+import { register as incident } from "./incident";
 import { register as tools } from "./views/tools";
 import { register as update } from "./update";
 import { register as herdr } from "./herdr";
@@ -59,6 +62,9 @@ export function registerFeatures(): void {
   database();
   // OpenSearch / Elasticsearch browser: right-click a search pod or an app, `:search`
   search();
+  impact();
+  duel();
+  incident();
   hub();
   // auto-update: `:update` and the bottom-row `update 0.2.0` item
   update();

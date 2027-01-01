@@ -69,6 +69,21 @@ pub enum ProposalPayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         local_port: Option<u16>,
     },
+    Duel {
+        context: String,
+        forward_id: String,
+        target: ForwardTarget,
+        remote_port: PortRef,
+        local_port: u16,
+        path: String,
+    },
+    Breakpoint {
+        #[serde(rename = "ref")]
+        obj_ref: ObjRef,
+        field: String,
+        value: String,
+        timeout_seconds: u32,
+    },
     EnvExport {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dev_set: Option<String>,
@@ -318,6 +333,8 @@ pub(crate) mod fixtures {
                 yaml: "apiVersion: v1\nkind: ConfigMap\n".into(),
                 parsed: ApplyParsed { gvr: Gvr::new("", "v1", "configmaps"), namespace: "default".into(), name: "x".into(), dry_run: "ok".into() },
             },
+            ProposalPayload::Duel { context: "default".into(), forward_id: "f1".into(), target: service(), remote_port: PortRef::Number(9094), local_port: 8080, path: "/health".into() },
+            ProposalPayload::Breakpoint { obj_ref: deploy, field: "status".into(), value: "500".into(), timeout_seconds: 60 },
         ]
     }
 }

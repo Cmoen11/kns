@@ -1,6 +1,6 @@
 //! The stdio shim against the real server (H3 acceptance): the listener of `server::start` on a
 //! free loopback port, the auth gate and rmcp behind it, the shim's own HTTP client in front.
-//! No cluster: only `get_status`, prompts and the policy-denied resource are called.
+//! The investigation test uses an in-memory kube-rs client without loading kubeconfig.
 use std::{path::PathBuf, sync::Arc};
 
 use serde_json::{Value, json};
@@ -121,10 +121,10 @@ async fn cli_commands_through_the_real_server() {
     let cancel = mcp::server::start(state.clone(), port).await.unwrap();
     let config = write_config(&base, port, true);
     let shim = Arc::new(Shim::new(Some(config.clone()), Some(token)));
-    let run = |cmd: &'static str, args: Vec<&'static str>| {
+    let run = |cmd: &'static str, args: Vec<&str>| {
         let shim = shim.clone();
+        let args: Vec<String> = args.into_iter().map(String::from).collect();
         tokio::task::spawn_blocking(move || {
-            let args: Vec<String> = args.into_iter().map(String::from).collect();
             command(&shim, cmd, &args, &mut std::io::empty())
         })
     };
@@ -134,6 +134,17 @@ async fn cli_commands_through_the_real_server() {
     assert!(tools.lines().any(|l| l.starts_with("get_status") && l.contains(" read ")), "{tools}");
     let json: Value = serde_json::from_str(&run("tools", vec!["--json"]).await.unwrap().unwrap()).unwrap();
     assert!(json.as_array().is_some_and(|t| t.len() > 20));
+
+    // Exercise the exact examples shown to shell agents through HTTP. They must
+    // parse and reach the policy check, even when every context is off.
+    for name in ["contrast_logs", "trace_request", "capture_incident", "preview_impact", "check_promotion", "propose_breakpoint", "propose_duel"] {
+        assert!(tools.contains(name));
+        let help = run("help", vec![name]).await.unwrap().unwrap();
+        let sample = help.lines().find_map(|l| l.strip_prefix("Example: kns-mcp call ")).unwrap();
+        let err = run("call", sample.split_whitespace().collect()).await.unwrap().unwrap_err();
+        let out: Value = serde_json::from_str(err.stdout.as_deref().unwrap()).unwrap();
+        assert_eq!(out["error"]["code"], "PolicyDenied", "{sample}: {err:?}");
+    }
 
     let help = run("help", vec!["get_logs"]).await.unwrap().unwrap();
     assert!(help.contains("ref.kind *") && help.contains("tail") && help.contains("Example: kns-mcp call get_logs"), "{help}");
@@ -158,5 +169,109 @@ async fn cli_commands_through_the_real_server() {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     let e = run("call", vec!["get_status"]).await.unwrap().unwrap_err();
     assert_eq!(e.code, 3, "{e:?}");
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// An in-memory kube-rs service for agent investigations. Every request is
+/// checked. Only GET and an RBAC self-check can pass. No system kubeconfig is used.
+fn investigation_client(tag: &'static str) -> kube::Client {
+    let service = tower::service_fn(move |request: http::Request<kube::client::Body>| async move {
+        let path = request.uri().path();
+        if path == "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews" {
+            assert_eq!(request.method(), http::Method::POST);
+            return Ok(http::Response::new(axum::body::Body::from(json!({"status":{"allowed":true}}).to_string())));
+        }
+        assert_eq!(request.method(), http::Method::GET);
+        let response = match path {
+            "/api" | "/apis" => {
+                let (group, resource, kind, short) = if path == "/api" {
+                    ("", "pods", "Pod", "po")
+                } else {
+                    ("apps", "deployments", "Deployment", "deploy")
+                };
+                json!({"kind":"APIGroupDiscoveryList","items":[{
+                    "metadata":{"name":group},"versions":[{"version":"v1","resources":[{
+                        "resource":resource,"responseKind":{"kind":kind},"scope":"Namespaced",
+                        "singularResource":kind.to_lowercase(),"shortNames":[short],"verbs":["list","get"]
+                    }]}]
+                }]}).to_string()
+            }
+            "/api/v1/namespaces/shop/pods/checkout" => json!({
+                "kind":"Pod", "apiVersion":"v1","metadata":{"name":"checkout","namespace":"shop","uid":"one"},
+                "spec":{"containers":[{"name":"main","image":"shop/web"}]},"status":{"phase":"Running"}
+            }).to_string(),
+            "/api/v1/namespaces/shop/pods/checkout/log" => concat!(
+                "2026-01-01T10:00:00Z {\"status\":200,\"traceId\":\"good\",\"version\":\"1\",\"path\":\"/checkout\"}\n",
+                "2026-01-01T10:00:01Z {\"status\":500,\"traceId\":\"bad\",\"version\":\"2\",\"path\":\"/checkout\",\"password\":\"private-test-value\"}\n"
+            ).into(),
+            "/apis/apps/v1/namespaces/shop/deployments/orders" => json!({
+                "kind":"Deployment","apiVersion":"apps/v1","metadata":{"name":"orders","namespace":"shop","generation":1},
+                "spec":{"replicas":1,"template":{"metadata":{"labels":{"app":"orders"}},"spec":{"containers":[{
+                    "name":"api","image":format!("orders:{tag}"),"env":[{"name":"MODE","value":"private-test-value"}]
+                }]}}},"status":{"observedGeneration":1,"readyReplicas":1,"availableReplicas":1,"updatedReplicas":1,"replicas":1}
+            }).to_string(),
+            _ => {
+                assert!(path.contains("/namespaces/shop/") && !path.contains("secrets"), "unexpected Kubernetes request {path}");
+                json!({"items":[],"metadata":{}}).to_string()
+            }
+        };
+        Ok::<_, std::convert::Infallible>(http::Response::new(axum::body::Body::from(response)))
+    });
+    kube::Client::new(service, "shop")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_investigates_through_kns_mcp_and_receives_replayable_evidence() {
+    use crate::ipc::{McpPolicy, UiState};
+    let (state, base) = mcp::testing::state("investigations-e2e").await;
+    let token = add_client(&state, "investigator").await;
+    for (context, tag) in [("test", "2"), ("prod", "1")] {
+        state.install_test_client(context, investigation_client(tag));
+        mcp::policy_set(&state, context, McpPolicy::Read, Some(vec!["shop".into()])).await.unwrap();
+    }
+    crate::uistate::publish(&state, UiState { context: Some("test".into()), connected: vec!["test".into(), "prod".into()], ..Default::default() });
+    let port = free_port();
+    let cancel = mcp::server::start(state.clone(), port).await.unwrap();
+    let shim = Arc::new(Shim::new(Some(write_config(&base, port, true)), Some(token)));
+    let run = |cmd: &str| {
+        let shim = shim.clone();
+        let cmd = cmd.to_string();
+        tokio::task::spawn_blocking(move || {
+            let args: Vec<String> = cmd.split_whitespace().map(String::from).collect();
+            let output = super::cli::command(&shim, "call", &args, &mut std::io::empty()).unwrap();
+            assert!(!output.contains("private-test-value"), "{cmd}: {output}");
+            let response: Value = serde_json::from_str(&output).unwrap();
+            assert!(response["untrusted"].is_array() && response["redactions"].is_object());
+            response
+        })
+    };
+    let contrast = run("contrast_logs refs.0.kind=pod refs.0.namespace=shop refs.0.name=checkout path=/checkout").await.unwrap();
+    assert_eq!((contrast["failed"].as_u64(), contrast["successful"].as_u64()), (Some(1), Some(1)), "{contrast}");
+    let trace = run("trace_request refs.0.kind=pod refs.0.namespace=shop refs.0.name=checkout id=bad compare=good").await.unwrap();
+    assert_eq!(trace["events"][0]["status"], 500, "{trace}");
+    assert_eq!(trace["comparisonEvents"][0]["status"], 200);
+    let capture = run("capture_incident refs.0.kind=pod refs.0.namespace=shop refs.0.name=checkout").await.unwrap();
+    let file: crate::incident_file::Incident = serde_json::from_value(capture["incident"].clone()).unwrap();
+    assert!(file.valid() && capture["incident"].to_string().contains("/checkout"), "{capture}");
+    let impact = run("preview_impact ref.kind=deploy ref.namespace=shop ref.name=orders replicas=0").await.unwrap();
+    assert_eq!(impact["requestedReplicas"], 0, "{impact}");
+    let comparison = run("check_promotion ref.kind=deploy ref.namespace=shop ref.name=orders targetContext=prod").await.unwrap();
+    assert!(comparison.to_string().contains("orders:1") && comparison.to_string().contains("orders:2"), "{comparison}");
+    // No watch starts until the desktop claims and approves the request. Only
+    // a human-side call can perform those steps. Read its result through MCP.
+    mcp::policy_set(&state, "test", McpPolicy::Propose, Some(vec!["shop".into()])).await.unwrap();
+    let pending = run("propose_breakpoint ref.kind=pod ref.namespace=shop ref.name=checkout field=status value=500 timeoutSeconds=3").await.unwrap();
+    let id = pending["proposal"]["id"].as_str().unwrap();
+    assert_eq!(pending["proposal"]["state"], "pending");
+    assert!(crate::proposals::gate(&state, id, "breakpoint").is_err());
+    crate::proposals::claim(&state, id).unwrap();
+    crate::proposals::approve(&state, id, Default::default()).await.unwrap();
+    let finished = run(&format!("wait_proposal id={id} timeoutSeconds=1")).await.unwrap();
+    assert_eq!(finished["proposal"]["state"], "approved", "{finished}");
+    assert_eq!(finished["proposal"]["result"]["data"]["breakpoint"]["hit"]["status"], 500, "{finished}");
+    mcp::policy_set(&state, "test", McpPolicy::Read, Some(vec!["different".into()])).await.unwrap();
+    let hidden = mcp::tools::call(&state, "investigator", "get_proposal", json!({"id":id})).await;
+    assert_eq!(hidden.result.unwrap_err().code, "NotFound");
+    cancel.cancel();
     let _ = std::fs::remove_dir_all(base);
 }

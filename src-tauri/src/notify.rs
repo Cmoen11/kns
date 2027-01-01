@@ -11,6 +11,8 @@ fn verb(payload: &ProposalPayload) -> &'static str {
     match payload {
         ProposalPayload::DevSetUp { .. } => "start a dev set",
         ProposalPayload::Forward { .. } => "open a port-forward",
+        ProposalPayload::Duel { .. } => "compare a local HTTP endpoint with a forward",
+        ProposalPayload::Breakpoint { .. } => "watch logs for a matching event",
         ProposalPayload::EnvExport { .. } => "export env to a file",
         ProposalPayload::DevSetDelete { .. } => "delete a dev set",
         ProposalPayload::DevSetUpdate { .. } => "change a dev set",

@@ -18,6 +18,9 @@ pub mod multins;
 pub mod catalog;
 pub mod github;
 pub mod traffic;
+pub mod duel;
+pub mod incident;
+pub mod incident_file;
 pub mod routes;
 pub mod datastores;
 pub mod database;
@@ -298,6 +301,11 @@ pub fn run() {
             github::cmd::github_env_images,
             github::cmd::github_compare,
             traffic::cmd::traffic_sample,
+            duel::cmd::duel_get,
+            duel::cmd::duel_save,
+            incident::incident_mask,
+            incident::incident_open,
+            incident::incident_save,
             routes::cmd::route_map,
             datastores::cmd::data_stores,
             database::cmd::db_detect,

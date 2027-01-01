@@ -9,7 +9,7 @@ export type McpCommand =
   | { kind: "setup" }
   | { kind: "skill" }
   | { kind: "status" }
-  | { kind: "demo" }
+  | { kind: "demo"; scenario?: "checkout" }
   | { kind: "add"; name: string }
   | { kind: "revoke"; name: string }
   | { kind: "port"; port: number }
@@ -30,8 +30,10 @@ export function parseMcpArgs(args: readonly string[]): McpCommand {
     case "setup":
     case "skill":
     case "status":
-    case "demo":
       return rest.length ? { kind: "error", message: `":mcp ${verb}" takes no arguments` } : { kind: verb };
+    case "demo":
+      if (!rest.length) return { kind: "demo" };
+      return rest.length === 1 && rest[0] === "checkout" ? { kind: "demo", scenario: "checkout" } : { kind: "error", message: "Use :mcp demo or :mcp demo checkout" };
     case "add":
     case "revoke": {
       const name = rest[0] ?? "";

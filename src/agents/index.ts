@@ -143,7 +143,7 @@ export function register(): void {
       example: "Ask Claude Code \"set up a dev config against envdemo\", then leader y (or the agent item in the bottom row) to review its request. Try it here with `:mcp demo` in the browser dev build.",
     },
     actions: ["proposals.next"],
-    commands: [":proposals", ":mcp demo"],
+    commands: [":proposals", ":mcp demo", ":mcp demo checkout"],
     try: { action: "proposals.next", needs: "none" },
   });
   startAgentsStore();

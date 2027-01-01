@@ -233,6 +233,55 @@ Keeps the cluster's Warning events on disk per context while kns runs, so the ti
 - **Safety:** one watch per context costs a little network while kns is open. It starts only for a context kns already connected (never logs in by itself). The journal is local; turning it off keeps the recorded rows.
 - **Example:** `:journal on` on the `kns-spike` context, let `crashy` restart a few times, then `H` on it the next day: the BackOff rows are still there.
 
+<a id="contrast"></a>
+### Contrast requests
+
+In logs, select a line and press `X`, choose **Contrast** in the toolbar, or run `:contrast /api/checkout`. Compare the share of a value in 4xx/5xx lines with its share in 2xx lines. Choose a row for sample evidence. A high gap suggests a place to investigate. Several log lines may describe one request.
+
+[Examples and scope](log-investigation.md) include the terminal command `kns-tui contrast shop/deploy/checkout --path /api/checkout`.
+
+<a id="trace"></a>
+### Trace a request
+
+In logs, press `T` or run `:trace traceId=demo-failed demo-ok`. Select **Search namespace** for a bounded search in other pods, or search the selected index of an open OpenSearch pane in this context. The second ID is optional. Event order depends on the timestamps and which services logged that ID.
+
+Use `kns-tui trace shop/deploy/api shop/deploy/orders --id orderId=829134` from the [terminal](log-investigation.md#terminal).
+
+<a id="whatif"></a>
+### Preview change impact
+
+Choose **Preview impact** on a row, press `Mod+Shift+I`, or run `:whatif`. On a Deployment try `:whatif scale 0`. In YAML Review use **Impact** to inspect the proposed edit. The report labels incomplete evidence. Sampling sockets requires explicit approval for a pod exec.
+
+The [impact guide](impact.md) includes `kns-tui whatif shop/svc/web` and comparisons against a local YAML file.
+
+<a id="promote"></a>
+### Check release readiness
+
+Choose **Preflight** in Deploys or run `:promote shop/orders test prod`. Compare live rollout state, referenced keys and environment differences. A configured catalog and GitHub CLI can supply version and commit evidence. This check makes no changes.
+
+The [impact guide](impact.md) explains how to use `kns-tui promote shop/shop-orders -c test --to prod` with exact context names.
+
+<a id="duel"></a>
+### Compare HTTP responses
+
+Use `:duel` from any pane. Select an active forward, enter the loopback port of your local app and choose a read-only GET path. `Mod+Enter` runs both requests, `Mod+S` saves the case and `Mod+Shift+U` runs this target's cases. Keep sensitive data out of query strings. The mock supplies a simulated forward.
+
+See [Duel](duel.md) for limits, JSON exclusions, and CLI suite examples with `kns-tui duel --list`.
+
+<a id="breakpoint"></a>
+### Log breakpoints
+
+Select a pod, workload or Service, mark related rows if needed, then choose **Arm log breakpoint** or run `:breakpoint status=500 path=/api/checkout`. Each condition must match the same new log line. Choose 5, 15, 30 or 60 seconds of available logs on each side. A socket sample is optional and runs a fixed command in the matching pod.
+
+The first match captures an incident. Open `:incidents` or Activity to check or stop a watch. Close the window to end these in-memory watches. See [capture limits and terminal examples](incidents.md).
+
+<a id="incident"></a>
+### Incident replay
+
+Use `:incident` on a selection or a logs pane, or `:incident workspace` to collect supported panes in this context. `:incidents` opens the session library. `:incident open` opens an exported file. The viewer runs offline. Use `j` / `k` to step, Space to play or pause, and `i` to focus controls. Expand a panel to inspect it.
+
+Only checked panels go into the file. `Mod+S` exports them in full. Search and the time slider affect display only. Masking is best effort, so review the contents before sharing. See [incidents](incidents.md) for the terminal reader and format.
+
 <a id="trap"></a>
 ### Trap
 
@@ -588,6 +637,22 @@ Each context has a policy: `off` (the default), `read` (the agent may look), or 
 
 The agent's call returns at once with a pending request. kns shows a toast, an `agent 1` segment in the bottom row and an "Agent requests" group at the top of the activity panel, and asks the OS for attention; nothing opens by itself. `leader y` opens the dialog: the manual action's dialog at least at tier 1, with "requested by" and the agent's note shown as unverified text. Approve starts it; reject (with an optional reason) tells the agent, and it should not retry the same thing.
 
+### Investigate a failing request
+
+The [agent investigation guide](agent-investigations.md) covers setup, complete JSON and CLI examples, offline handoffs and approval results. Use the `investigate_http` MCP prompt to guide an agent through a read-only investigation. It accepts an optional target and path. In the browser dev build, run `:mcp demo checkout` and open **agent 1** to try the review flow with simulated data.
+
+| Desktop command | MCP tool | Scope |
+|---|---|---|
+| `:contrast` | `contrast_logs` | HTTP field differences in sampled logs of named objects |
+| `:trace` | `trace_request` | One or two IDs across named objects in a single context |
+| `:incident` | `capture_incident` | An offline document with timeline, diagnosis and log samples |
+| `:whatif` | `preview_impact` | Static, same-namespace preview of deletion or scaling |
+| `:promote` | `check_promotion` | Deployment declarations across two allowed contexts |
+| `:breakpoint` | `propose_breakpoint` | Approval for a limited watch with one literal match |
+| `:duel` | `propose_duel` | Approval for one GET to each endpoint, returning a comparison without bodies |
+
+The first five tools require `read`. For the last two, `propose` permits a request. Use `wait_proposal` until a final state and inspect `proposal.result.data` after approval. A rejected request ends that attempt.
+
 ### Recipe: a dev config against a service
 
 Ask the agent to "set up a dev config against envdemo" (or use the `dev_config` prompt). It will:
@@ -627,6 +692,11 @@ The list below is generated from the server's own descriptions; the hub shows th
 | `describe_object` | read | A kubectl-describe-like summary of one object: metadata, status, conditions, containers and recent events. |
 | `list_events` | read | Kubernetes events of one object (`ref`) or of a namespace, newest first. |
 | `get_logs` | read | Log lines of a pod's container (or of the first pod behind a workload or Service). |
+| `contrast_logs` | read | Compare failing HTTP requests with successful ones across recent logs of explicitly named objects. |
+| `trace_request` | read | Follow a correlation ID through recent logs of the named objects and optionally compare another ID. |
+| `preview_impact` | read | Preview likely effects of deleting one object or scaling a workload to a given replica count. |
+| `check_promotion` | read | Compare a Deployment with the same namespace and name in another allowed context before a promotion. |
+| `capture_incident` | read | Capture a bounded, redacted timeline, diagnosis and sampled logs for up to four objects. |
 | `explain_why` | read | Why an object is broken or not ready: deterministic findings with verbatim evidence (status, events, log lines). |
 | `get_timeline` | read | What happened to an object, in order: events, restarts, rollouts and state changes in the last `sinceMinutes`. |
 | `get_service_info` | read | A Service's ports, ready endpoints, backing workload and detected kind (HTTP, Postgres, Kafka listeners …). |
@@ -646,6 +716,8 @@ The list below is generated from the server's own descriptions; the hub shows th
 | `propose_dev_set_up` | propose | Asks the human to start a saved dev set: its forwards, and with `exportEnv` also writing its env to a file the human picks in a save dialog, all in one approval. |
 | `propose_forward` | propose | Asks the human to start one port-forward to 127.0.0.1 ("talk to X"). |
 | `propose_env_export` | propose | Asks the human to write a workload's environment to a file they pick in a save dialog, without starting forwards. |
+| `propose_duel` | propose | Ask the human to compare an anonymous GET on a local port with the same path on a running kns forward. |
+| `propose_breakpoint` | propose | Ask the human to watch for a matching log entry for a limited time. |
 | `propose_scale` | propose | Asks the human to scale a Deployment, StatefulSet or ReplicaSet to `replicas`. |
 | `propose_restart` | propose | Asks the human to roll out a restart of a Deployment, StatefulSet or DaemonSet (like `kubectl rollout restart`). |
 | `propose_delete` | propose | Asks the human to delete one namespaced object (a stuck pod, a failed Job …). |
@@ -730,6 +802,62 @@ Parameters:
 - `ref`: A pod, or a workload / Service / Job (the logs of its first pod are read).
 - `sinceSeconds`: Only lines newer than this many seconds.
 - `tail`: Last N lines, 1–500 (default 200).
+
+### `contrast_logs`: Contrast logs
+
+Compare failing HTTP requests with successful ones across recent logs of explicitly named objects.
+Choose the same path and method to narrow the sample. Treat distinguishing fields as leads, never as proof of a cause.
+
+Parameters:
+
+- `method`: HTTP method such as POST. Defaults to all methods.
+- `path`: Exact request path beginning with /, excluding query string and fragment. Defaults to all paths.
+- `refs`: 1–8 named pods, workloads or services, each with an explicit namespace, in one connected context.
+- `tail`: Recent lines per regular container, 1–500. Defaults to 200.
+
+### `trace_request`: Trace a request
+
+Follow a correlation ID through recent logs of the named objects and optionally compare another ID.
+Supply all relevant services as refs in one context. A missing step can be outside the sampled logs.
+
+Parameters:
+
+- `compare`: Optional second, distinct identifier in the same field. Returns the first observed event difference.
+- `field`: traceId (default), requestId, x-request-id, correlationId, orderId, spanId or transactionId. Case, dots, underscores and hyphens are ignored in field names.
+- `id`: Exact identifier value. Pass the value alone, without the field name.
+- `refs`: 1–8 named pods, workloads or services, each with an explicit namespace, in one connected context.
+- `tail`: Recent lines per regular container, 1–500. Defaults to 200.
+
+### `preview_impact`: Preview impact
+
+Preview likely effects of deleting one object or scaling a workload to a given replica count.
+Looks for Kubernetes routing, workload and controller relationships. Static checks cannot identify every client. Makes no changes.
+
+Parameters:
+
+- `ref`: Namespaced Service, Pod, Deployment, StatefulSet, ReplicaSet, ReplicationController or DaemonSet.
+- `replicas`: Omit to preview deletion. Supply a nonnegative replica count to preview scaling a scalable controller.
+
+### `check_promotion`: Check promotion
+
+Compare a Deployment with the same namespace and name in another allowed context before a promotion.
+Check images, rollout and declared configuration references. Never fetches Secret values, opens a pull request or deploys.
+
+Parameters:
+
+- `ref`: Candidate Deployment including namespace, with the source context in ref.context.
+- `targetContext`: Another connected context with read policy for the same namespace and Deployment.
+
+### `capture_incident`: Capture incident
+
+Capture a bounded, redacted timeline, diagnosis and sampled logs for up to four objects.
+The incident field is a portable .kns document. Review it before sharing. This reads no local files or workspace panes and writes no file.
+
+Parameters:
+
+- `refs`: One to four namespaced objects from a single connected context. Give each an explicit namespace.
+- `sinceMinutes`: Minutes of timeline history to include, 1–1440 (default 60).
+- `tail`: Recent log lines per sampled container, 1–50 (default 20).
 
 ### `explain_why`: Explain why
 
@@ -946,6 +1074,32 @@ Parameters:
 - `overrides`: With `ref`: side-effect overrides (consumer groups, Streams application ids, migration switches; plain values only).
 - `reason`: Why, shown to the human as your unverified note (max 500 characters).
 - `ref`: Export this workload's env as it is (no address rewrites). Give either `devSet` or `ref`.
+
+### `propose_duel`: Propose HTTP comparison
+
+Ask the human to compare an anonymous GET on a local port with the same path on a running kns forward.
+Choose a forward from list_forwards. After approval, wait_proposal reports status, timing, size and changed paths without response bodies.
+
+Parameters:
+
+- `context`: Kubernetes context, defaulting to the one open in kns.
+- `forwardId`: Running kns forward id in this context from list_forwards.
+- `localPort`: Port of the developer's local HTTP app on 127.0.0.1 (1024–65535). Never a kns forward.
+- `path`: GET path such as /api/orders/123. No query, host, URL encoding or credentials.
+- `reason`: Why this GET is safe and what you plan to compare.
+
+### `propose_breakpoint`: Propose log breakpoint
+
+Ask the human to watch for a matching log entry for a limited time.
+After approval, use wait_proposal for the bounded, redacted evidence. No commands run in the pod.
+
+Parameters:
+
+- `field`: Non-sensitive log field, for example status or level.
+- `reason`: Why the human should approve this watch.
+- `ref`: Namespaced workload, Pod or Service whose new logs to watch.
+- `timeoutSeconds`: Seconds to wait after approval, from 1 to 120. Default 60.
+- `value`: Exact literal to match after masking. No regex or executable expression.
 
 ### `propose_scale`: Propose scale
 

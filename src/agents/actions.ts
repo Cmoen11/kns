@@ -145,7 +145,7 @@ async function runMcp(ctx: ActionContext): Promise<void> {
     }
     case "demo": {
       const { runDemo } = await import("./demo");
-      await runDemo();
+      await runDemo(cmd.scenario);
       return;
     }
     case "add":

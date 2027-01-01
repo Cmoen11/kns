@@ -16,7 +16,7 @@ export const WELL_KNOWN_PORTS: readonly number[] = [5432, 3306, 6379, 9092, 2701
 
 /** Kinds Rust treats as tier 2 by themselves (`proposals::tier2_kind`). */
 export function tier2Kind(payload: ProposalPayload): boolean {
-  return payload.kind === "apply" && ["roles", "rolebindings", "secrets", "serviceaccounts"].includes(payload.parsed.gvr.resource);
+  return payload.kind === "duel" || (payload.kind === "apply" && ["roles", "rolebindings", "secrets", "serviceaccounts"].includes(payload.parsed.gvr.resource));
 }
 
 const refText = (r: { gvr: { resource: string }; namespace?: string; name: string }): string =>
@@ -30,6 +30,10 @@ export function askText(payload: ProposalPayload, setName?: (id: string) => stri
       return `start dev set ${set(payload.devSet)}${payload.exportEnv ? " and export its env" : ""}`;
     case "forward":
       return `forward ${targetText(payload.target)}:${payload.remotePort}`;
+    case "duel":
+      return `compare ${targetText(payload.target)} with 127.0.0.1:${payload.localPort}`;
+    case "breakpoint":
+      return `watch logs of ${refText(payload.ref)} for ${payload.timeoutSeconds}s`;
     case "envExport":
       return `export the env of ${payload.spec.workload.gvr.resource}/${payload.spec.workload.name}`;
     case "devSetDelete":
@@ -119,6 +123,10 @@ export function resultText(p: Proposal, setName?: (id: string) => string | undef
     case "approved": {
       const data = obj(p.result?.data) ?? {};
       const parts: string[] = [];
+      const duel = obj(data.duel);
+      if (duel) parts.push(!duel.comparable ? "incomplete response" : duel.equalAfterMasking ? "same after masking" : "responses differ");
+      const watch = obj(data.breakpoint);
+      if (watch) parts.push(watch.matched ? "breakpoint hit" : watch.timedOut ? "no match before timeout" : "watch ended without a match");
       const up = obj(data.up);
       const forwards = Array.isArray(up?.forwards) ? up.forwards.length : undefined;
       if (forwards !== undefined) parts.push(`${forwards} forward${forwards === 1 ? "" : "s"} up`);

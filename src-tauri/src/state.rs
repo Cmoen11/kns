@@ -49,12 +49,22 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
+    /// Inject an in-memory Kubernetes service without loading kubeconfig.
+    #[cfg(test)]
+    pub(crate) fn install_test_client(&self, context: &str, client: kube::Client) {
+        let session = Arc::new(Session::test_client(context, client));
+        lock(&self.0.sessions).insert(context.into(), Arc::new(OnceCell::new_with(Some(Ok(session)))));
+    }
+
     /// Session for a context, built from the kubeconfig on first use. Concurrent first calls share
     /// one build (credential plugins run once); a failed build is reported to all of them and
     /// then forgotten, so the next call tries again.
     pub async fn session(&self, context: &str) -> Result<Arc<Session>> {
         // Unit tests never read the developer's kubeconfig or reach a real cluster.
         if cfg!(test) {
+            if let Some(s) = lock(&self.0.sessions).get(context).and_then(|c| c.get()).cloned() {
+                return s;
+            }
             return Err(BackendError::config(format!("context \"{context}\": tests never build a cluster session")));
         }
         let cell = lock(&self.0.sessions).entry(context.to_string()).or_default().clone();

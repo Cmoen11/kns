@@ -10,6 +10,7 @@ import {
 } from "../foundation";
 import type { BackendError, SearchCandidate, SearchHits, SearchIndexInfo, SearchIndices, SearchMode, SearchRawResponse, SearchSession, SearchTarget } from "../ipc/types";
 import { setSearchControls } from "./actions";
+import { exposeTraceIndex } from "../views/logs/trace-indices";
 import { JsonEditor, type JsonEditorHandle } from "./JsonEditor";
 import {
   authLabel, candidateLabel, preferredCandidate, consoleTemplate, defaultMode, filterIndices, formatBytes, formatCount, healthTone, hitsSummary, hitsTsv, isReadRequest, needsAsk, parseConsole,
@@ -125,6 +126,7 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
   const [writes, setWrites] = useState(false);
   const [login, setLogin] = useState({ user: "", password: "" });
   const sessionRef = useRef<SearchSession | null>(null);
+  const sessionContext = useRef("");
   /** False once the view is gone: a connection that opens after that is closed at once (its relay pod with it). */
   const mounted = useRef(true);
   const consoleEd = useRef<JsonEditorHandle | null>(null);
@@ -153,6 +155,7 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
         if (!mounted.current) return void backend.searchClose(s.id);
         if (sessionRef.current) void backend.searchClose(sessionRef.current.id);
         sessionRef.current = s;
+        sessionContext.current = context;
         setSession(s);
         setIndices(null);
         setPhase({ k: "ready" });
@@ -230,6 +233,11 @@ export default function OpenSearchView({ pane, view, focused }: ViewProps<"opens
   }, [session, tick]);
 
   // ── the selected index: documents and mapping ──
+  useEffect(() => {
+    if (!session || !selected || !context || context !== sessionContext.current || phase.k !== "ready") return;
+    return exposeTraceIndex({ session: session.id, context, name: session.cluster.name || session.url, index: selected });
+  }, [session, selected, context, phase.k]);
+
   useEffect(() => {
     if (!session || !selected) return;
     let stopped = false;

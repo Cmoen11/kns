@@ -261,6 +261,53 @@ const entries: ToolEntry[] = [
     commands: [":journal"],
   }),
   tool({
+    id: "breakpoint", title: "Log breakpoints", group: "Debug", icon: "trap",
+    summary: "Capture a window around the next matching log line",
+    help: { answers: "Choose a workload or mark related pods. Match fields or text and collect logs, events and resource snapshots around the first hit.",
+      safety: "The app must stay open. Socket inspection requires explicit opt-in and uses pod exec.", example: ":breakpoint status=500 path=/api/checkout" },
+    actions: ["res.breakpoint"], commands: [":breakpoint", ":breakpoint status=500"], try: { action: "res.breakpoint", needs: "row" },
+  }),
+  tool({
+    id: "incident", title: "Incident replay", group: "Debug", icon: "history",
+    summary: "Review a capture or open a portable .kns file offline",
+    help: { answers: "Capture selected objects with :incident. Use :incidents to revisit in-memory snapshots or open a .kns file and step through the evidence.",
+      safety: "Masking is best effort. Review each panel before exporting." },
+    actions: ["res.incident", "incident.list", "incident.open"], commands: [":incident", ":incidents", ":incident open"],
+    try: { action: "incident.list", needs: "none" }, kinds: ["incident"],
+  }),
+  tool({
+    id: "whatif", title: "Change impact", group: "Debug", icon: "relations",
+    summary: "Preview which routes and dependencies a change could affect",
+    help: { answers: "Select a resource or a YAML review and inspect the predicted impact. Missing evidence stays visible.", example: ":whatif scale 0" },
+    actions: ["res.whatif"], commands: [":whatif", ":whatif scale 0"], try: { action: "res.whatif", needs: "row" }, kinds: ["impact"],
+  }),
+  tool({
+    id: "promote", title: "Release readiness", group: "Debug", icon: "check",
+    summary: "Compare a release across environments before promoting it",
+    help: { answers: "Check versions, configuration and rollout evidence against the destination. A catalog adds repository information.",
+      safety: "Read only. No deployment or pull request is created." },
+    actions: ["res.promote"], commands: [":promote", ":promote <app> test prod"], try: { action: "res.promote", needs: "none" },
+  }),
+  tool({
+    id: "contrast", title: "Contrast requests", group: "Logs", icon: "diff",
+    summary: "See which values stand out in failures compared with successes",
+    help: { answers: "Compare structured access logs from the current buffer. Check the underlying lines before drawing conclusions.", example: ":contrast /api/checkout" },
+    actions: ["logs.contrast"], commands: [":contrast"], try: { action: "logs.contrast", needs: "logsPane" },
+  }),
+  tool({
+    id: "trace", title: "Trace a request", group: "Logs", icon: "timeline",
+    summary: "Follow a shared ID across log sources and compare two requests",
+    help: { answers: "Start on a structured log line or supply a correlation ID. Gaps in logging can leave steps missing.", example: ":trace traceId=demo-failed demo-ok" },
+    actions: ["logs.trace"], commands: [":trace"], try: { action: "logs.trace", needs: "logsPane" },
+  }),
+  tool({
+    id: "duel", title: "Compare HTTP responses", group: "Local dev", icon: "diff",
+    summary: "Run the same GET locally and through a forward, then compare responses",
+    help: { answers: "Compare status, timing and response bodies. Save cases for the next time you change your code.",
+      safety: "Use read-only endpoints. Both servers receive a real request when you run a case." },
+    actions: ["res.duel"], commands: [":duel"], try: { action: "res.duel", needs: "none" }, kinds: ["duel"],
+  }),
+  tool({
     id: "trap", title: "Trap", group: "Debug",
     summary: "Wait for a crash or a condition, capture logs and events when it happens",
     help: {
@@ -614,6 +661,7 @@ const TEXT_SOURCE_TOOL: Readonly<Record<string, ToolId>> = { pack: "pack", snipp
 /** The tool a view belongs to: by kind, and for a text view by its source. */
 export function toolForView(v: ViewState | null | undefined): ToolEntry | undefined {
   if (!v) return undefined;
+  if (v.kind === "impact") return BY_ID.get(v.mode);
   if (v.kind === "text") {
     const id = TEXT_SOURCE_TOOL[v.source.by];
     return id ? BY_ID.get(id) : undefined;
@@ -646,7 +694,7 @@ export const STATUSLESS: ReadonlySet<ToolId> = new Set<ToolId>([
   "palette", "panes", "describe-edit", "favourites", "filter", "status-colors",
   "why", "crash", "timeline", "sparklines", "reach", "relations", "traffic", "database", "routes", "opensearch", "datastores",
   "logs-merged", "logs-structured", "logs-patterns", "snippets", "kubectl",
-  "env", "conn-string", "mirrord", "pack",
+  "env", "conn-string", "mirrord", "pack", "trace", "contrast", "promote", "whatif", "duel", "incident",
 ]);
 
 /**
@@ -655,7 +703,7 @@ export const STATUSLESS: ReadonlySet<ToolId> = new Set<ToolId>([
  */
 export const STATUS_BY: Readonly<Partial<Record<ToolId, string>>> = {
   logs: "hub", shell: "hub", "port-forward": "hub", mcp: "H1 (hub fallback)",
-  journal: "C2", trap: "C2", rollout: "C3", debug: "F",
+  breakpoint: "incident", journal: "C2", trap: "C2", rollout: "C3", debug: "F",
   devsets: "B-dev", diff: "D", owners: "D", names: "B2", proposals: "H2",
   "ns-health": "status", "action-log": "status",
 };

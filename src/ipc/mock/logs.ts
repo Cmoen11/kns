@@ -12,6 +12,15 @@ type Template = (r: () => number) => Parts;
 const int = (r: () => number, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
 const hexOf = (r: () => number, n: number) => Array.from({ length: n }, () => "0123456789abcdef"[int(r, 0, 15)]).join("");
 
+function checkout(traceId: string, failed: boolean, alternate: boolean): Parts {
+  const level = failed ? "error" : "info", msg = failed ? "request failed" : "request completed";
+  const data = {
+    traceId, status: failed ? 500 : 200, method: "POST", path: "/api/checkout",
+    payment: failed !== alternate ? "VIPPS" : "card", version: failed || alternate ? "2.14.1" : "2.14.0",
+  };
+  return { level, msg, text: JSON.stringify({ level, msg, ...data }), fields: Object.entries(data).map(([k, v]) => [k, String(v)]) };
+}
+
 /** the template only the current run has (see NEW in the patterns view) */
 export const NEW_TEMPLATE = 3;
 
@@ -40,13 +49,8 @@ export const TEMPLATES: readonly Template[] = [
     const id = int(r, 1, 99);
     return { text: `level=debug msg="cache hit" key=user:${id} hit=true`, level: "debug", msg: "cache hit", fields: [["key", `user:${id}`], ["hit", "true"]] };
   },
-  (r) => {
-    const trace = hexOf(r, 16);
-    return {
-      text: `{"level":"error","msg":"request failed","traceId":"${trace}","status":500,"path":"/api/checkout"}`,
-      level: "error", msg: "request failed", fields: [["traceId", trace], ["status", "500"], ["path", "/api/checkout"]],
-    };
-  },
+  (r) => checkout(hexOf(r, 16), true, r() < 0.14),
+  (r) => checkout(hexOf(r, 16), false, r() < 0.24),
   (r) => {
     const id = int(r, 1, 99);
     return { text: `DEBUG cache hit key=user:${id}`, level: "debug" as LogLevel, msg: "cache hit", fields: [["key", `user:${id}`]] };
@@ -74,15 +78,29 @@ function hash(text: string): number {
 /** Spacing of the backlog lines: a tail of 500 covers about two minutes. */
 const STEP_MS = 250;
 
+// Stable IDs and timestamps let a second, one-shot namespace read join a live pane.
+const demoStart = Date.now() - 12_000;
+function demoEvent(pod: string, failed: boolean) {
+  const service = pod.split("-")[0];
+  const traceId = failed ? "demo-failed" : "demo-ok";
+  const step = ["web", "api", "orders", "worker"].indexOf(service);
+  if (step < 0) return service === "checkout" ? { parts: checkout(traceId, failed, false), ms: demoStart + (failed ? 6400 : 1500) } : undefined;
+  const msg = ["start checkout", "create order", "reserve stock", failed ? "payment timeout" : "payment approved"][step];
+  const level: LogLevel = step === 3 && failed ? "error" : "info";
+  const parts: Parts = { level, msg, text: JSON.stringify({ level, msg, traceId, service }), fields: [["traceId", traceId], ["service", service]] };
+  return { parts, ms: demoStart + (failed ? 4000 : 0) + (step === 3 && failed ? 2300 : step * 80) };
+}
+
 export const logsMock: LogsBackend = {
   streamLogs: (query: LogQuery, onEvent) => {
     const previous = query.previous === true;
     const r = rng(hash(`${query.targets.map((t) => `${t.pod}/${t.container}`).join(",")}${previous ? "|p" : ""}`));
     const templates = previous ? TEMPLATES.filter((_, i) => i !== NEW_TEMPLATE) : TEMPLATES;
-    const line = (i: number, ms: number): LogLine => {
+    const line = (i: number, ms: number, backlog = false): LogLine => {
       const t = query.targets[i % query.targets.length];
-      const p = templates[Math.floor(r() * templates.length)](r);
-      const out: LogLine = { ts: new Date(ms).toISOString(), pod: t.pod, container: t.container, text: p.text };
+      const demo = backlog && t.container === "main" && i >= n - 2 ? demoEvent(t.pod, i === n - 1) : undefined;
+      const p = demo?.parts ?? templates[Math.floor(r() * templates.length)](r);
+      const out: LogLine = { ts: new Date((demo?.ms ?? ms) - (demo && previous ? 600_000 : 0)).toISOString(), pod: t.pod, container: t.container, text: p.text };
       if (query.parse && p.level) {
         out.level = p.level;
         if (p.msg !== undefined) out.msg = p.msg;
@@ -94,7 +112,9 @@ export const logsMock: LogsBackend = {
     // the previous run ended a while ago
     const end = Date.now() - (previous ? 10 * 60_000 : 0);
     const first = setTimeout(() => {
-      onEvent({ type: "lines", lines: Array.from({ length: n }, (_, i) => line(i, end - (n - i) * STEP_MS)) });
+      const lines = Array.from({ length: n }, (_, i) => line(i, end - (n - i) * STEP_MS, true));
+      lines.sort((a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0);
+      onEvent({ type: "lines", lines });
       if (!query.follow || previous) for (const t of query.targets) onEvent({ type: "end", pod: t.pod, container: t.container });
     }, 60);
     let i = 0;

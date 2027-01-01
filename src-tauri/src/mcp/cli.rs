@@ -54,6 +54,7 @@ Options of call: --compact (one-line JSON), --raw (the whole MCP result).
 
 Examples:
   kns-mcp call get_status
+  kns-mcp call contrast_logs refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout path=/api/checkout
   kns-mcp call list_resources kind=pods namespace=shop limit=20
   kns-mcp call explain_why ref.kind=deploy ref.name=web ref.namespace=shop
   kns-mcp call get_logs ref.kind=pod ref.name=web-7d9f ref.namespace=shop tail=100 grep=error
@@ -541,6 +542,21 @@ fn type_label(root: &Value, s: &Value) -> String {
 
 /// `kns-mcp call <tool> …` with every required leaf.
 fn example(name: &str, schema: &Value) -> String {
+    // Schema-generated examples omit the namespace on RefArg and use port 1.
+    // Show a complete invocation for the investigation workflows.
+    let sample = match name {
+        "contrast_logs" => "refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout refs.0.context=test path=/api/checkout method=POST tail=200",
+        "trace_request" => "refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout refs.0.context=test id=demo-failed compare=demo-ok",
+        "capture_incident" => "refs.0.kind=deploy refs.0.namespace=shop refs.0.name=checkout refs.0.context=test sinceMinutes=30",
+        "preview_impact" => "ref.kind=deploy ref.namespace=shop ref.name=orders ref.context=test replicas=0",
+        "check_promotion" => "ref.kind=deploy ref.namespace=shop ref.name=orders ref.context=test targetContext=prod",
+        "propose_breakpoint" => "ref.kind=deploy ref.namespace=shop ref.name=checkout ref.context=test field=status value=500 timeoutSeconds=60",
+        "propose_duel" => "context=test forwardId=f1 localPort=8080 path=/api/orders/123",
+        _ => "",
+    };
+    if !sample.is_empty() {
+        return format!("kns-mcp call {name} {sample}");
+    }
     let mut rows = Vec::new();
     params(schema, schema, "", true, 0, &mut rows);
     let mut parts = vec![format!("kns-mcp call {name}")];
